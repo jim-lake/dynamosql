@@ -16,8 +16,9 @@ import {
   lowerKeys,
 } from '../../helpers/duplicate_update';
 import { SQLJson } from '../../types/sql_json';
+import { cellConvert } from '../helpers/cell_convert';
 
-import { getTableInfo } from './ddl';
+import { getKeyColumns, getTableInfo } from './ddl';
 import {
   findKey,
   isSameCell,
@@ -51,8 +52,32 @@ interface SingleCallSet {
 }
 
 export async function insertRowList(
-  params: InsertParams
+  input: InsertParams
 ): Promise<AffectedResult> {
+  const params = { ...input };
+  if (params.list.length > 0) {
+    const table_info = await params.dynamodb.getTableCached(params.table);
+    const numeric_keys = getKeyColumns(table_info.Table ?? {}).filter(
+      (column) => column.type === 'double'
+    );
+    const flags = {
+      strict: params.session.strictMode,
+      singleRow: params.single_row ?? false,
+      ignore: !!params.is_ignore,
+      timeZone: params.session.timeZone,
+    };
+    params.list = params.list.map((row) => {
+      const converted = { ...row };
+      for (const column of numeric_keys) {
+        const name = findKey(row, column.name);
+        const cell = row[name];
+        if (cell !== undefined) {
+          converted[name] = { ...cellConvert(cell, column, flags), err: null };
+        }
+      }
+      return converted;
+    });
+  }
   try {
     return await _insertRowList(params);
   } catch (err: unknown) {
@@ -659,7 +684,7 @@ export function toJsonNative(value: unknown): unknown {
   ) {
     return Buffer.from(node.data);
   }
-  if (typeof node !== 'string') {
+  if (typeof node !== 'string' || value instanceof SQLJson) {
     return node;
   }
   if (/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(node)) {

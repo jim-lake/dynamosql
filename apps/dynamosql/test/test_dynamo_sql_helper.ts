@@ -9,6 +9,7 @@ import {
 
 interface DynamoTestExtra {
   timeout?: number;
+  slow?: boolean;
 }
 
 interface FieldInfo {
@@ -29,11 +30,15 @@ export function runDynamoTests(
   extra?: DynamoTestExtra
 ) {
   const sql_list = readSqlStatements(file_path);
+  const skip = extra?.slow && !process.env.TEST_RUN_SLOW;
 
   let ddb_session: ReturnType<typeof createSession>;
   describe(test_name, function (this: Mocha.Suite) {
     this.timeout(extra?.timeout || 5000);
     before(async () => {
+      if (skip) {
+        return;
+      }
       ddb_session = createSession(sessionOptions());
       const settings = [
         `SET SESSION sql_mode = '${SQL_MODE}'`,
@@ -52,6 +57,9 @@ export function runDynamoTests(
     });
     sql_list.forEach((sql) => {
       it(sql, async function () {
+        if (skip) {
+          return this.skip();
+        }
         const outcome = await new Promise<QueryOutcome>((resolve) => {
           ddb_session.query({ sql }, (err: any, results: any, fields: any) => {
             if (err) {

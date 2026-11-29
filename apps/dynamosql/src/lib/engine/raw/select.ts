@@ -123,6 +123,12 @@ async function _getFromTable(
         throw _fixErr(err, table, sql);
       }
     }
+    columns = columns.map((column) => {
+      const key = key_columns.find((k) => k.name === column.name);
+      return key
+        ? { ...column, mysqlType: key.mysqlType, length: key.length }
+        : column;
+    });
     return {
       resultIter: _makeIter(),
       tableInfo: { isCaseSensitive: true, is_open: true, columns },

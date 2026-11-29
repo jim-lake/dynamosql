@@ -12,6 +12,18 @@ describe('Insert', function () {
     path.join(__dirname, 'insert_select_error.sql'),
     { allowedErrors: 'SAME_CODE' }
   );
+  runTests(
+    'insert_numeric_key_error.sql',
+    path.join(__dirname, 'insert_numeric_key_error.sql'),
+    { allowedErrors: 'SAME_CODE', timeout: 30000 },
+    true
+  );
+  runTests(
+    'insert_numeric_key_ignore.sql',
+    path.join(__dirname, 'insert_numeric_key_ignore.sql'),
+    { timeout: 30000 },
+    true
+  );
   runTests('edge_cases.sql', path.join(__dirname, 'edge_cases.sql'));
   runTests(
     'edge_cases_error.sql',

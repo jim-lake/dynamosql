@@ -62,4 +62,9 @@ describe('Raw only', function () {
     path.join(__dirname, 'json_number_write_raw_only.sql'),
     { timeout: 15000 }
   );
+  runDynamoTests(
+    'ctas_raw_only.sql',
+    path.join(__dirname, 'ctas_raw_only.sql'),
+    { timeout: 15000, slow: true }
+  );
 });
