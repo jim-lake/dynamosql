@@ -15,6 +15,7 @@ import * as SelectHandler from './lib/select_handler';
 import * as SetHandler from './lib/set_handler';
 import * as ShowHandler from './lib/show_handler';
 import * as TransactionManager from './lib/transaction_manager';
+import { SQLJson } from './lib/types/sql_json';
 import * as UpdateHandler from './lib/update_handler';
 import { Types } from './types';
 
@@ -319,7 +320,9 @@ export class Query extends EventEmitter {
           this._session.typeCastOptions,
           this._session.timeZone
         )
-      : value;
+      : value instanceof SQLJson
+        ? Buffer.from(value.toString())
+        : value;
   }
 }
 

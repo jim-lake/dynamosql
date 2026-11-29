@@ -8,6 +8,7 @@ import {
 
 import { assertArgCount } from './arg_count';
 import { getFunctionName } from './ast_helper';
+import { mergeResultType } from './row_pipeline';
 import { sortRows } from './sort';
 
 import type { EvaluationResult } from '../expression';
@@ -122,7 +123,7 @@ export async function* applyWindows(params: {
         step: (row, key) => {
           const current = getValue(valueExpr, { ...state, row });
           if (offset === 0) {
-            return current;
+            return _typeLikeDefault(current, defaultExpr, { ...state, row });
           }
           let history = histories.get(key);
           if (!history) {
@@ -203,7 +204,11 @@ export async function* applyWindows(params: {
           const key = _partitionKey(plan.partitionby, row, state);
           const current = getValue(plan.valueExpr, { ...state, row });
           if (plan.offset === 0) {
-            settle(row, plan.node, current);
+            settle(
+              row,
+              plan.node,
+              _typeLikeDefault(current, plan.defaultExpr, { ...state, row })
+            );
             continue;
           }
           let queue = plan.pending.get(key);
@@ -282,7 +287,11 @@ export async function* applyWindows(params: {
       partition.forEach((row, index) => {
         const leadRow = partition[index + plan.offset];
         const result = leadRow
-          ? getValue(plan.valueExpr, { ...state, row: leadRow })
+          ? _typeLikeDefault(
+              getValue(plan.valueExpr, { ...state, row: leadRow }),
+              plan.defaultExpr,
+              { ...state, row }
+            )
           : plan.defaultExpr
             ? getValue(plan.defaultExpr, { ...state, row })
             : { err: null, type: 'null' as const, value: null };
@@ -307,6 +316,18 @@ function _findWindowNodes(node: unknown, found: WindowNode[]): void {
   for (const child of Object.values(node)) {
     _findWindowNodes(child, found);
   }
+}
+
+function _typeLikeDefault(
+  result: EvaluationResult,
+  defaultExpr: ArgExpr | undefined,
+  state: EvaluationState
+): EvaluationResult {
+  if (!defaultExpr) {
+    return result;
+  }
+  const fallback = getValue(defaultExpr, state);
+  return { ...result, type: mergeResultType(result.type, fallback.type) };
 }
 
 function _offsetArg(offsetExpr: ArgExpr | undefined): number {

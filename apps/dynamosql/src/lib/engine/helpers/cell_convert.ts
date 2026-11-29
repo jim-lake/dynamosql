@@ -149,15 +149,23 @@ export function cellConvert(
       if (typeof value === 'number') {
         return { type: column.type, value };
       }
-      const parts = _numericParts(String(value));
+      const jsonText =
+        value instanceof SQLJson && typeof value.node === 'string'
+          ? value.node
+          : undefined;
+      const parts = _numericParts(jsonText ?? String(value));
+      const truncatedErr =
+        jsonText === undefined
+          ? 'WARN_DATA_TRUNCATED'
+          : 'ER_INVALID_JSON_VALUE_FOR_CAST';
       if (!parts) {
         if (strict) {
-          throw new SQLError({ err: 'WARN_DATA_TRUNCATED' });
+          throw new SQLError({ err: truncatedErr });
         }
         return { type: column.type, value: column.nullable ? null : 0 };
       }
       if (!parts.complete && strict) {
-        throw new SQLError({ err: 'WARN_DATA_TRUNCATED' });
+        throw new SQLError({ err: truncatedErr });
       }
       const { negative, digits, exponent } = parts;
       const text = `${negative ? '-' : ''}${digits || '0'}e${exponent}`;

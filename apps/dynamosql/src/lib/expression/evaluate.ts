@@ -5,6 +5,7 @@ import { toBigInt } from '@/tools/safe_convert';
 import GlobalSettings from '../../global_settings';
 import { getFunctionName } from '../helpers/ast_helper';
 import { getDecimalsForString } from '../helpers/decimals';
+import { SQLJson } from '../types/sql_json';
 import { mysqlStringToValueType } from '../types/value_type';
 
 import {
@@ -478,6 +479,10 @@ export function getValue(
     } else {
       result.err = 'no_row_list';
       result.value = col_name;
+    }
+    if (expr.collate && result.value instanceof SQLJson) {
+      result.type = 'string';
+      result.value = result.value.toString();
     }
   } else {
     logger.error('unsupported expr:', expr);

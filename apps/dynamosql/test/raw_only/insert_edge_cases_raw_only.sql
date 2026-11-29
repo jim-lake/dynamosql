@@ -9,6 +9,7 @@ SELECT other = 50 AS assert_other, comment = 'uppercase' AS assert_comment FROM 
 
 -- INSERT with CAST
 INSERT INTO _dynamodb.raw_ins_edge (id, other, comment) VALUES ("cast1", CAST("123" AS SIGNED), CAST(456 AS CHAR));
+SELECT comment = 456 AS assert_comment, JSON_TYPE(comment) = 'INTEGER' AS assert_type FROM _dynamodb.raw_ins_edge WHERE id = "cast1";
 
 -- INSERT with functions
 INSERT INTO _dynamodb.raw_ins_edge (id, other, comment) VALUES ("func1", LENGTH("hello"), CONCAT("test", "123"));

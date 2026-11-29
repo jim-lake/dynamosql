@@ -9,6 +9,7 @@ SELECT other = 50 AS assert_other, comment = 'replaced' AS assert_comment FROM _
 
 -- REPLACE with CAST
 REPLACE INTO _dynamodb.raw_rep_edge (id, other, comment) VALUES ("rep5", CAST("123" AS SIGNED), CAST(456 AS CHAR));
+SELECT comment = 456 AS assert_comment, JSON_TYPE(comment) = 'INTEGER' AS assert_type FROM _dynamodb.raw_rep_edge WHERE id = "rep5";
 
 -- REPLACE with functions
 REPLACE INTO _dynamodb.raw_rep_edge (id, other, comment) VALUES ("rep6", LENGTH("hello"), COALESCE(NULL, "default"));

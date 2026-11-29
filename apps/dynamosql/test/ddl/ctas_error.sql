@@ -5,3 +5,4 @@ CREATE TABLE _dynamodb.ctas_err (k DOUBLE PRIMARY KEY) AS SELECT 1 AS k FROM _dy
 CREATE TABLE _dynamodb.ctas_err (id VARCHAR(768) PRIMARY KEY, other JSON) AS SELECT NULL AS id, '1' AS other FROM _dynamodb.foo;
 INSERT INTO _dynamodb.foo (id, other) VALUES (NULL, '1');
 INSERT INTO _dynamodb.foo (id, other) VALUES ('ctas_null_a', '1'), (NULL, '2');
+CREATE TABLE _dynamodb.ctas_err (g DOUBLE PRIMARY KEY) AS SELECT comment AS g FROM _dynamodb.foo WHERE id = '111';

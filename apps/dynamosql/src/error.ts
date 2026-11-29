@@ -223,6 +223,10 @@ const ERROR_MAP: Record<string, ErrorMapEntry> = {
     code: 'ER_JSON_USED_AS_KEY',
     sqlMessage: errStr`JSON column '${0}' cannot be used in key specification.`,
   },
+  ER_INVALID_JSON_VALUE_FOR_CAST: {
+    code: 'ER_INVALID_JSON_VALUE_FOR_CAST',
+    sqlMessage: 'Invalid JSON value for CAST',
+  },
   ER_INVALID_JSON_TEXT_IN_PARAM: {
     code: 'ER_INVALID_JSON_TEXT_IN_PARAM',
     sqlMessage: errStr`Invalid JSON text in argument ${0} to function ${1}.`,

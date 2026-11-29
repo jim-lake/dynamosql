@@ -31,6 +31,7 @@ SELECT id, LAG(other, 2) OVER (ORDER BY other) AS l FROM _dynamodb.foo WHERE id 
 SELECT id, LAG(other, 0) OVER (ORDER BY other) AS l FROM _dynamodb.foo WHERE id LIKE "rl%" ORDER BY id;
 SELECT id, LAG(other, 1, -1) OVER (ORDER BY other) AS l FROM _dynamodb.foo WHERE id LIKE "rl%" ORDER BY id;
 SELECT id, LAG(other, 2, 0) OVER (ORDER BY other) AS l FROM _dynamodb.foo WHERE id LIKE "rl%" ORDER BY id;
+SELECT id, LAG(other, 0, -1) OVER (ORDER BY other) AS l FROM _dynamodb.foo WHERE id LIKE "rl%" ORDER BY id;
 
 -- Test LAG() with PARTITION BY and ORDER BY
 SELECT id, LAG(other, 1, -1) OVER (PARTITION BY comment ORDER BY other DESC) AS l FROM _dynamodb.foo WHERE id LIKE "rl%" ORDER BY id;

@@ -12,6 +12,7 @@ SELECT id, LEAD(other, 2) OVER (ORDER BY other) AS l FROM _dynamodb.foo WHERE id
 SELECT id, LEAD(other, 0) OVER (ORDER BY other) AS l FROM _dynamodb.foo WHERE id LIKE "wl%" ORDER BY id;
 SELECT id, LEAD(other, 1, -1) OVER (ORDER BY other) AS l FROM _dynamodb.foo WHERE id LIKE "wl%" ORDER BY id;
 SELECT id, LEAD(other, 2, 0) OVER (ORDER BY other) AS l FROM _dynamodb.foo WHERE id LIKE "wl%" ORDER BY id;
+SELECT id, LEAD(other, 0, -1) OVER (ORDER BY other) AS l FROM _dynamodb.foo WHERE id LIKE "wl%" ORDER BY id;
 
 -- Test LEAD() with PARTITION BY and ORDER BY
 SELECT id, LEAD(other, 1, -1) OVER (PARTITION BY comment ORDER BY other DESC) AS l FROM _dynamodb.foo WHERE id LIKE "wl%" ORDER BY id;
