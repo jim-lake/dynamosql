@@ -1,5 +1,3 @@
-import type { AttributeValue, ItemRecord } from '@/tools/dynamodb';
-
 import { SQLError } from '../../error';
 
 import * as InformationSchemaEngine from './information_schema';
@@ -34,7 +32,6 @@ export type {
   ChangedResult,
   AffectedResult,
 } from '../handler_types';
-export type { AttributeValue } from '@/tools/dynamodb';
 
 export interface ColumnDef {
   name: string;
@@ -104,8 +101,8 @@ export interface CellValue {
   value: unknown;
 }
 export type CellRow = Record<string, CellValue>;
-export type Row = CellRow | ItemRecord;
-export type EngineValue = CellValue | AttributeValue;
+export type Row = CellRow;
+export type EngineValue = CellValue;
 export type SourceMap = Map<From, AsyncIterable<Row[]>>;
 export type QueryColumnInfo = Omit<Partial<ColumnDef>, 'name'> & {
   name: string;

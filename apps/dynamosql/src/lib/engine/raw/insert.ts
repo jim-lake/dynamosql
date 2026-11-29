@@ -8,29 +8,40 @@ import { trackFirstSeen } from '@/tools/util';
 
 import { NoSingleOperationError, SQLError } from '../../../error';
 import { getValue } from '../../expression/evaluate';
-import { getFunctionName } from '../../helpers/ast_helper';
+import { getFunctionName, walkColumnRefs } from '../../helpers/ast_helper';
 import { convertValueExpression } from '../../helpers/convert_partiql/convert_where';
 import {
   buildSetReferences,
-  findKey,
-  isSameCell,
+  evaluateDuplicateUpdate,
   lowerKeys,
-  orNull,
-  toAttribute,
-  toCell,
 } from '../../helpers/duplicate_update';
 import { SQLJson } from '../../types/sql_json';
 
+import { getTableInfo } from './ddl';
+import {
+  findKey,
+  isSameCell,
+  orNull,
+  toAttribute,
+  toCell,
+} from './helpers/duplicate_attribute';
+import { getRowList } from './select';
+import { multipleUpdate } from './update';
+
+import type { ColumnRefInfo } from '../../helpers/column_ref_helper';
 import type {
   EvaluationResultRow,
   InsertParams,
   AffectedResult,
+  CellValue,
 } from '../index';
 import type { DescribeTableCommandOutput } from '@aws-sdk/client-dynamodb';
 import type {
   BaseFrom,
   Binary,
+  ColumnRef,
   Function as FunctionExpr,
+  From,
 } from 'node-sql-parser/build/mysql';
 
 interface SingleCallSet {
@@ -42,6 +53,158 @@ interface SingleCallSet {
 export async function insertRowList(
   params: InsertParams
 ): Promise<AffectedResult> {
+  try {
+    return await _insertRowList(params);
+  } catch (err: unknown) {
+    const set = params.on_duplicate_update;
+    if (!(err instanceof NoSingleOperationError) || !set) {
+      throw err;
+    }
+    const { dynamodb, session, database, table, list, is_ignore, single_row } =
+      params;
+    const { primary_key } = await getTableInfo({
+      dynamodb,
+      database,
+      table,
+      session,
+    });
+    const from = { db: database, table, as: null } as unknown as BaseFrom;
+    const unique_rows = [
+      ...new Map(list.map((row) => [_keyOf(row, primary_key), row])).values(),
+    ];
+    const [first_key] = primary_key;
+    const where = (
+      first_key !== undefined && primary_key.length === 1
+        ? {
+            type: 'binary_expr',
+            operator: 'IN',
+            left: _columnRef(first_key),
+            right: {
+              type: 'expr_list',
+              value: unique_rows.map((row) => _literalFor(row, first_key)),
+            },
+          }
+        : _chain(
+            'OR',
+            unique_rows.map((row) =>
+              _chain(
+                'AND',
+                primary_key.map((key) => ({
+                  type: 'binary_expr',
+                  operator: '=',
+                  left: _columnRef(key),
+                  right: _literalFor(row, key),
+                }))
+              )
+            )
+          )
+    ) as Binary;
+    const columnRefMap = new Map<ColumnRef, ColumnRefInfo>();
+    walkColumnRefs(where, (ref) => {
+      columnRefMap.set(ref as ColumnRef, { from });
+    });
+
+    const { sourceMap } = await getRowList({
+      dynamodb,
+      session,
+      list: [from],
+      where,
+      requestSets: new Map<From, Set<string>>([[from, new Set<string>()]]),
+      requestAll: new Map<From, boolean>([[from, true]]),
+      columnRefMap,
+    });
+    const state = new Map<
+      string,
+      {
+        cur: EvaluationResultRow;
+        changed: EvaluationResultRow;
+        key: CellValue[] | null;
+      }
+    >();
+    for await (const batch of sourceMap.get(from) ?? []) {
+      for (const item of batch) {
+        const cur = Object.fromEntries(
+          Object.entries(item).map(([name, cell]) => [
+            name,
+            { ...cell, err: null },
+          ])
+        );
+        state.set(_keyOf(cur, primary_key), {
+          cur,
+          changed: {},
+          key: primary_key.map((key) => orNull(item[findKey(item, key)])),
+        });
+      }
+    }
+
+    let affectedRows = 0;
+    for (const row of list) {
+      const entry = state.get(_keyOf(row, primary_key));
+      if (!entry) {
+        state.set(_keyOf(row, primary_key), {
+          cur: { ...row },
+          changed: {},
+          key: null,
+        });
+        affectedRows += 1;
+        continue;
+      }
+      let changed = false;
+      const values = evaluateDuplicateUpdate({
+        session,
+        set,
+        existing: entry.cur,
+        inserted: row,
+        isIgnore: is_ignore,
+      });
+      for (const { column: name, value } of values) {
+        const attr = findKey(entry.cur, name);
+        if (!isSameCell(entry.cur[attr], value)) {
+          changed = true;
+          entry.changed[attr] = value;
+        }
+        entry.cur[attr] = value;
+      }
+      affectedRows += changed ? 2 : 1;
+    }
+
+    const update_list = [...state.values()]
+      .filter(
+        (entry) => entry.key !== null && Object.keys(entry.changed).length > 0
+      )
+      .map((entry) => ({
+        key: entry.key ?? [],
+        set_list: Object.entries(entry.changed).map(([column, value]) => ({
+          column,
+          value,
+        })),
+      }));
+    if (update_list.length > 0) {
+      await multipleUpdate({
+        dynamodb,
+        session,
+        list: [{ database, table, key_list: [...primary_key], update_list }],
+      });
+    }
+    const insert_list = [...state.values()]
+      .filter((entry) => entry.key === null)
+      .map((entry) => entry.cur);
+    if (insert_list.length > 0) {
+      await _insertRowList({
+        dynamodb,
+        session,
+        database,
+        table,
+        list: insert_list,
+        is_ignore,
+        single_row,
+      });
+    }
+    return { affectedRows };
+  }
+}
+
+async function _insertRowList(params: InsertParams): Promise<AffectedResult> {
   if (params.list.length === 0) {
     return { affectedRows: 0 };
   }
@@ -255,6 +418,35 @@ export async function insertRowList(
   } else {
     return _insertNoIgnore(params, key_names);
   }
+}
+
+function _columnRef(name: string) {
+  return { type: 'column_ref', table: null, column: name };
+}
+
+function _literalFor(row: EvaluationResultRow, name: string) {
+  const cell = row[findKey(row, name)];
+  return cell?.type === 'number'
+    ? { type: 'number', value: Number(cell.value) }
+    : {
+        type: 'single_quote_string',
+        value: String(cell?.value).replaceAll("'", "''"),
+      };
+}
+
+function _chain(operator: string, items: unknown[]) {
+  return items.reduce((left, right) => ({
+    type: 'binary_expr',
+    operator,
+    left,
+    right,
+  }));
+}
+
+function _keyOf(record: EvaluationResultRow, primary_key: readonly string[]) {
+  return primary_key
+    .map((key) => String(record[findKey(record, key)]?.value))
+    .join('|');
 }
 
 function hasExistingRef(node: unknown): boolean {

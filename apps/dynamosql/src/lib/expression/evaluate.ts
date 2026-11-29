@@ -1,6 +1,5 @@
 import { logger } from '@dynamosql/shared';
 
-import { mapToObject } from '@/tools/dynamodb_helper';
 import { toBigInt } from '@/tools/safe_convert';
 
 import GlobalSettings from '../../global_settings';
@@ -23,12 +22,7 @@ import { methods as UnaryExpression } from './unary_expression';
 
 import type { SQLError } from '../../error';
 import type { Session } from '../../session';
-import type {
-  EngineValue,
-  CellValue,
-  EvaluationResultRow,
-  TableInfoMap,
-} from '../engine';
+import type { CellValue, EvaluationResultRow, TableInfoMap } from '../engine';
 import type {
   SourceRow,
   SourceRowResult,
@@ -454,7 +448,7 @@ export function getValue(
       }
     } else if (row) {
       const from = refInfo?.from;
-      let cell: EngineValue | null | undefined;
+      let cell: CellValue | null | undefined;
       if (from) {
         const from_row = row.source.get(from);
         if (from_row) {
@@ -533,35 +527,9 @@ function _unescapeLiteral(raw: string, quote: string): string {
     }
   });
 }
-function _decodeCell(cell: EngineValue | null | undefined): {
+function _decodeCell(cell: CellValue | null | undefined): {
   type: ValueType;
   value: unknown;
 } {
-  if (!cell) {
-    return { type: 'null', value: null };
-  } else if (_isCellValue(cell)) {
-    return cell;
-  } else {
-    if (cell.NULL) {
-      return { type: 'null', value: null };
-    }
-    if (cell.S !== undefined) {
-      return { type: 'string', value: cell.S };
-    }
-    if (cell.N !== undefined) {
-      return { type: 'number', value: cell.N };
-    }
-    if (cell.BOOL !== undefined) {
-      return { type: 'bool', value: cell.BOOL };
-    }
-    if (cell.M !== undefined) {
-      return { type: 'string', value: mapToObject(cell.M) };
-    }
-    return { type: 'string', value: cell };
-  }
-}
-function _isCellValue(cell: EngineValue): cell is CellValue {
-  return (
-    typeof cell === 'object' && 'value' in cell && cell.value !== undefined
-  );
+  return cell ?? { type: 'null', value: null };
 }
