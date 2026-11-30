@@ -14,6 +14,7 @@ describe('Client Opts', function () {
   runTests('date_strings.sql', path.join(__dirname, 'date_strings.sql'), {
     mysql: { dateStrings: true },
     session: { resultObjects: true, dateStrings: true },
+    verify_field_types: true,
   });
 
   runTests('nest_tables.sql', path.join(__dirname, 'nest_tables.sql'), {
@@ -28,12 +29,14 @@ describe('Client Opts', function () {
     {
       mysql: { multipleStatements: true },
       session: { multipleStatements: true },
+      verify_field_types: true,
     }
   );
 
   runTests('result_objects.sql', path.join(__dirname, 'result_objects.sql'), {
     mysql: { dateStrings: false },
     session: { resultObjects: false, dateStrings: false },
+    verify_field_types: true,
   });
 
   runTests(
@@ -42,6 +45,7 @@ describe('Client Opts', function () {
     {
       mysql: { decimalNumbers: false },
       session: { resultObjects: true, decimalNumbers: false },
+      verify_field_types: true,
     }
   );
 
@@ -51,6 +55,7 @@ describe('Client Opts', function () {
     {
       mysql: { decimalNumbers: true },
       session: { resultObjects: true, decimalNumbers: true },
+      verify_field_types: true,
     }
   );
 
@@ -60,6 +65,7 @@ describe('Client Opts', function () {
     {
       mysql: { supportBigNumbers: true },
       session: { resultObjects: true, supportBigNumbers: true },
+      verify_field_types: true,
     }
   );
 
@@ -73,6 +79,7 @@ describe('Client Opts', function () {
         supportBigNumbers: true,
         bigNumberStrings: true,
       },
+      verify_field_types: true,
     }
   );
 
@@ -82,6 +89,7 @@ describe('Client Opts', function () {
     {
       mysql: { dateStrings: false },
       session: { resultObjects: true, dateStrings: false },
+      verify_field_types: true,
     }
   );
 
@@ -110,6 +118,7 @@ describe('Client Opts', function () {
     {
       mysql: { typeCast: uppercaseStrings },
       session: { resultObjects: true, typeCast: uppercaseStrings },
+      verify_field_types: true,
     }
   );
 });

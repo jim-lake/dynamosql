@@ -1,0 +1,15 @@
+CREATE DATABASE IF NOT EXISTS dst_derived_types;
+DROP TEMPORARY TABLE IF EXISTS dst_derived_types.dst_db_t;
+CREATE TEMPORARY TABLE dst_derived_types.dst_db_t (id VARCHAR(20) PRIMARY KEY);
+INSERT INTO dst_derived_types.dst_db_t VALUES ('a'), ('b');
+SELECT n FROM (SELECT 1 AS n) d;
+SELECT n FROM (SELECT 12 AS n) d;
+SELECT n FROM (SELECT 99999999 AS n) d;
+SELECT n FROM (SELECT 1234567890 AS n) d;
+SELECT d.n + 0 AS r FROM (SELECT 1 AS n) d;
+SELECT d.n * 2 AS r FROM (SELECT 12 AS n) d;
+SELECT CAST(n AS CHAR) AS r FROM (SELECT 1 AS n) d;
+SELECT n FROM (SELECT 'abc' AS n) d;
+SELECT n FROM (SELECT CONCAT(id, 'x') AS n FROM dst_derived_types.dst_db_t) d ORDER BY n;
+SELECT COUNT(*) FROM (SELECT 1 AS n) d;
+DROP TEMPORARY TABLE IF EXISTS dst_derived_types.dst_db_t;

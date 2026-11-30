@@ -1,6 +1,6 @@
 # Query errata
 
-Query results that DynamoSQL does not match with MySQL 8.4, where DynamoSQL is correct or where no single answer exists. These entries are not gaps and are not targets to fix. Gaps are listed in `apps/dynamosql/docs/MYSQL_GAPS.md`.
+Query results that DynamoSQL does not match with MySQL 8.4, where DynamoSQL is correct or where no single answer exists.
 
 ## Non-deterministic column choice
 
@@ -9,7 +9,7 @@ MySQL picks a value from one row of each group for a non-aggregated column. The 
 - `SELECT comment, other, SUM(other) AS t FROM _dynamodb.foo WHERE id LIKE 'win%' GROUP BY comment;` on rows win1 (test, 100), win2 (test, 200), win3 (test, 300), win4 (other, 150): MySQL returns `other = 100` for `test`. DynamoSQL returns `other = 200`.
 - `SELECT comment, SUM(other) OVER () AS s, other FROM _dynamodb.foo WHERE id LIKE 'win%' GROUP BY comment;` on the same rows: MySQL returns `s = 250`. DynamoSQL returns `s = 350`, because the window sums the representative `other` values that DynamoSQL chose.
 
-`ANY_VALUE()` has the same property. It returns an arbitrary value from the group, and the caller cannot control which one. `ANY_VALUE()` is not supported yet (see `FUNCTIONS.md`). Tests must not pin the value it returns.
+`ANY_VALUE()` has the same property. It returns an arbitrary value from the group, and the caller cannot control which one. `ANY_VALUE()` is not supported yet (see `FUNCTIONS.md`).
 
 ## AVG precision
 
@@ -41,7 +41,7 @@ MySQL maps case one character to one character. JavaScript's `toUpperCase()` and
 
 - `SELECT UPPER("ß") AS u, LOWER("İ") AS w;`: MySQL returns `'ß'` and `'i'`. DynamoSQL returns `'SS'` and `'i̇'` (two code points).
 
-The entries below are not yet decided. They are listed here so tests do not pin DynamoSQL output as correct until the decision is made. A decision goes in `docs/MYSQL_GAPS.md` only if the behavior is supported and the team decides to fix it.
+The entries below are differences whose handling is not yet decided. DynamoSQL's current output for them may change.
 
 ### Collation-based comparison with multi-character weights (undecided)
 
@@ -55,7 +55,7 @@ Under `utf8mb4_0900_ai_ci`, MySQL gives `ß` the same weight as `ss`. DynamoSQL 
 
 ### Accent folding in comparison (agrees with MySQL)
 
-These results match. They are listed so the same check is not repeated.
+These results match MySQL.
 
 - `SELECT 'é' COLLATE utf8mb4_0900_ai_ci = 'e' AS r;`: both return `1`.
 - `SELECT 'ﬁ' COLLATE utf8mb4_0900_ai_ci = 'fi' AS r;`: both return `1`.
@@ -68,16 +68,19 @@ MySQL keeps the first character when it is not an ASCII letter. DynamoSQL conver
 - `SELECT SOUNDEX('ß') AS r;`: MySQL returns `'ß000'`. DynamoSQL returns `'S000'`.
 - `SELECT SOUNDEX('ǅ') AS r;`: MySQL returns `'ǅ000'`. DynamoSQL returns `'Ǆ000'`.
 
-Whether `SOUNDEX` is a supported function must be checked in `FUNCTIONS.md` before any gap is recorded.
-
-Tests must not pin the DynamoSQL output for these characters as correct.
-
 ## JSON integers outside the safe range (won't fix)
 
-DynamoSQL holds JSON numbers as JavaScript doubles. Integers beyond ±2^53 − 1 (`Number.MAX_SAFE_INTEGER`) lose precision when JSON text is parsed. MySQL keeps them exactly. Tests must not use these values in JSON.
+DynamoSQL holds JSON numbers as JavaScript doubles. Integers beyond ±2^53 − 1 (`Number.MAX_SAFE_INTEGER`) lose precision when JSON text is parsed. MySQL keeps them exactly.
 
 - `INSERT INTO t (doc) VALUES ('9007199254740993'); SELECT CAST(doc AS CHAR) FROM t;`: MySQL returns `'9007199254740993'`. DynamoSQL returns `'9007199254740992'`.
 - `SELECT JSON_VALUE('{"x":18446744073709551615}', '$.x' RETURNING UNSIGNED) AS v;`: MySQL returns `18446744073709551615`. DynamoSQL returns `NULL`.
+
+## JSON_STORAGE_SIZE value (won't fix)
+
+`JSON_STORAGE_SIZE()` will not match MySQL and cannot match it. MySQL reports the size of its internal binary JSON format. DynamoSQL does not use that format, so it returns the length of the serialized JSON text. The column type matches.
+
+- `SELECT JSON_STORAGE_SIZE('{"a":1}') AS s;`: MySQL returns `13`. DynamoSQL returns `7`.
+- `SELECT JSON_STORAGE_SIZE(JSON_ARRAY(1, 2)) AS s;`: MySQL returns `11`. DynamoSQL returns `5`.
 
 ## JSON comparison and ordering
 

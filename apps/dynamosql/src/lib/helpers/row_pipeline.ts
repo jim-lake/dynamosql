@@ -10,7 +10,6 @@ import { mysqlStringToValueType } from '../types/value_type';
 import type { ColumnDef } from '../engine';
 import type { EvaluationResult, EvaluationState } from '../expression';
 import type { SourceRow } from '../handler_types';
-import type { ValueType } from '../types/value_type';
 import type { QueryColumn } from './query_columns';
 import type { ColumnRef, Limit } from 'node-sql-parser/build/mysql';
 
@@ -173,24 +172,4 @@ export async function* makeLimit(
       }
     }
   }
-}
-
-export function mergeResultType(
-  old_type: ValueType | undefined,
-  new_type: ValueType | undefined
-): ValueType {
-  let ret = new_type ?? 'string';
-  if (!old_type || old_type === 'null') {
-    // noop
-  } else if (new_type === 'null') {
-    ret = old_type;
-  } else if (
-    (new_type === 'double' && old_type === 'number') ||
-    (new_type === 'number' && old_type === 'double')
-  ) {
-    ret = 'double';
-  } else if (new_type !== old_type) {
-    ret = 'string';
-  }
-  return ret;
 }

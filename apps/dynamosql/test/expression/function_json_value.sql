@@ -31,3 +31,5 @@ SELECT JSON_VALUE('{"i":5}', '$.i' RETURNING UNSIGNED) AS result;
 SELECT JSON_VALUE('{"s":"abc"}', '$.s' RETURNING CHAR(3) CHARACTER SET utf8mb4) AS result;
 SELECT JSON_VALUE('{"s":"ab"}', '$.s' RETURNING CHAR(3) CHARACTER SET utf8mb4) AS result;
 SELECT JSON_VALUE('{"s":"abcdef"}', '$.s' RETURNING CHAR(3) CHARACTER SET utf8mb4) AS result;
+SELECT JSON_VALUE('{"a":"xyz"}', '$.a' RETURNING CHAR(10)) AS result;
+SELECT JSON_VALUE('{"a":"xyz"}', '$.a' RETURNING CHAR) AS result;

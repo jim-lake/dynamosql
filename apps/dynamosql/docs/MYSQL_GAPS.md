@@ -21,22 +21,6 @@ Matching MySQL is not a goal for illegal statements. Parse errors (`ER_PARSE_ERR
 
 - `SHOW GRANTS FOR 'nobody'@'%';`, where that account does not exist: MySQL returns `ER_NONEXISTING_GRANT`. DynamoSQL ignores the `FOR` target and returns the grants of the connected user.
 
-## String function result type on TEXT and JSON
-
-- `SELECT UPPER(t), TRIM(t), CONCAT(t, 'x'), CONCAT_WS('-', t, 'x') FROM tt;`, where `t` is a `TEXT` or `JSON` column: MySQL returns `BLOB` field metadata. DynamoSQL returns `VAR_STRING`. The values match. `upper`, `lower`, and `trim` in `func_string_basic.ts` always set `type = 'string'`, and `concat` only returns `text` when an argument's runtime type is `text`.
-
-## MIN and MAX field type on integer columns
-
-- `SELECT MIN(id) AS m FROM g;`, where `id` is `INT`: MySQL returns `LONG` field metadata. DynamoSQL returns `VAR_STRING`. The values match.
-
-## GREATEST and LEAST field type on JSON columns with DISTINCT
-
-- `SELECT DISTINCT GREATEST(j, j) AS json_value FROM tt;`, where `j` is a `JSON` column: MySQL returns `LONGTEXT` field metadata. DynamoSQL returns `VAR_STRING`. The values match. Without DISTINCT, MySQL returns `VARCHAR` for the same expression.
-
-## Boolean-valued JSON function field type with DISTINCT on a table column
-
-- `SELECT DISTINCT JSON_OVERLAPS(j, '{"a":1}') AS result FROM tt;`, `JSON_SCHEMA_VALID('{"type":"object"}', j)`, `JSON_STORAGE_SIZE(j) = JSON_STORAGE_SIZE('{"a":1}')` and `1 MEMBER OF(j)`, where `j` is a `JSON` column: MySQL returns `LONG` field metadata. DynamoSQL returns `LONGLONG`. The values match. With literal arguments MySQL returns `LONGLONG` and DynamoSQL matches.
-
 ## Column name of a bare NULL literal
 
 - `SELECT NULL;`: MySQL names the column `NULL`. DynamoSQL names it `null`. The value matches. The same naming applies to the first branch of `SELECT NULL UNION SELECT NULL;`.

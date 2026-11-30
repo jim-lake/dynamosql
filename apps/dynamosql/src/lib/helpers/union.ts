@@ -9,13 +9,9 @@ import { isColumnRef } from './ast_helper';
 import { createConvertKeyNullable } from './convert_key_nullable';
 import { createHashDistinctMakeKey } from './hash_distinct_index';
 import { getKeyTypes } from './key_type_convert';
-import {
-  columnDefs,
-  dedupRows,
-  makeLimit,
-  mergeResultType,
-} from './row_pipeline';
+import { columnDefs, dedupRows, makeLimit } from './row_pipeline';
 import { sort } from './sort';
+import { convertDateTime } from './sql_conversion';
 
 import type { ColumnDef } from '../engine';
 import type { SourceRow, SourceRowResult } from '../handler_types';
@@ -80,19 +76,48 @@ export async function iterUnion(
       return isNull ? [] : columnDefs([branchColumn], result.state);
     });
     const scales = defs.map((def) => def.scale ?? 0);
+    const maxScale = Math.max(0, ...scales);
+    const hasDecimal = defs.some((def) => def.mysqlType === 'DECIMAL');
+    const intDigits = Math.max(
+      0,
+      ...defs.map((def) =>
+        def.mysqlType === 'DECIMAL'
+          ? (def.precision ?? 0) - (def.scale ?? 0)
+          : (def.length ?? 0) - 1
+      )
+    );
+    const textWidth = Math.max(
+      0,
+      ...defs.map((def) => {
+        if (def.mysqlType === 'DECIMAL') {
+          return (def.precision ?? 0) + 1 + ((def.scale ?? 0) > 0 ? 1 : 0);
+        }
+        if (def.mysqlType === 'DATETIME') {
+          return 19 + ((def.scale ?? 0) > 0 ? (def.scale ?? 0) + 1 : 0);
+        }
+        if (def.mysqlType === 'DATE') {
+          return 10;
+        }
+        return def.mysqlType === 'VARCHAR' || def.mysqlType === 'CHAR'
+          ? Math.round((def.length ?? 0) / 4)
+          : (def.length ?? 0);
+      })
+    );
+    const type = unionType(
+      defs.map((def) => ({
+        type: RUNTIME_UNION_TYPE[def.type] ?? def.type,
+        value: null,
+        err: null,
+      }))
+    ).type;
     return {
       name: column.result.name ?? '',
-      type: unionType(
-        defs.map((def) => ({
-          type: RUNTIME_UNION_TYPE[def.type] ?? def.type,
-          value: null,
-          err: null,
-        }))
-      ).type,
+      type,
       mysqlType: defs[0]?.mysqlType ?? 'VARCHAR',
-      scale: defs.some((def) => def.scale !== undefined)
-        ? Math.max(...scales)
-        : undefined,
+      precision: hasDecimal ? intDigits + maxScale : undefined,
+      length: type === 'string' || !hasDecimal ? textWidth : undefined,
+      scale: defs.some((def) => def.scale !== undefined) ? maxScale : undefined,
+      fsp: Math.max(0, ...defs.map((def) => def.scale ?? 0)),
       collation: defs.find((def) => def.collation)?.collation,
     };
   });
@@ -112,10 +137,18 @@ export async function iterUnion(
               type !== 'json' &&
               cell.type !== type
             ) {
+              const value =
+                type === 'datetime'
+                  ? convertDateTime({
+                      value: cell.value,
+                      decimals: unionColumns[index]?.fsp,
+                      timeZone: result.state.session.timeZone,
+                    })
+                  : cell.value;
               row.result[index] = {
                 ...cell,
                 type,
-                value: unionValue(cell.value, type),
+                value: unionValue(value, type),
               };
             }
           }
@@ -195,26 +228,29 @@ export async function iterUnion(
     for await (const batch of resultIter) {
       for (const [index, column] of first.queryColumns.entries()) {
         const type = unionColumns[index]?.type ?? 'null';
-        if (type === 'json') {
-          for (const row of batch) {
-            column.result.type = mergeResultType(
-              column.result.type,
-              row.result?.[index]?.type
-            );
-          }
-        } else {
-          column.result.type = type === 'null' ? 'string' : type;
-          const declared = column.result.mysqlType;
-          const declaredType = declared
-            ? mysqlStringToValueType(declared)
-            : undefined;
-          if (
-            declaredType &&
-            (RUNTIME_UNION_TYPE[declaredType] ?? declaredType) !==
-              column.result.type
-          ) {
-            column.result.mysqlType = valueTypeToMysqlType(column.result.type);
-          }
+        column.result.type = type === 'null' ? 'string' : type;
+        const merged = unionColumns[index];
+        if (merged?.length !== undefined) {
+          column.result.length = merged.length;
+        }
+        if (merged?.fsp !== undefined) {
+          column.result.fsp = merged.fsp;
+        }
+        if (merged?.precision !== undefined) {
+          column.result.precision = merged.precision;
+          column.result.scale = merged.scale;
+          column.result.mysqlType = 'DECIMAL';
+        }
+        const declared = column.result.mysqlType;
+        const declaredType = declared
+          ? mysqlStringToValueType(declared)
+          : undefined;
+        if (
+          declaredType &&
+          (RUNTIME_UNION_TYPE[declaredType] ?? declaredType) !==
+            column.result.type
+        ) {
+          column.result.mysqlType = valueTypeToMysqlType(column.result.type);
         }
         if (batch.some((row) => row.result?.[index]?.value === null)) {
           column.result.nullable = true;

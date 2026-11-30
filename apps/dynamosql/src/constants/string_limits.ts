@@ -1,0 +1,2 @@
+export const MAX_PACKET_BYTES = 67108864;
+export const MAX_STRING_BYTES = MAX_PACKET_BYTES / 4;

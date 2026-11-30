@@ -5,25 +5,27 @@ describe('Temp', function () {
   runTests(
     'memory_affected_rows_variants.sql',
     path.join(__dirname, 'memory_affected_rows_variants.sql'),
-    { checkChanged: true }
+    { checkChanged: true, verify_field_types: true }
   );
   runTests(
     'memory_affected_rows.sql',
     path.join(__dirname, 'memory_affected_rows.sql'),
-    { checkChanged: true }
+    { checkChanged: true, verify_field_types: true }
   );
   runTests('temp.sql', path.join(__dirname, 'temp.sql'), {
     checkChanged: true,
+    verify_field_types: true,
   });
   runTests('temp_error.sql', path.join(__dirname, 'temp_error.sql'), {
     allowedErrors: 'SAME_CODE',
 
     checkChanged: true,
+    verify_field_types: true,
   });
   runTests(
     'memory_edge_cases.sql',
     path.join(__dirname, 'memory_edge_cases.sql'),
-    { checkChanged: true }
+    { checkChanged: true, verify_field_types: true }
   );
   runTests(
     'memory_default_comment.sql',
@@ -38,7 +40,12 @@ describe('Temp', function () {
   runTests(
     'memory_truthiness.sql',
     path.join(__dirname, 'memory_truthiness.sql'),
-    { checkChanged: true }
+    { checkChanged: true, verify_field_types: true }
+  );
+  runTests(
+    'memory_text_json_types.sql',
+    path.join(__dirname, 'memory_text_json_types.sql'),
+    { checkChanged: true, verify_field_types: true }
   );
   runTests('memory_json.sql', path.join(__dirname, 'memory_json.sql'), {
     checkChanged: true,
@@ -112,7 +119,7 @@ describe('Temp', function () {
   runTests(
     'memory_json_scalar_string.sql',
     path.join(__dirname, 'memory_json_scalar_string.sql'),
-    { checkChanged: true }
+    { checkChanged: true, verify_field_types: true }
   );
   runTests(
     'memory_json_scalar_sql.sql',
@@ -121,6 +128,7 @@ describe('Temp', function () {
   );
   runTests('collation.sql', path.join(__dirname, 'collation.sql'), {
     checkChanged: true,
+    verify_field_types: true,
   });
   runTests(
     'memory_json_collation.sql',
@@ -130,7 +138,7 @@ describe('Temp', function () {
   runTests(
     'memory_json_collation_error.sql',
     path.join(__dirname, 'memory_json_collation_error.sql'),
-    { allowedErrors: 'SAME_CODE' }
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
   );
   runTests(
     'memory_collation_function.sql',
@@ -144,122 +152,127 @@ describe('Temp', function () {
   runTests(
     'memory_ctas_error.sql',
     path.join(__dirname, 'memory_ctas_error.sql'),
-    { allowedErrors: 'SAME_CODE', checkChanged: true }
+    { allowedErrors: 'SAME_CODE', checkChanged: true, verify_field_types: true }
   );
   runTests('temp_keyless.sql', path.join(__dirname, 'temp_keyless.sql'), {
     checkChanged: true,
+    verify_field_types: true,
   });
   runTests(
     'temp_keyless_error.sql',
     path.join(__dirname, 'temp_keyless_error.sql'),
-    { allowedErrors: 'SAME_CODE', checkChanged: true }
+    { allowedErrors: 'SAME_CODE', checkChanged: true, verify_field_types: true }
   );
   runTests('memory_intstr.sql', path.join(__dirname, 'memory_intstr.sql'), {
     checkChanged: true,
+    verify_field_types: true,
   });
   runTests(
     'memory_key_normalize.sql',
     path.join(__dirname, 'memory_key_normalize.sql'),
-    { checkChanged: true }
+    { checkChanged: true, verify_field_types: true }
   );
   runTests(
     'memory_key_normalize_error.sql',
     path.join(__dirname, 'memory_key_normalize_error.sql'),
-    { allowedErrors: 'SAME_CODE', checkChanged: true }
+    { allowedErrors: 'SAME_CODE', checkChanged: true, verify_field_types: true }
   );
   runTests('memory_unique.sql', path.join(__dirname, 'memory_unique.sql'), {
     checkChanged: true,
+    verify_field_types: true,
   });
   runTests(
     'memory_unique_error.sql',
     path.join(__dirname, 'memory_unique_error.sql'),
-    { allowedErrors: 'SAME_CODE', checkChanged: true }
+    { allowedErrors: 'SAME_CODE', checkChanged: true, verify_field_types: true }
   );
   runTests(
     'memory_unique_key.sql',
     path.join(__dirname, 'memory_unique_key.sql'),
-    { checkChanged: true }
+    { checkChanged: true, verify_field_types: true }
   );
   runTests(
     'memory_unique_key_error.sql',
     path.join(__dirname, 'memory_unique_key_error.sql'),
-    { allowedErrors: 'SAME_CODE', checkChanged: true }
+    { allowedErrors: 'SAME_CODE', checkChanged: true, verify_field_types: true }
   );
   runTests(
     'memory_btree_index.sql',
     path.join(__dirname, 'memory_btree_index.sql'),
-    { checkChanged: true }
+    { checkChanged: true, verify_field_types: true }
   );
   runTests(
     'memory_btree_index_error.sql',
     path.join(__dirname, 'memory_btree_index_error.sql'),
-    { allowedErrors: 'SAME_CODE', checkChanged: true }
+    { allowedErrors: 'SAME_CODE', checkChanged: true, verify_field_types: true }
   );
   runTests(
     'memory_btree_order.sql',
     path.join(__dirname, 'memory_btree_order.sql'),
-    { checkChanged: true }
+    { checkChanged: true, verify_field_types: true }
   );
   runTests(
     'memory_index_kinds.sql',
     path.join(__dirname, 'memory_index_kinds.sql'),
-    { checkChanged: true }
+    { checkChanged: true, verify_field_types: true }
   );
   runTests(
     'memory_index_kinds_error.sql',
     path.join(__dirname, 'memory_index_kinds_error.sql'),
-    { allowedErrors: 'SAME_CODE', checkChanged: true }
+    { allowedErrors: 'SAME_CODE', checkChanged: true, verify_field_types: true }
   );
   runTests(
     'memory_index_probe.sql',
     path.join(__dirname, 'memory_index_probe.sql'),
-    { checkChanged: true }
+    { checkChanged: true, verify_field_types: true }
   );
   runTests('memory_null_key.sql', path.join(__dirname, 'memory_null_key.sql'), {
     checkChanged: true,
+    verify_field_types: true,
   });
   runTests(
     'memory_null_key_error.sql',
     path.join(__dirname, 'memory_null_key_error.sql'),
-    { allowedErrors: 'SAME_CODE', checkChanged: true }
+    { allowedErrors: 'SAME_CODE', checkChanged: true, verify_field_types: true }
   );
   runTests(
     'memory_null_key_wide.sql',
     path.join(__dirname, 'memory_null_key_wide.sql'),
-    { checkChanged: true }
+    { checkChanged: true, verify_field_types: true }
   );
   runTests(
     'memory_null_key_wide_error.sql',
     path.join(__dirname, 'memory_null_key_wide_error.sql'),
-    { allowedErrors: 'SAME_CODE', checkChanged: true }
+    { allowedErrors: 'SAME_CODE', checkChanged: true, verify_field_types: true }
   );
   runTests(
     'memory_ai_ci_key.sql',
     path.join(__dirname, 'memory_ai_ci_key.sql'),
-    { checkChanged: true }
+    { checkChanged: true, verify_field_types: true }
   );
   runTests(
     'memory_ai_ci_key_error.sql',
     path.join(__dirname, 'memory_ai_ci_key_error.sql'),
-    { allowedErrors: 'SAME_CODE', checkChanged: true }
+    { allowedErrors: 'SAME_CODE', checkChanged: true, verify_field_types: true }
   );
   runTests('memory_strict.sql', path.join(__dirname, 'memory_strict.sql'), {
     checkChanged: true,
+    verify_field_types: true,
   });
   runTests(
     'memory_strict_error.sql',
     path.join(__dirname, 'memory_strict_error.sql'),
-    { allowedErrors: 'SAME_CODE', checkChanged: true }
+    { allowedErrors: 'SAME_CODE', checkChanged: true, verify_field_types: true }
   );
   runTests(
     'memory_null_matrix_error.sql',
     path.join(__dirname, 'memory_null_matrix_error.sql'),
-    { allowedErrors: 'SAME_CODE', checkChanged: true }
+    { allowedErrors: 'SAME_CODE', checkChanged: true, verify_field_types: true }
   );
   runTests(
     'memory_misuse_error.sql',
     path.join(__dirname, 'memory_misuse_error.sql'),
-    { allowedErrors: 'SAME_CODE', checkChanged: true }
+    { allowedErrors: 'SAME_CODE', checkChanged: true, verify_field_types: true }
   );
   runTests('memory_union.sql', path.join(__dirname, 'memory_union.sql'), {
     checkChanged: true,
@@ -267,13 +280,21 @@ describe('Temp', function () {
   runTests(
     'memory_union_error.sql',
     path.join(__dirname, 'memory_union_error.sql'),
-    { allowedErrors: 'SAME_CODE', checkChanged: true }
+    { allowedErrors: 'SAME_CODE', checkChanged: true, verify_field_types: true }
+  );
+  runTests(
+    'memory_convert_decimal.sql',
+    path.join(__dirname, 'memory_convert_decimal.sql'),
+    { checkChanged: true, verify_field_types: true }
+  );
+  runTests(
+    'memory_convert_double.sql',
+    path.join(__dirname, 'memory_convert_double.sql'),
+    { checkChanged: true }
   );
   for (const name of [
     'memory_convert_int.sql',
     'memory_convert_int_nonstrict.sql',
-    'memory_convert_decimal.sql',
-    'memory_convert_double.sql',
     'memory_convert_string.sql',
     'memory_convert_update.sql',
     'memory_convert_dup.sql',
@@ -284,7 +305,10 @@ describe('Temp', function () {
     'memory_convert_trim.sql',
     'memory_convert_numeric_literal.sql',
   ]) {
-    runTests(name, path.join(__dirname, name), { checkChanged: true });
+    runTests(name, path.join(__dirname, name), {
+      checkChanged: true,
+      verify_field_types: true,
+    });
   }
   for (const name of [
     'memory_convert_int_error.sql',
@@ -302,6 +326,7 @@ describe('Temp', function () {
       allowedErrors: 'SAME_CODE',
 
       checkChanged: true,
+      verify_field_types: true,
     });
   }
   for (const name of [
@@ -312,7 +337,10 @@ describe('Temp', function () {
     'memory_pad_unique.sql',
     'memory_pad_column_collate.sql',
   ]) {
-    runTests(name, path.join(__dirname, name), { checkChanged: true });
+    runTests(name, path.join(__dirname, name), {
+      checkChanged: true,
+      verify_field_types: true,
+    });
   }
   for (const name of [
     'memory_pad_insert_error.sql',
@@ -323,6 +351,7 @@ describe('Temp', function () {
       allowedErrors: 'SAME_CODE',
 
       checkChanged: true,
+      verify_field_types: true,
     });
   }
 });

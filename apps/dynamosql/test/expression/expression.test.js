@@ -246,6 +246,16 @@ describe('Expression', function () {
     { verify_field_types: true }
   );
   runTests(
+    'json_collate_type.sql',
+    path.join(__dirname, 'json_collate_type.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'concat_length_type.sql',
+    path.join(__dirname, 'concat_length_type.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
     'function_json_extract.sql',
     path.join(__dirname, 'function_json_extract.sql'),
     { verify_field_types: true }

@@ -2,6 +2,13 @@ import { COLLATIONS, FIELD_FLAGS } from '../../constants/mysql';
 import { Types } from '../../types';
 import { mysqlStringToValueType } from '../types/value_type';
 
+const MAX_LONGBLOB_BYTES = 4294967295;
+const BLOB_WIRE_TYPES = new Set<Types>([
+  Types.BLOB,
+  Types.MEDIUM_BLOB,
+  Types.LONG_BLOB,
+]);
+
 import type { FieldInfo } from '../../types';
 import type { ColumnDef } from '../engine';
 
@@ -24,7 +31,9 @@ export function precisionFields(
   return fields;
 }
 
-export function convertType(def: Partial<ColumnDef>): FieldInfo {
+export function convertType(
+  def: Partial<ColumnDef> & { computedTextWire?: Types | undefined }
+): FieldInfo {
   let charsetNr = COLLATIONS.BINARY;
   let length = 0;
   let type: Types = Types.VAR_STRING;
@@ -52,6 +61,7 @@ export function convertType(def: Partial<ColumnDef>): FieldInfo {
         break;
       case 'BIGINT':
         type = Types.LONGLONG;
+        length = 20;
         flags |= FIELD_FLAGS.BINARY;
         break;
       case 'DOUBLE':
@@ -98,16 +108,32 @@ export function convertType(def: Partial<ColumnDef>): FieldInfo {
         type = Types.NEWDECIMAL;
         flags |= FIELD_FLAGS.BINARY;
         break;
+      case 'NULL':
+        type = Types.NULL;
+        break;
       case 'BOOLEAN':
         type = Types.TINY;
         length = 1;
         break;
-      case 'TEXT':
       case 'TINYTEXT':
+        type = Types.BLOB;
+        charsetNr = COLLATIONS.UTF8MB4_GENERAL_CI;
+        length = 1020;
+        break;
+      case 'TEXT':
+        type = Types.BLOB;
+        charsetNr = COLLATIONS.UTF8MB4_GENERAL_CI;
+        length = 262140;
+        break;
       case 'MEDIUMTEXT':
+        type = Types.BLOB;
+        charsetNr = COLLATIONS.UTF8MB4_GENERAL_CI;
+        length = 67108860;
+        break;
       case 'LONGTEXT':
         type = Types.BLOB;
         charsetNr = COLLATIONS.UTF8MB4_GENERAL_CI;
+        length = 4294967295;
         break;
       case 'TINYBLOB':
         type = Types.BLOB;
@@ -216,13 +242,34 @@ export function convertType(def: Partial<ColumnDef>): FieldInfo {
   }
 
   if (def.length !== undefined) {
-    length = def.length;
+    const isCharType = def.mysqlType === 'CHAR' || def.mysqlType === 'VARCHAR';
+    length =
+      isCharType && def.computedTextWire === undefined
+        ? def.length * 4
+        : def.length;
+  }
+  if (def.computedTextWire !== undefined) {
+    type = def.computedTextWire;
+  }
+  if (
+    def.computedTextWire !== undefined &&
+    BLOB_WIRE_TYPES.has(type) &&
+    def.length !== undefined
+  ) {
+    length = Math.min(def.length * 4, MAX_LONGBLOB_BYTES);
   }
   if (def.nullable === false) {
     flags |= FIELD_FLAGS.NOT_NULL;
   }
   if (type === Types.NEWDECIMAL && def.scale !== undefined) {
     decimals = def.scale;
+  }
+  if (
+    type === Types.NEWDECIMAL &&
+    def.precision !== undefined &&
+    def.scale !== undefined
+  ) {
+    length = def.precision + 1 + (def.scale > 0 ? 1 : 0);
   }
   if (
     def.fsp !== undefined &&

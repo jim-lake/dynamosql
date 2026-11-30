@@ -140,6 +140,13 @@ function char(expr: Cast, state: EvaluationState): EvaluationResult {
   ) {
     result.value = String(result.value);
   }
+  if (
+    !result.err &&
+    typeof result.value === 'string' &&
+    target?.length !== undefined
+  ) {
+    result.value = Array.from(result.value).slice(0, target.length).join('');
+  }
   return result;
 }
 function decimal(expr: Cast, state: EvaluationState): EvaluationResult {

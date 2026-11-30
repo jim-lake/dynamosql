@@ -477,3 +477,9 @@ function _jsonNodeToScalar(node: unknown): unknown {
   }
   return node;
 }
+
+export function isParsableDateTimeString(value: string): boolean {
+  return (
+    _stringToDateTime(value) !== undefined || _stringToDate(value) !== undefined
+  );
+}

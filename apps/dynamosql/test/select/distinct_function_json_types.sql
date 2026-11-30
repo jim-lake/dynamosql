@@ -43,4 +43,13 @@ SELECT DISTINCT j AS json_value FROM dst_json_dtypes.dst_json_fn_t WHERE id IN (
 SELECT DISTINCT JSON_TYPE(j) AS result FROM dst_json_dtypes.dst_json_fn_t WHERE id IN (4, 9) ORDER BY result;
 SELECT DISTINCT j AS json_value, s FROM dst_json_dtypes.dst_json_fn_t WHERE id IN (4, 9) ORDER BY s;
 
+SELECT DISTINCT GREATEST(j, j) AS json_value FROM dst_json_dtypes.dst_json_fn_t WHERE id IN (1, 2);
+SELECT DISTINCT LEAST(j, j) AS json_value FROM dst_json_dtypes.dst_json_fn_t WHERE id IN (1, 2);
+SELECT DISTINCT JSON_OVERLAPS(j, '{"a":1}') AS result FROM dst_json_dtypes.dst_json_fn_t WHERE id IN (1, 2);
+SELECT DISTINCT JSON_SCHEMA_VALID('{"type":"object"}', j) AS result FROM dst_json_dtypes.dst_json_fn_t WHERE id IN (1, 2);
+SELECT DISTINCT 1 MEMBER OF(j) AS result FROM dst_json_dtypes.dst_json_fn_t WHERE id IN (1, 2);
+SELECT s AS result, GREATEST(j, j) AS json_value FROM dst_json_dtypes.dst_json_fn_t WHERE id IN (1, 2) GROUP BY s, j ORDER BY result;
+SELECT DISTINCT JSON_CONTAINS(j, '1') AS result FROM dst_json_dtypes.dst_json_fn_t WHERE id IN (1, 2);
+SELECT DISTINCT IFNULL(s, 'x') AS result FROM dst_json_dtypes.dst_json_fn_t WHERE id IN (1, 2);
+
 DROP TEMPORARY TABLE IF EXISTS dst_json_dtypes.dst_json_fn_t;

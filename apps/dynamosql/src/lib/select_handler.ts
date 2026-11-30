@@ -1,6 +1,9 @@
 import { SQLError } from '../error';
+import { Types } from '../types';
 
 import * as Expression from './expression';
+import { getExprMysqlType } from './expression/mysql_type/mysql_type_expression';
+import { walkColumnRefs } from './helpers/ast_helper';
 import { resolveReferences } from './helpers/column_ref_helper';
 import { createConvertKeyNullable } from './helpers/convert_key_nullable';
 import { loadFromSources } from './helpers/from_sources';
@@ -13,7 +16,6 @@ import {
   columnDefs,
   dedupRows,
   makeLimit,
-  mergeResultType,
   projectColumns,
   referencedResultIndexes,
 } from './helpers/row_pipeline';
@@ -380,6 +382,59 @@ async function _evaluateReturn(
     resultIter = makeLimit(resultIter, ast.limit);
   }
 
+  const materialized =
+    ast.type === 'select' &&
+    Array.isArray(ast.from) &&
+    (ast.distinct === 'DISTINCT' ||
+      Boolean(ast.groupby?.columns) ||
+      hasWindow(ast.columns));
+  for (const column of queryColumns) {
+    const typeInfo =
+      column.result.mysqlType === undefined
+        ? getExprMysqlType(column.expr, state)
+        : null;
+    if (typeInfo) {
+      column.result.mysqlType = typeInfo.type;
+      column.result.length ??= typeInfo.length;
+      const isBareColumn =
+        'type' in column.expr && column.expr.type === 'column_ref';
+      const computedRefs: unknown[] = [];
+      if (!isBareColumn) {
+        walkColumnRefs(column.expr, (ref) => computedRefs.push(ref));
+      }
+      const isMaterializedComputed = materialized && computedRefs.length > 0;
+      if (
+        typeInfo.type === 'BIGINT' &&
+        isMaterializedComputed &&
+        typeInfo.length !== undefined
+      ) {
+        column.result.computedTextWire =
+          typeInfo.length >= 10 ? Types.LONGLONG : Types.LONG;
+      }
+      if (
+        typeInfo.type === 'TEXT' ||
+        typeInfo.type === 'LONGTEXT' ||
+        typeInfo.type === 'VARCHAR' ||
+        typeInfo.wire === 'STRING'
+      ) {
+        const bytes = typeInfo.length ?? 0;
+        if (typeInfo.wire && !isMaterializedComputed) {
+          column.result.computedTextWire = Types[typeInfo.wire];
+        } else if (isMaterializedComputed && bytes > 2048) {
+          column.result.computedTextWire = Types.BLOB;
+        } else if (bytes > 16777215) {
+          column.result.computedTextWire = Types.LONG_BLOB;
+        } else if (bytes > 65535) {
+          column.result.computedTextWire = Types.MEDIUM_BLOB;
+        } else {
+          column.result.computedTextWire = Types.VAR_STRING;
+        }
+      }
+      column.result.precision ??= typeInfo.precision;
+      column.result.scale ??= typeInfo.scale;
+    }
+  }
+
   const finalIter = (async function* () {
     const projected = projectColumns({
       iter: resultIter,
@@ -393,12 +448,6 @@ async function _evaluateReturn(
           const result = row.result?.[index];
           if (!result) {
             continue;
-          }
-          if (result.type !== column.result.type) {
-            column.result.type = mergeResultType(
-              column.result.type,
-              result.type
-            );
           }
           column.result.name ??= result.name;
           if (result.value === null) {

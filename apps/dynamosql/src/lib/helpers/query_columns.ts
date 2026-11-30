@@ -3,7 +3,7 @@ import { getCollation } from './collation';
 import { convertType } from './column_type_helper';
 
 import type { COLLATIONS } from '../../constants/mysql';
-import type { FieldInfo } from '../../types';
+import type { FieldInfo, Types } from '../../types';
 import type { QueryColumnInfo, TableInfoMap } from '../engine';
 import type { MysqlType, ValueType } from '../types/value_type';
 import type { ColumnRefInfo } from './column_ref_helper';
@@ -26,9 +26,11 @@ export interface QueryColumn {
   result: {
     type?: ValueType | undefined;
     mysqlType?: MysqlType | undefined;
+    computedTextWire?: Types | undefined;
     name?: string | undefined;
     orgName?: string | undefined;
     length?: number | undefined;
+    displayLength?: number | undefined;
     precision?: number | undefined;
     scale?: number | undefined;
     fsp?: number | undefined;
@@ -152,6 +154,8 @@ function _makeResultColumn(
     mysqlType: column.mysqlType,
     orgName: column.name,
     length: column.length,
+    displayLength: column.displayLength,
+    computedTextWire: column.computedTextWire,
     precision: column.precision,
     scale: column.scale,
     fsp: column.fsp,

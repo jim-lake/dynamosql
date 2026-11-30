@@ -211,24 +211,16 @@ export function runTests(
             'fields should be the same length'
           ).to.equal(mysql_result.fields.length);
           if (extra?.verify_field_types) {
-            for (const [i, ddb_field] of ddb_fields.entries()) {
-              const mysql_field = mysql_result.fields[i]!;
+            ddb_fields.forEach((ddb_field, i) => {
+              const mysql_field = mysql_result.fields?.[i];
               const ddb_type = Types[ddb_field.type];
-              const mysql_type = Types[mysql_field.type];
-              if (mysql_type === 'MEDIUM_BLOB' || mysql_type === 'LONG_BLOB') {
-                // these are legacy dumb codepaths in mysql,
-                // we standardize on blob, if anyone wants to make a very
-                // trivial fix to follow this dumb behavior without
-                // opening a can of worms that would be fine
-                expect(ddb_type, `field ${ddb_field.name} type`).to.equal(
-                  'BLOB'
-                );
-              } else {
-                expect(ddb_type, `field ${ddb_field.name} type`).to.equal(
-                  mysql_type
-                );
-              }
-            }
+              const mysql_type = mysql_field
+                ? Types[mysql_field.type]
+                : undefined;
+              expect(ddb_type, `field ${ddb_field.name} type`).to.equal(
+                mysql_type
+              );
+            });
           }
         }
       } else {

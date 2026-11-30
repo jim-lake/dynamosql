@@ -68,10 +68,17 @@ SELECT ROUND(-15.5, -1) AS result;
 SELECT ROUND(-25.5, -1) AS result;
 SELECT ROUND(-155.5, -2) AS result;
 
+SELECT HEX('abc') AS result;
+SELECT HEX(255) AS result;
+SELECT HEX(1.5) AS result;
 DROP TEMPORARY TABLE IF EXISTS fn_hex_round.types;
 CREATE TEMPORARY TABLE fn_hex_round.types (id INT PRIMARY KEY, d DOUBLE, dec_v DECIMAL(10,2), dec_0 DECIMAL(10,0)) ENGINE=MEMORY;
 INSERT INTO fn_hex_round.types VALUES (1, -0.5, -0.5, -1), (2, -1.5, -1.5, -2), (3, -2.5, -2.5, -3), (4, 0.5, 0.5, 1), (5, 2.5, 2.5, 3), (6, -1.4, -1.45, -1), (7, NULL, NULL, NULL);
 SELECT HEX(dec_v) AS result FROM fn_hex_round.types ORDER BY id;
 SELECT HEX(dec_0) AS result FROM fn_hex_round.types ORDER BY id;
 SELECT ROUND(d, 1) AS result FROM fn_hex_round.types ORDER BY id;
+SELECT X'41' AS result;
+SELECT X'' AS result;
+SELECT X'4142' AS result;
+SELECT 0x414243 AS result;
 DROP TEMPORARY TABLE IF EXISTS fn_hex_round.types;

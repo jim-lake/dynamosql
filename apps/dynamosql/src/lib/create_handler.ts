@@ -66,6 +66,13 @@ function _indexType(
   return type === 'btree' || type === 'hash' ? type : null;
 }
 
+const TEXT_LENGTHS: Record<string, number> = {
+  TINYTEXT: 1020,
+  TEXT: 262140,
+  MEDIUMTEXT: 67108860,
+  LONGTEXT: 4294967295,
+};
+
 export async function query(
   params: HandlerParams<Create>
 ): Promise<AffectedResult> {
@@ -239,7 +246,10 @@ async function _createTable(
         name: def.column.column,
         type: mysqlStringToValueType(def.definition.dataType),
         mysqlType: def.definition.dataType,
-        length: def.definition.length ?? null,
+        length:
+          def.definition.length ??
+          TEXT_LENGTHS[def.definition.dataType] ??
+          null,
         ...precisionFields(def.definition.dataType, def.definition),
         collation: makeCollation(def, collation),
         nullable: def.nullable?.value !== 'not null',
@@ -342,17 +352,33 @@ async function _createTable(
       const expr = queryColumns[i]?.expr;
       const typeInfo =
         result.mysqlType === undefined ? getExprMysqlType(expr, state) : null;
+      const isIntLiteral =
+        expr &&
+        'type' in expr &&
+        expr.type === 'number' &&
+        (result.precision ?? typeInfo?.precision ?? 0) <= 10;
+      const baseType = result.mysqlType ?? typeInfo?.type;
       const mysqlType =
-        result.mysqlType ??
-        typeInfo?.type ??
-        (result.type ? valueTypeToMysqlType(result.type) : 'VARCHAR');
+        baseType === 'BIGINT' && isIntLiteral
+          ? 'INT'
+          : (baseType ??
+            (result.type ? valueTypeToMysqlType(result.type) : 'VARCHAR'));
       const type = mysqlStringToValueType(mysqlType);
       const is_text = type === 'string' || type === 'char';
       const strings = rows
         .map((row) => row[i]?.value)
         .filter((v) => v !== null && v !== undefined)
         .map(String);
-      let length = result.length ?? typeInfo?.length ?? null;
+      const isBareColumn =
+        expr !== undefined && 'type' in expr && expr.type === 'column_ref';
+      const isCharType = mysqlType === 'CHAR' || mysqlType === 'VARCHAR';
+      const byteLength = result.length ?? typeInfo?.length;
+      let length =
+        isBareColumn || byteLength === undefined
+          ? (result.length ?? null)
+          : isCharType
+            ? Math.round(byteLength / 4)
+            : byteLength;
       let precision = result.precision ?? typeInfo?.precision ?? null;
       let scale = result.scale ?? typeInfo?.scale ?? null;
       if (length === null && is_text) {

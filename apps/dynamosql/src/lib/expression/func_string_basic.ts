@@ -1,3 +1,7 @@
+import {
+  MAX_PACKET_BYTES,
+  MAX_STRING_BYTES,
+} from '../../constants/string_limits';
 import { assertArgCount, assertArgCountParse } from '../helpers/arg_count';
 import { dependsOnRow } from '../helpers/ast_helper';
 import { isCaseInsensitive } from '../helpers/collation';
@@ -195,10 +199,12 @@ export function repeat(
     const count = convertNum(arg2.value);
     const str = String(arg1.value);
     const rounded = count === null ? 0 : Math.round(count);
-    value = rounded > 0 ? str.repeat(rounded) : '';
+    const count_bytes = Math.max(rounded, 0);
+    const result_bytes = Buffer.byteLength(str) * count_bytes;
+    value = result_bytes > MAX_PACKET_BYTES ? null : str.repeat(count_bytes);
     // MySQL reserves 4 bytes per character and types a negative count on a non-empty string as BLOB.
-    const max_bytes = 4 * Array.from(str).length * Math.max(rounded, 0);
     const negative_count = rounded < 0 && str.length > 0;
+    const max_bytes = 4 * Array.from(str).length * count_bytes;
     type =
       rowDependent || negative_count || max_bytes > 65535 ? 'text' : 'string';
   } else {
@@ -328,7 +334,7 @@ export function space(
   if (!result.err && result.value !== null) {
     const count = convertNum(result.value);
     rounded = count !== null && count > 0 ? Math.round(count) : 0;
-    result.value = ' '.repeat(rounded);
+    result.value = 4 * rounded > MAX_PACKET_BYTES ? null : ' '.repeat(rounded);
   }
   result.type = rowDependent || 4 * rounded > 65535 ? 'text' : 'string';
   return result;
@@ -390,6 +396,9 @@ export function lpad(expr: Function, state: EvaluationState): EvaluationResult {
   if (len < 0) {
     return { err: null, value: null, type: 'text' };
   }
+  if (len > MAX_STRING_BYTES) {
+    return { err: null, value: null, type: 'string' };
+  }
   if (pad.length === 0) {
     return { err: null, value: '', type: 'string' };
   }
@@ -424,6 +433,9 @@ export function rpad(expr: Function, state: EvaluationState): EvaluationResult {
   const pad = String(pad_result.value);
   if (len < 0) {
     return { err: null, value: null, type: 'text' };
+  }
+  if (len > MAX_STRING_BYTES) {
+    return { err: null, value: null, type: 'string' };
   }
   if (pad.length === 0) {
     return { err: null, value: '', type: 'string' };

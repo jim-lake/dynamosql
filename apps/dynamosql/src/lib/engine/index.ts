@@ -6,6 +6,7 @@ import * as RawEngine from './raw';
 
 import type { COLLATIONS } from '../../constants/mysql';
 import type { Session } from '../../session';
+import type { Types } from '../../types';
 import type { EvaluationResult, SubqueryValues } from '../expression';
 import type {
   DynamoDBClient,
@@ -38,6 +39,8 @@ export interface ColumnDef {
   type: ValueType;
   mysqlType: MysqlType;
   length?: number;
+  displayLength?: number;
+  computedTextWire?: Types;
   precision?: number;
   scale?: number;
   fsp?: number;

@@ -4,6 +4,7 @@ const path = require('node:path');
 describe('DDL', function () {
   runTests('transactions.sql', path.join(__dirname, 'transactions.sql'), {
     timeout: 30000,
+    verify_field_types: true,
   });
 
   runTests(
@@ -32,7 +33,7 @@ describe('DDL', function () {
   runTests(
     'alter.sql',
     path.join(__dirname, 'alter.sql'),
-    { timeout: 30000 },
+    { timeout: 30000, verify_field_types: true },
     true
   );
   runTests(
@@ -44,16 +45,19 @@ describe('DDL', function () {
   runTests(
     'create_variations_error.sql',
     path.join(__dirname, 'create_variations_error.sql'),
-    { allowedErrors: 'SAME_CODE', timeout: 30000 },
+    { allowedErrors: 'SAME_CODE', timeout: 30000, verify_field_types: true },
     true
   );
   runTests(
     'drop.sql',
     path.join(__dirname, 'drop.sql'),
-    { timeout: 30000 },
+    { timeout: 30000, verify_field_types: true },
     true
   );
-  runTests('show.sql', path.join(__dirname, 'show.sql'), { timeout: 30000 });
+  runTests('show.sql', path.join(__dirname, 'show.sql'), {
+    timeout: 30000,
+    verify_field_types: true,
+  });
   runTests('show_columns.sql', path.join(__dirname, 'show_columns.sql'), {
     timeout: 30000,
     verify_field_types: true,
@@ -63,48 +67,55 @@ describe('DDL', function () {
   });
   runTests('show_create.sql', path.join(__dirname, 'show_create.sql'), {
     timeout: 30000,
+    verify_field_types: true,
   });
   runTests('show_warnings.sql', path.join(__dirname, 'show_warnings.sql'), {
     timeout: 30000,
+    verify_field_types: true,
   });
   runTests('show_error.sql', path.join(__dirname, 'show_error.sql'), {
     allowedErrors: 'SAME_CODE',
     timeout: 30000,
+    verify_field_types: true,
   });
   runTests(
     'error_cases.sql',
     path.join(__dirname, 'error_cases.sql'),
-    { timeout: 30000 },
+    { timeout: 30000, verify_field_types: true },
     true
   );
   runTests(
     'error_cases_error.sql',
     path.join(__dirname, 'error_cases_error.sql'),
-    { allowedErrors: 'SAME_CODE', timeout: 30000 },
+    { allowedErrors: 'SAME_CODE', timeout: 30000, verify_field_types: true },
     true
   );
   runTests(
     'ctas_numeric_key_error.sql',
     path.join(__dirname, 'ctas_numeric_key_error.sql'),
-    { allowedErrors: 'SAME_CODE', timeout: 30000 },
+    { allowedErrors: 'SAME_CODE', timeout: 30000, verify_field_types: true },
     true
   );
   runTests(
     'ctas_numeric_key_ignore.sql',
     path.join(__dirname, 'ctas_numeric_key_ignore.sql'),
-    { timeout: 30000 },
+    { timeout: 30000, verify_field_types: true },
     true
   );
   runTests(
     'create_temporary.sql',
-    path.join(__dirname, 'create_temporary.sql')
+    path.join(__dirname, 'create_temporary.sql'),
+    { verify_field_types: true }
   );
   runTests('create_types.sql', path.join(__dirname, 'create_types.sql'), {
     verify_field_types: true,
   });
-  runTests('drop_multi.sql', path.join(__dirname, 'drop_multi.sql'));
+  runTests('drop_multi.sql', path.join(__dirname, 'drop_multi.sql'), {
+    verify_field_types: true,
+  });
   runTests(
     'transaction_modes.sql',
-    path.join(__dirname, 'transaction_modes.sql')
+    path.join(__dirname, 'transaction_modes.sql'),
+    { verify_field_types: true }
   );
 });

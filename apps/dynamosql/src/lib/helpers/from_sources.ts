@@ -1,4 +1,5 @@
 import { SQLError } from '../../error';
+import { Types } from '../../types';
 
 import { isBaseFrom, isColumnRef, isDerivedFrom } from './ast_helper';
 import { makeEngineGroups } from './engine_groups';
@@ -134,12 +135,30 @@ export async function loadFromSources(
             (column, index) => {
               const result: QueryColumn['result'] =
                 queryColumns[index]?.result ?? {};
+              const isTempLong =
+                result.mysqlType === 'BIGINT' && (result.length ?? 0) <= 9;
+              const isTextType =
+                result.mysqlType === 'VARCHAR' ||
+                result.mysqlType === 'CHAR' ||
+                result.mysqlType === 'TEXT' ||
+                result.mysqlType === 'MEDIUMTEXT' ||
+                result.mysqlType === 'LONGTEXT';
+              const bytes = result.length ?? 0;
+              const derivedTextWire = !isTextType
+                ? undefined
+                : bytes > 16777215
+                  ? Types.LONG_BLOB
+                  : bytes > 65535
+                    ? Types.MEDIUM_BLOB
+                    : Types.VAR_STRING;
               return {
                 name: column.name,
                 name_lc: column.name.toLowerCase(),
                 type: result.type,
-                mysqlType: result.mysqlType,
-                length: result.length,
+                mysqlType: isTempLong ? 'INT' : result.mysqlType,
+                length: result.mysqlType === 'JSON' ? undefined : result.length,
+                computedTextWire: result.computedTextWire ?? derivedTextWire,
+                displayLength: isTempLong ? 11 : result.displayLength,
                 precision: result.precision,
                 scale: result.scale,
                 fsp: result.fsp,

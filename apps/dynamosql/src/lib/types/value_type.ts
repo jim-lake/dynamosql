@@ -1,5 +1,6 @@
-import type { MysqlType } from 'node-sql-parser/build/mysql';
-export type { MysqlType } from 'node-sql-parser/build/mysql';
+import type { MysqlType as ParserMysqlType } from 'node-sql-parser/build/mysql';
+
+export type MysqlType = ParserMysqlType | 'NULL';
 
 export type ValueType =
   | 'null'
@@ -22,7 +23,7 @@ export type ValueType =
 export function valueTypeToMysqlType(s: ValueType): MysqlType {
   switch (s) {
     case 'null':
-      return 'VARCHAR' as const;
+      return 'NULL' as const;
     case 'bool':
       return 'BOOLEAN' as const;
     case 'interval':
@@ -89,6 +90,8 @@ export function mysqlStringToValueType(s: string): ValueType {
       return 'double';
     case 'JSON':
       return 'json';
+    case 'NULL':
+      return 'null';
     default:
       return 'string';
   }
