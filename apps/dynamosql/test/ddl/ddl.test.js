@@ -10,25 +10,26 @@ describe('DDL', function () {
   runTests(
     'create.sql',
     path.join(__dirname, 'create.sql'),
-    { timeout: 30000 },
+    { timeout: 30000, verify_field_types: true },
     true
   );
 
   runTests(
     'ctas.sql',
     path.join(__dirname, 'ctas.sql'),
-    { timeout: 30000 },
+    { timeout: 30000, verify_field_types: true },
     true
   );
   runTests(
     'ctas_select.sql',
     path.join(__dirname, 'ctas_select.sql'),
-    { timeout: 30000 },
+    { timeout: 30000, verify_field_types: true },
     true
   );
   runTests('ctas_error.sql', path.join(__dirname, 'ctas_error.sql'), {
     allowedErrors: 'SAME_CODE',
     timeout: 30000,
+    verify_field_types: true,
   });
   runTests(
     'alter.sql',
@@ -39,7 +40,7 @@ describe('DDL', function () {
   runTests(
     'create_variations.sql',
     path.join(__dirname, 'create_variations.sql'),
-    { timeout: 30000 },
+    { timeout: 30000, verify_field_types: true },
     true
   );
   runTests(
@@ -64,6 +65,7 @@ describe('DDL', function () {
   });
   runTests('show_index.sql', path.join(__dirname, 'show_index.sql'), {
     timeout: 30000,
+    verify_field_types: true,
   });
   runTests('show_create.sql', path.join(__dirname, 'show_create.sql'), {
     timeout: 30000,

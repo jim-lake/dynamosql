@@ -441,6 +441,20 @@ function sameLengthVarchar(
   return { type: 'VARCHAR', length: info?.length };
 }
 
+function substringRule(
+  args: unknown[],
+  state: EvaluationState,
+  countIndex: number
+): MysqlTypeInfo {
+  const info = sameLengthVarchar(args, state);
+  const count = args[countIndex] as { type?: string; value?: unknown };
+  if (!_isLiteralCount(count) || info.length === undefined) {
+    return info;
+  }
+  const bytes = Math.max(Math.round(Number(count.value) || 0), 0) * 4;
+  return bytes < info.length ? { type: 'VARCHAR', length: bytes } : info;
+}
+
 function concatPartLength(info: MysqlTypeInfo | null): number | undefined {
   if (info?.length === undefined) {
     return undefined;
@@ -559,12 +573,12 @@ export const functionRules: Record<string, FunctionRule> = {
   dense_rank: returnsBigint,
   concat: (args, state) => concatRule(args, state, false),
   concat_ws: (args, state) => concatRule(args, state, true),
-  left: returnsVarchar,
-  right: returnsVarchar,
+  left: (args, state) => substringRule(args, state, 1),
+  right: (args, state) => substringRule(args, state, 1),
   trim: sameLengthVarchar,
-  reverse: returnsVarchar,
-  replace: returnsVarchar,
-  substring: returnsVarchar,
+  reverse: sameLengthVarchar,
+  replace: sameLengthVarchar,
+  substring: (args, state) => substringRule(args, state, 2),
   lpad: returnsPaddedString,
   repeat: (args, state) => {
     const count = args[1] as { type?: string; value?: unknown } | undefined;
@@ -573,8 +587,12 @@ export const functionRules: Record<string, FunctionRule> = {
         ? { type: 'VARCHAR', length: 0 }
         : returnsPaddedString(args);
     }
-    const strLength = concatPartLength(getExprMysqlType(args[0], state));
+    const info = getExprMysqlType(args[0], state);
+    const strLength = concatPartLength(info);
     const n = Math.round(Number(count?.value) || 0);
+    if (info?.type === 'JSON' && _isLiteralCount(count)) {
+      return { type: 'LONGTEXT', length: n === 0 ? 0 : MAX_STRING_BYTES };
+    }
     if (!_isLiteralCount(count) || strLength === undefined) {
       return returnsPaddedString(args);
     }
@@ -602,17 +620,17 @@ export const functionRules: Record<string, FunctionRule> = {
   ord: bigintRule(21),
   month: bigintRule(3),
   quarter: bigintRule(2),
-  year: () => ({ type: 'YEAR' }),
+  year: () => ({ type: 'YEAR', length: 4 }),
   hex: hexRule,
   oct: returnsVarchar,
   dayname: returnsVarchar,
   monthname: returnsVarchar,
-  ltrim: returnsVarchar,
-  rtrim: returnsVarchar,
+  ltrim: sameLengthVarchar,
+  rtrim: sameLengthVarchar,
   bin: returnsVarchar,
   space: returnsSpace,
   rpad: returnsPaddedString,
-  substring_index: returnsVarchar,
+  substring_index: sameLengthVarchar,
   strcmp: bigintRule(2),
   hour: bigintRule(4),
   minute: bigintRule(3),
@@ -681,7 +699,7 @@ export const functionRules: Record<string, FunctionRule> = {
   last_day: () => ({ type: 'DATE' }),
   octet_length: bigintRule(10),
   position: bigintRule(11),
-  mid: returnsVarchar,
+  mid: (args, state) => substringRule(args, state, 2),
   date_format: returnsVarchar,
   from_unixtime: () => ({ type: 'DATETIME' }),
   now: () => ({ type: 'DATETIME' }),
@@ -696,10 +714,10 @@ export const functionRules: Record<string, FunctionRule> = {
   utc_date: () => ({ type: 'DATE' }),
   utc_time: () => ({ type: 'TIME' }),
   current_time: () => ({ type: 'TIME' }),
-  substr: returnsVarchar,
+  substr: (args, state) => substringRule(args, state, 2),
   week: bigintRule(3),
   weekofyear: bigintRule(3),
-  yearweek: returnsBigint,
+  yearweek: bigintRule(7),
   timestampdiff: bigintRule(21),
   isnull: bigintRule(1),
   get_lock: bigintRule(1),
@@ -757,7 +775,14 @@ export const functionRules: Record<string, FunctionRule> = {
     if (isNullLiteral(args[0])) {
       return { type: 'NULL' };
     }
-    const family = familyOf(args[0], state);
-    return family ? { type: NULLIF_RESULT[family] } : null;
+    const info = getExprMysqlType(args[0], state);
+    const family = info ? familyByMysqlType[info.type] : undefined;
+    return family
+      ? {
+          type: NULLIF_RESULT[family],
+          length:
+            family === 'int' || family === 'bigint' ? info?.length : undefined,
+        }
+      : null;
   },
 };

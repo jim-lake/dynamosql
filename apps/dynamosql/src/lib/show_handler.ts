@@ -241,7 +241,11 @@ export async function query(params: HandlerParams<Show>): Promise<ShowResult> {
     if (!target) {
       throw new SQLError('bad_table_name');
     }
-    const { info } = await _tableInfo(params, target);
+    const { database, info } = await _tableInfo(params, target);
+    const intType =
+      session.getTempTable(database, info.table) !== undefined
+        ? Types.LONGLONG
+        : Types.LONG;
     const indexes = _showIndexList(info);
     const nullable = _nullableNames(info, indexes);
     const rows: (string | null)[][] = [];
@@ -284,7 +288,17 @@ export async function query(params: HandlerParams<Show>): Promise<ShowResult> {
       'Visible',
       'Expression',
     ];
-    const columns = names.map((name) => _stringColumn(name));
+    const typedColumns: Record<string, [Types, number, number]> = {
+      Non_unique: [intType, 2, FIELD_FLAGS.NOT_NULL],
+      Seq_in_index: [intType, 10, FIELD_FLAGS.NOT_NULL],
+      Cardinality: [Types.LONGLONG, 21, 0],
+      Sub_part: [Types.LONGLONG, 21, 0],
+      Expression: [Types.BLOB, 4294967295, 0],
+    };
+    const columns = names.map((name) => {
+      const spec = typedColumns[name];
+      return spec ? _showField(name, ...spec) : _stringColumn(name);
+    });
     return { rows, columns };
   } else if (detail.keyword === 'create' && detail.suffix === 'table') {
     const target = detail.table;

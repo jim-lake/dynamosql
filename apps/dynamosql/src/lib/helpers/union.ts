@@ -1,4 +1,5 @@
 import { SQLError } from '../../error';
+import { Types } from '../../types';
 import { unionType, unionValue } from '../expression/func_comp';
 import {
   mysqlStringToValueType,
@@ -16,8 +17,18 @@ import { convertDateTime } from './sql_conversion';
 import type { ColumnDef } from '../engine';
 import type { SourceRow, SourceRowResult } from '../handler_types';
 import type { InternalQueryParams, IterQueryResults } from '../select_handler';
-import type { ValueType } from '../types/value_type';
+import type { MysqlType, ValueType } from '../types/value_type';
 import type { OrderBy, Select } from 'node-sql-parser/build/mysql';
+
+const MAX_LONGBLOB_BYTES = 4294967295;
+const MAX_UNION_VARCHAR_BYTES = 2048;
+const BLOB_TEXT_TYPES = new Set<MysqlType>([
+  'TINYTEXT',
+  'TEXT',
+  'MEDIUMTEXT',
+  'LONGTEXT',
+  'JSON',
+]);
 
 const RUNTIME_UNION_TYPE: Partial<Record<ValueType, ValueType>> = {
   long: 'longlong',
@@ -110,10 +121,28 @@ export async function iterUnion(
         err: null,
       }))
     ).type;
+    const textBytes = defs.map((def) =>
+      BLOB_TEXT_TYPES.has(def.mysqlType)
+        ? (def.length ?? MAX_LONGBLOB_BYTES)
+        : def.mysqlType === 'VARCHAR' || def.mysqlType === 'CHAR'
+          ? (def.length ?? 0)
+          : 0
+    );
+    const maxTextBytes = Math.max(0, ...textBytes);
+    if (
+      (type === 'string' || type === 'text') &&
+      maxTextBytes > MAX_UNION_VARCHAR_BYTES
+    ) {
+      column.result.computedTextWire = Types.BLOB;
+      column.result.length = maxTextBytes;
+    }
     return {
       name: column.result.name ?? '',
       type,
-      mysqlType: defs[0]?.mysqlType ?? 'VARCHAR',
+      mysqlType:
+        type === 'longlong' && defs.some((def) => def.mysqlType === 'BIGINT')
+          ? 'BIGINT'
+          : (defs[0]?.mysqlType ?? 'VARCHAR'),
       precision: hasDecimal ? intDigits + maxScale : undefined,
       length: type === 'string' || !hasDecimal ? textWidth : undefined,
       scale: defs.some((def) => def.scale !== undefined) ? maxScale : undefined,
@@ -230,7 +259,10 @@ export async function iterUnion(
         const type = unionColumns[index]?.type ?? 'null';
         column.result.type = type === 'null' ? 'string' : type;
         const merged = unionColumns[index];
-        if (merged?.length !== undefined) {
+        if (
+          merged?.length !== undefined &&
+          column.result.computedTextWire !== Types.BLOB
+        ) {
           column.result.length = merged.length;
         }
         if (merged?.fsp !== undefined) {
@@ -240,6 +272,9 @@ export async function iterUnion(
           column.result.precision = merged.precision;
           column.result.scale = merged.scale;
           column.result.mysqlType = 'DECIMAL';
+        }
+        if (merged?.mysqlType === 'BIGINT') {
+          column.result.mysqlType = 'BIGINT';
         }
         const declared = column.result.mysqlType;
         const declaredType = declared

@@ -96,7 +96,7 @@ describe('SHOW on raw (_dynamodb) tables', () => {
     for (const row of rows) {
       assert.typeOf(row.Key_name, 'string');
       assert.typeOf(row.Column_name, 'string');
-      assert.include(['0', '1'], row.Non_unique);
+      assert.include([0, 1], row.Non_unique);
     }
   });
 

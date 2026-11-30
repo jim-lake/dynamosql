@@ -36,7 +36,7 @@ export const COLLATIONS_INFO = tableInfo([
   ['IS_DEFAULT', 'string', 'VARCHAR'],
   ['IS_COMPILED', 'string', 'VARCHAR'],
   ['SORTLEN', 'long', 'INT'],
-  ['PAD_ATTRIBUTE', 'string', 'VARCHAR'],
+  ['PAD_ATTRIBUTE', 'string', 'CHAR'],
 ]);
 
 export const VIEWS_INFO = tableInfo([
@@ -57,7 +57,7 @@ export const ROUTINES_INFO = tableInfo([
   ['ROUTINE_CATALOG', 'string', 'VARCHAR'],
   ['ROUTINE_SCHEMA', 'string', 'VARCHAR'],
   ['ROUTINE_NAME', 'string', 'VARCHAR'],
-  ['ROUTINE_TYPE', 'string', 'VARCHAR'],
+  ['ROUTINE_TYPE', 'string', 'CHAR'],
   ['DATA_TYPE', 'text', 'LONGTEXT', true],
   ['CHARACTER_MAXIMUM_LENGTH', 'longlong', 'BIGINT', true],
   ['CHARACTER_OCTET_LENGTH', 'longlong', 'BIGINT', true],

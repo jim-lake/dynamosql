@@ -5,6 +5,7 @@ describe('Join', function () {
   runTests('join.sql', path.join(__dirname, 'join.sql'), {
     session: { resultObjects: true },
     nestTables: true,
+    verify_field_types: true,
   });
   runTests('edge_cases.sql', path.join(__dirname, 'edge_cases.sql'), {
     session: { resultObjects: true },
@@ -14,6 +15,7 @@ describe('Join', function () {
   runTests('join_using.sql', path.join(__dirname, 'join_using.sql'), {
     session: { resultObjects: true },
     nestTables: true,
+    verify_field_types: true,
   });
   runTests(
     'column_resolution.sql',

@@ -136,7 +136,10 @@ export async function loadFromSources(
               const result: QueryColumn['result'] =
                 queryColumns[index]?.result ?? {};
               const isTempLong =
-                result.mysqlType === 'BIGINT' && (result.length ?? 0) <= 9;
+                !item.expr.ast._next &&
+                result.mysqlType === 'BIGINT' &&
+                result.length !== undefined &&
+                result.length <= 9;
               const isTextType =
                 result.mysqlType === 'VARCHAR' ||
                 result.mysqlType === 'CHAR' ||

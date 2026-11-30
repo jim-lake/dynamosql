@@ -437,9 +437,12 @@ const BOOLEAN_OPERATORS = new Set([
 const INTEGER_COLUMN_LENGTH: Record<string, number | undefined> = {
   INT: 11,
   TINYINT: 4,
+  BOOL: 4,
+  BOOLEAN: 4,
   SMALLINT: 6,
   MEDIUMINT: 9,
   BIGINT: 20,
+  YEAR: 4,
 };
 
 const MAX_DOUBLE_CHARS = 22;
@@ -491,7 +494,11 @@ function _columnRefMysqlType(
         column?.length ??
         INTEGER_COLUMN_LENGTH[column?.mysqlType ?? '']);
   const columnType =
-    column?.mysqlType === 'NUMERIC' ? 'DECIMAL' : column?.mysqlType;
+    column?.mysqlType === 'NUMERIC'
+      ? 'DECIMAL'
+      : column?.mysqlType === 'REAL'
+        ? 'DOUBLE'
+        : column?.mysqlType;
   return {
     type: isJsonCollated ? 'LONGTEXT' : (columnType ?? 'JSON'),
     length: isJsonCollated ? 4294967295 : length,

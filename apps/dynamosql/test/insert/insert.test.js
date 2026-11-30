@@ -35,7 +35,7 @@ describe('Insert', function () {
   runTests(
     'edge_cases_error.sql',
     path.join(__dirname, 'edge_cases_error.sql'),
-    { allowedErrors: 'SAME_CODE' }
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
   );
   runTests(
     'on_duplicate_key.sql',

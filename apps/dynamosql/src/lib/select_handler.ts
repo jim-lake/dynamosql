@@ -32,6 +32,7 @@ import type {
   EvaluationState,
   SubqueryValues,
 } from './expression';
+import type { MysqlTypeInfo } from './expression/mysql_type/mysql_type_expression';
 import type {
   DynamoDBClient,
   HandlerParams,
@@ -388,11 +389,31 @@ async function _evaluateReturn(
     (ast.distinct === 'DISTINCT' ||
       Boolean(ast.groupby?.columns) ||
       hasWindow(ast.columns));
+  const assignedVars = new Map<string, MysqlTypeInfo>();
   for (const column of queryColumns) {
+    const expr = column.expr as {
+      type?: string;
+      prefix?: string;
+      name?: string;
+      left?: { prefix?: string; name?: string };
+      right?: { type?: string };
+    };
+    const assignedInfo =
+      expr.type === 'var' && expr.prefix === '@'
+        ? assignedVars.get(expr.name ?? '')
+        : undefined;
+    if (expr.type === 'assign' && expr.left?.prefix === '@') {
+      assignedVars.set(
+        expr.left.name ?? '',
+        expr.right?.type === 'null'
+          ? { type: 'TEXT', length: 16777215, wire: 'MEDIUM_BLOB' }
+          : { type: 'LONGTEXT', length: 67108860 }
+      );
+    }
     const typeInfo =
-      column.result.mysqlType === undefined
-        ? getExprMysqlType(column.expr, state)
-        : null;
+      column.result.mysqlType !== undefined
+        ? null
+        : (assignedInfo ?? getExprMysqlType(column.expr, state));
     if (typeInfo) {
       column.result.mysqlType = typeInfo.type;
       column.result.length ??= typeInfo.length;
@@ -402,9 +423,46 @@ async function _evaluateReturn(
       if (!isBareColumn) {
         walkColumnRefs(column.expr, (ref) => computedRefs.push(ref));
       }
-      const isMaterializedComputed = materialized && computedRefs.length > 0;
+      const nullTestArg =
+        expr.type === 'function' &&
+        (
+          expr as { name?: { name?: { value?: string }[] } }
+        ).name?.name?.[0]?.value?.toUpperCase() === 'ISNULL'
+          ? (expr as { args?: { value?: unknown[] } }).args?.value?.[0]
+          : expr.type === 'binary_expr' &&
+              (expr as { operator?: string }).operator === 'IS'
+            ? (expr as { left?: unknown }).left
+            : undefined;
+      const nullTestFrom =
+        nullTestArg === computedRefs[0]
+          ? state.columnRefMap.get(nullTestArg as ColumnRef)?.from
+          : undefined;
+      const fromList: From[] =
+        ast.type === 'select' && Array.isArray(ast.from) ? ast.from : [];
+      const isOuterSide =
+        nullTestFrom !== undefined &&
+        fromList.some(
+          (item, index) =>
+            (item === nullTestFrom &&
+              'join' in item &&
+              item.join.includes('LEFT')) ||
+            (index > fromList.indexOf(nullTestFrom) &&
+              'join' in item &&
+              item.join.includes('RIGHT'))
+        );
+      const isFoldedNullTest =
+        nullTestFrom !== undefined &&
+        !isOuterSide &&
+        state.tableInfoMap
+          .get(nullTestFrom)
+          ?.columns.find((c) => c.name === (nullTestArg as ColumnRef).column)
+          ?.nullable === false;
+      const isMaterializedComputed =
+        materialized && computedRefs.length > 0 && !isFoldedNullTest;
       if (
-        typeInfo.type === 'BIGINT' &&
+        (typeInfo.type === 'BIGINT' ||
+          ((typeInfo.type === 'INT' || typeInfo.type === 'YEAR') &&
+            expr.type !== 'aggr_func')) &&
         isMaterializedComputed &&
         typeInfo.length !== undefined
       ) {

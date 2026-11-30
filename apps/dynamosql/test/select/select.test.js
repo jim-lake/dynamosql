@@ -2,7 +2,9 @@ const { runTests } = require('../test_sql_helper');
 const path = require('node:path');
 
 describe('Select', function () {
-  runTests('select.sql', path.join(__dirname, 'select.sql'));
+  runTests('select.sql', path.join(__dirname, 'select.sql'), {
+    verify_field_types: true,
+  });
   runTests('sort.sql', path.join(__dirname, 'sort.sql'), {
     verify_field_types: true,
   });
@@ -10,7 +12,9 @@ describe('Select', function () {
     allowedErrors: 'SAME_CODE',
     verify_field_types: true,
   });
-  runTests('distinct.sql', path.join(__dirname, 'distinct.sql'));
+  runTests('distinct.sql', path.join(__dirname, 'distinct.sql'), {
+    verify_field_types: true,
+  });
   runTests('union.sql', path.join(__dirname, 'union.sql'), {
     verify_field_types: true,
   });
@@ -18,7 +22,9 @@ describe('Select', function () {
     allowedErrors: 'SAME_CODE',
     verify_field_types: true,
   });
-  runTests('union_raw.sql', path.join(__dirname, 'union_raw.sql'));
+  runTests('union_raw.sql', path.join(__dirname, 'union_raw.sql'), {
+    verify_field_types: true,
+  });
   runTests(
     'distinct_function_types.sql',
     path.join(__dirname, 'distinct_function_types.sql'),
@@ -90,7 +96,8 @@ describe('Select', function () {
   );
   runTests(
     'derived_table_stream.sql',
-    path.join(__dirname, 'derived_table_stream.sql')
+    path.join(__dirname, 'derived_table_stream.sql'),
+    { verify_field_types: true }
   );
   runTests(
     'derived_table_order_limit.sql',
@@ -116,7 +123,9 @@ describe('Select', function () {
   runTests('window.sql', path.join(__dirname, 'window.sql'), {
     verify_field_types: true,
   });
-  runTests('window_rank_lag.sql', path.join(__dirname, 'window_rank_lag.sql'));
+  runTests('window_rank_lag.sql', path.join(__dirname, 'window_rank_lag.sql'), {
+    verify_field_types: true,
+  });
   runTests('window_lead.sql', path.join(__dirname, 'window_lead.sql'), {
     verify_field_types: true,
   });
@@ -132,19 +141,25 @@ describe('Select', function () {
   runTests('cast.sql', path.join(__dirname, 'cast.sql'), {
     verify_field_types: true,
   });
-  runTests('functions.sql', path.join(__dirname, 'functions.sql'));
+  runTests('functions.sql', path.join(__dirname, 'functions.sql'), {
+    verify_field_types: true,
+  });
   runTests('null_handling.sql', path.join(__dirname, 'null_handling.sql'), {
     verify_field_types: true,
   });
   runTests('operators.sql', path.join(__dirname, 'operators.sql'), {
     verify_field_types: true,
   });
-  runTests('string_funcs.sql', path.join(__dirname, 'string_funcs.sql'));
+  runTests('string_funcs.sql', path.join(__dirname, 'string_funcs.sql'), {
+    verify_field_types: true,
+  });
   runTests('collation_raw.sql', path.join(__dirname, 'collation_raw.sql'), {
     verify_field_types: true,
   });
   runTests('pad_select_raw.sql', path.join(__dirname, 'pad_select_raw.sql'), {
     verify_field_types: true,
   });
-  runTests('syntax.sql', path.join(__dirname, 'syntax.sql'));
+  runTests('syntax.sql', path.join(__dirname, 'syntax.sql'), {
+    verify_field_types: true,
+  });
 });

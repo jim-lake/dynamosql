@@ -9,6 +9,7 @@ describe('Client Opts', function () {
   runTests('type_cast.sql', path.join(__dirname, 'type_cast.sql'), {
     mysql: { dateStrings: false },
     session: { resultObjects: true, dateStrings: false },
+    verify_field_types: true,
   });
 
   runTests('date_strings.sql', path.join(__dirname, 'date_strings.sql'), {
@@ -21,6 +22,7 @@ describe('Client Opts', function () {
     mysql: { dateStrings: true },
     session: { resultObjects: true, dateStrings: true },
     nestTables: true,
+    verify_field_types: true,
   });
 
   runTests(
@@ -100,6 +102,7 @@ describe('Client Opts', function () {
       mysql: { dateStrings: true },
       session: { resultObjects: true, dateStrings: true },
       nestTables: '_',
+      verify_field_types: true,
     }
   );
 
@@ -109,6 +112,7 @@ describe('Client Opts', function () {
     {
       mysql: { typeCast: false },
       session: { resultObjects: true, typeCast: false },
+      verify_field_types: true,
     }
   );
 

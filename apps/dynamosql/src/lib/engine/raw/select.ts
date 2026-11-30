@@ -89,7 +89,12 @@ async function _getFromTable(
       const first_batch = await iter.next();
       if (!first_batch.done) {
         first_values = first_batch.value;
-        const response_map = new Map<string, QueryColumnInfo>();
+        const response_map = new Map<string, QueryColumnInfo>(
+          key_columns.map(({ name }) => [
+            name,
+            { name, name_lc: name.toLowerCase(), collation: RAW_COLLATION },
+          ])
+        );
         for (const result of first_batch.value) {
           for (const name in result) {
             const old = response_map.get(name);
@@ -126,7 +131,12 @@ async function _getFromTable(
     columns = columns.map((column) => {
       const key = key_columns.find((k) => k.name === column.name);
       return key
-        ? { ...column, mysqlType: key.mysqlType, length: key.length }
+        ? {
+            ...column,
+            mysqlType: key.mysqlType,
+            length: key.length,
+            nullable: false,
+          }
         : column;
     });
     return {

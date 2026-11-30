@@ -73,6 +73,14 @@ const TEXT_LENGTHS: Record<string, number> = {
   LONGTEXT: 4294967295,
 };
 
+const UNSIGNED_LENGTHS: Record<string, number> = {
+  TINYINT: 3,
+  SMALLINT: 5,
+  MEDIUMINT: 8,
+  INT: 10,
+  INTEGER: 10,
+};
+
 export async function query(
   params: HandlerParams<Create>
 ): Promise<AffectedResult> {
@@ -249,7 +257,9 @@ async function _createTable(
         length:
           def.definition.length ??
           TEXT_LENGTHS[def.definition.dataType] ??
-          null,
+          (def.definition.suffix?.includes('UNSIGNED')
+            ? (UNSIGNED_LENGTHS[def.definition.dataType] ?? null)
+            : null),
         ...precisionFields(def.definition.dataType, def.definition),
         collation: makeCollation(def, collation),
         nullable: def.nullable?.value !== 'not null',

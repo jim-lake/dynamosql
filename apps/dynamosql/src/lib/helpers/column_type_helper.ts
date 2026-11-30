@@ -65,6 +65,7 @@ export function convertType(
         flags |= FIELD_FLAGS.BINARY;
         break;
       case 'DOUBLE':
+      case 'REAL':
         type = Types.DOUBLE;
         length = 22;
         decimals = 31;

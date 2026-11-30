@@ -61,6 +61,7 @@ export function expandStarColumns(
       if (column.expr.column === '*') {
         const table = column.expr.table;
         const from_list = Array.isArray(ast.from) ? ast.from : [];
+        const star_start = ret.length;
         for (const from of from_list) {
           if (!isBaseFrom(from) && !isDerivedFrom(from)) {
             continue;
@@ -69,6 +70,16 @@ export function expandStarColumns(
             const info = tableInfoMap.get(from);
             const usingColumns =
               !table && 'using' in from ? (from as Join).using : [];
+            if (usingColumns?.length) {
+              const left = ret.splice(star_start);
+              const using_cols = left.filter((c) =>
+                usingColumns.includes(c.result.orgName ?? '')
+              );
+              ret.push(
+                ...using_cols,
+                ...left.filter((c) => !using_cols.includes(c))
+              );
+            }
             info?.columns.forEach((c) => {
               if (usingColumns?.includes(c.name)) {
                 return;

@@ -276,6 +276,7 @@ describe('Temp', function () {
   );
   runTests('memory_union.sql', path.join(__dirname, 'memory_union.sql'), {
     checkChanged: true,
+    verify_field_types: true,
   });
   runTests(
     'memory_union_error.sql',
@@ -290,7 +291,7 @@ describe('Temp', function () {
   runTests(
     'memory_convert_double.sql',
     path.join(__dirname, 'memory_convert_double.sql'),
-    { checkChanged: true }
+    { checkChanged: true, verify_field_types: true }
   );
   for (const name of [
     'memory_convert_int.sql',
