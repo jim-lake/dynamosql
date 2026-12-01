@@ -800,7 +800,11 @@ export function isFunction(obj: unknown): obj is Function {
             typedObj["collate"] === null ||
             isCollateExpr(typedObj["collate"]) as boolean) &&
         (typeof typedObj["separator"] === "undefined" ||
-            typeof typedObj["separator"] === "string") &&
+            typeof typedObj["separator"] === "string" ||
+            Array.isArray(typedObj["separator"]) &&
+            typedObj["separator"].every((e: any) =>
+                isOriginValue(e) as boolean
+            )) &&
         (typeof typedObj["returning"] === "undefined" ||
             typedObj["returning"] === null ||
             isConvertDataType(typedObj["returning"]) as boolean) &&

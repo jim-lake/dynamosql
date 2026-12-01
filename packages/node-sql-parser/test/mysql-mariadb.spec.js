@@ -1369,6 +1369,49 @@ describe('mysql', () => {
         ]
       },
     ]
+    const MYSQL_84_SQL_LIST = [
+      {
+        title: 'nested parenthesized union on the left',
+        sql: [
+          '(SELECT 1 UNION SELECT 2) UNION SELECT 3',
+          '(SELECT 1 UNION SELECT 2) UNION SELECT 3'
+        ]
+      },
+      {
+        title: 'bare LOCALTIME, LOCALTIMESTAMP and CURRENT_USER',
+        sql: [
+          'SELECT LOCALTIME, LOCALTIMESTAMP, CURRENT_USER',
+          'SELECT LOCALTIME, LOCALTIMESTAMP, CURRENT_USER'
+        ]
+      },
+      {
+        title: 'substring with FROM',
+        sql: [
+          "SELECT SUBSTRING('abc' FROM 2)",
+          "SELECT SUBSTRING('abc' FROM 2)"
+        ]
+      },
+      {
+        title: 'substring with FROM and FOR',
+        sql: [
+          "SELECT SUBSTRING('abc' FROM 2 FOR 1)",
+          "SELECT SUBSTRING('abc' FROM 2 FOR 1)"
+        ]
+      },
+      {
+        title: 'is unknown and is not unknown',
+        sql: [
+          'SELECT a IS UNKNOWN, a IS NOT UNKNOWN FROM t',
+          'SELECT `a` IS UNKNOWN, `a` IS NOT UNKNOWN FROM `t`'
+        ]
+      }
+    ]
+    MYSQL_84_SQL_LIST.forEach(sqlInfo => {
+      const { title, sql } = sqlInfo
+      it(`should support ${title}`, () => {
+        expect(getParsedSql(sql[0])).to.equal(sql[1])
+      })
+    })
     SQL_LIST.forEach(sqlInfo => {
       const { title, sql } = sqlInfo
       it(`should support ${title}`, () => {

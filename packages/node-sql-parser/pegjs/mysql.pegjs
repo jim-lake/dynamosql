@@ -429,21 +429,39 @@ set_op
   / KW_EXCEPT { return 'except' }
 
 set_op_stmt
-  = head:select_stmt tail:(__ set_op __ select_stmt)* __ ob: order_by_clause? __ l:limit_clause? {
-      let cur = head
-      for (let i = 0; i < tail.length; i++) {
-        cur._next = tail[i][3]
-        cur.set_op = tail[i][1]
-        cur = cur._next
-      }
-      if(ob) head._orderby = ob
-      if(l) head._limit = l
+  = head:set_op_chain __ ob: order_by_clause? __ l:limit_clause? {
+      if(ob) head.head._orderby = ob
+      if(l) head.head._limit = l
       return {
         tableList: Array.from(tableList),
         columnList: columnListTableAlias(columnList),
-        ast: head
+        ast: head.head
       }
     }
+
+// A chain of set operations. Each operand is a select or a parenthesized chain.
+// Group parentheses are recorded on the first and last node of the group, so the
+// flat _next list keeps its shape and the stringifier can print the grouping.
+set_op_chain
+  = head:set_op_operand tail:(__ set_op __ set_op_operand)* {
+      let cur = head.last
+      for (let i = 0; i < tail.length; i++) {
+        cur._next = tail[i][3].head
+        cur.set_op = tail[i][1]
+        cur = tail[i][3].last
+      }
+      return { head: head.head, last: cur }
+    }
+
+// A plain select keeps the select_stmt rule, which owns its own trailing clauses.
+// A parenthesized chain is only tried when the select alternative does not match.
+set_op_operand
+  = LPAREN __ c:set_op_chain __ RPAREN &{ return c.head !== c.last } {
+      c.head._open_parens = (c.head._open_parens || 0) + 1
+      c.last._close_parens = (c.last._close_parens || 0) + 1
+      return c
+    }
+  / s:select_stmt { return { head: s, last: s } }
 
 column_order_list
   = head:column_order_item tail:(__ COMMA __ column_order_item)* {
@@ -3527,12 +3545,15 @@ arithmetic_comparison_operator
   = "<=>" / ">=" / ">" / "<=" / "<>" / "<" / "=" / "!="
 
 is_op_right
-  = KW_IS __ right:additive_expr {
+  = KW_IS __ right:(KW_UNKNOWN_LITERAL / additive_expr) {
       return { op: 'IS', right: right };
     }
-  / (KW_IS __ KW_NOT) __ right:additive_expr {
+  / (KW_IS __ KW_NOT) __ right:(KW_UNKNOWN_LITERAL / additive_expr) {
       return { op: 'IS NOT', right: right };
   }
+
+KW_UNKNOWN_LITERAL
+  = 'UNKNOWN'i !ident_part { return { type: 'origin', value: 'UNKNOWN' } }
 
 between_op_right
   = op:between_or_not_between_op __  begin:additive_expr __ KW_AND __ end:additive_expr {
@@ -4167,8 +4188,22 @@ position_func_clause
     };
   }
 
+// SUBSTRING(str FROM pos [FOR len]). The FROM and FOR keywords stop the expression
+// before they are consumed as operators, so the args stay plain expressions.
+substring_func_clause
+  = 'SUBSTRING'i __ LPAREN __ str:additive_expr __ KW_FROM __ pos:additive_expr __ len:(KW_FOR __ additive_expr)? __ RPAREN {
+    return {
+        type: 'function',
+        name: { name: [{ type: 'origin', value: 'substring' }]},
+        args: { type: 'expr_list', value: len ? [str, pos, len[2]] : [str, pos] },
+        over: null,
+        separator: len ? [{ type: 'origin', value: 'FROM' }, { type: 'origin', value: 'FOR' }] : ' FROM ',
+        ...getLocationObject(),
+    };
+  }
+
 func_call
-  = extract_func / trim_func_clause / position_func_clause
+  = extract_func / trim_func_clause / position_func_clause / substring_func_clause
   / 'convert'i __ LPAREN __ l:convert_args __ RPAREN {
     return {
         type: 'function',
@@ -4187,7 +4222,7 @@ func_call
         ...getLocationObject(),
       };
     }
-  / f:scalar_time_func __ up:on_update_current_timestamp? {
+  / f:(scalar_time_func / KW_CURRENT_USER) __ up:on_update_current_timestamp? {
     return {
         type: 'function',
         name: { name: [{ type: 'origin', value: f }] },
@@ -4287,6 +4322,8 @@ scalar_time_func
   = KW_CURRENT_DATE
   / KW_CURRENT_TIME
   / KW_CURRENT_TIMESTAMP
+  / KW_LOCALTIMESTAMP
+  / KW_LOCALTIME
 scalar_func
   = scalar_time_func
   / KW_CURRENT_USER

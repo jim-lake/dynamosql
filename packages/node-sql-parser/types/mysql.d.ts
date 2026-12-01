@@ -242,8 +242,8 @@ export interface Function {
   args?: ExprList | null;
   over?: { type: 'window'; as_window_specification: AsWindowSpec } | OnUpdateCurrentTimestamp | null;
   collate?: CollateExpr | null;
-  /** POSITION only: the keyword between the two arguments, `' IN '`. */
-  separator?: string;
+  /** POSITION: the keyword between the two arguments, `' IN '`. SUBSTRING FROM/FOR: `[FROM, FOR]` origin nodes. */
+  separator?: string | OriginValue[];
   /** JSON_VALUE only: the RETURNING type. */
   returning?: ConvertDataType | null;
   /** JSON_VALUE only: the ON EMPTY behavior. */

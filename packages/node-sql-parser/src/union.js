@@ -80,13 +80,15 @@ function unionToSQL(stmt) {
   if (!stmt) return ''
   const fun = typeToSQLFn[stmt.type]
   const { _parentheses, _orderby, _limit } = stmt
-  const res = [_parentheses && '(', fun(stmt)]
+  const res = [_parentheses && '(', '('.repeat(stmt._open_parens || 0) + fun(stmt)]
   while (stmt._next) {
     const nextFun = typeToSQLFn[stmt._next.type]
     const unionKeyword = toUpper(stmt.set_op)
-    res.push(unionKeyword, nextFun(stmt._next))
+    res[res.length - 1] += ')'.repeat(stmt._close_parens || 0)
+    res.push(unionKeyword, '('.repeat(stmt._next._open_parens || 0) + nextFun(stmt._next))
     stmt = stmt._next
   }
+  res[res.length - 1] += ')'.repeat(stmt._close_parens || 0)
   res.push(_parentheses && ')', orderOrPartitionByToSQL(_orderby, 'order by'), limitToSQL(_limit))
   return res.filter(hasVal).join(' ')
 }
