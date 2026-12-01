@@ -4,7 +4,7 @@ import { COLLATIONS } from '../constants/mysql';
 import { SQLError } from '../error';
 
 import { getExprCollation } from './expression/collation/collation_expression';
-import { getExprMysqlType } from './expression/mysql_type/mysql_type_expression';
+import { getExprMysqlType } from './expression/mysql_type';
 import {
   getDatabaseName,
   getDatabaseFromTable,

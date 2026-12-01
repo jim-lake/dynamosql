@@ -3,7 +3,7 @@ import { setTimeout } from 'node:timers/promises';
 import { SQLError } from '../../error';
 import { getValue } from '../expression';
 import { getExprCollation } from '../expression/collation';
-import { getExprMysqlType } from '../expression/mysql_type/mysql_type_expression';
+import { getExprMysqlType } from '../expression/mysql_type';
 import * as Lock from '../lock';
 import { mysqlStringToValueType } from '../types/value_type';
 

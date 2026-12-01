@@ -7,7 +7,7 @@ import { convertNum } from '../helpers/sql_conversion';
 import { getExprCoercibility, getExprCollation } from './collation';
 import { getValue } from './evaluate';
 import { mysqlRound } from './func_math_basic';
-import { getExprMysqlType } from './mysql_type/mysql_type_expression';
+import { getExprMysqlType } from './mysql_type';
 
 import type { EvaluationState, EvaluationResult } from './evaluate';
 import type { Function } from 'node-sql-parser/build/mysql';

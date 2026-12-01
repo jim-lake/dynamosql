@@ -5,7 +5,7 @@ import { convertType } from './column_type_helper';
 import type { COLLATIONS } from '../../constants/mysql';
 import type { FieldInfo, Types } from '../../types';
 import type { QueryColumnInfo, TableInfoMap } from '../engine';
-import type { MysqlTypeInfo } from '../expression/mysql_type/mysql_type_expression';
+import type { MysqlTypeInfo } from '../expression/mysql_type';
 import type { MysqlType, ValueType } from '../types/value_type';
 import type { ColumnRefInfo } from './column_ref_helper';
 import type {

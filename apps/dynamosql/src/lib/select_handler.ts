@@ -2,7 +2,7 @@ import { SQLError } from '../error';
 import { Types } from '../types';
 
 import * as Expression from './expression';
-import { getExprMysqlType } from './expression/mysql_type/mysql_type_expression';
+import { getExprMysqlType } from './expression/mysql_type';
 import { walkColumnRefs } from './helpers/ast_helper';
 import { resolveReferences } from './helpers/column_ref_helper';
 import { createConvertKeyNullable } from './helpers/convert_key_nullable';
@@ -32,7 +32,7 @@ import type {
   EvaluationState,
   SubqueryValues,
 } from './expression';
-import type { MysqlTypeInfo } from './expression/mysql_type/mysql_type_expression';
+import type { MysqlTypeInfo } from './expression/mysql_type';
 import type {
   DynamoDBClient,
   HandlerParams,

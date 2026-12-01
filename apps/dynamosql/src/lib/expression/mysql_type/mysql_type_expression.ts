@@ -1,8 +1,19 @@
+import {
+  DEFAULT_DECIMAL_PRECISION,
+  INTEGER_COLUMN_LENGTH,
+  MAX_DECIMAL_PRECISION,
+  MAX_DECIMAL_SCALE,
+  MAX_JSON_BYTES,
+  MAX_LONGBLOB_BYTES,
+  NULL_DOUBLE_WIDTH,
+  TEMPORAL_TEXT_CHARS,
+} from '../../../constants/mysql_type';
 import GlobalSettings from '../../../global_settings';
 import { getFunctionName } from '../../helpers/ast_helper';
+import { integerDigits, integerInfo } from '../../helpers/merge_types';
 import { valueTypeToMysqlType } from '../../types/value_type';
 
-import { MAX_JSON_BYTES, aggregateRules, functionRules } from './functions';
+import { aggregateRules, functionRules } from './functions';
 
 import type { MysqlType, ValueType } from '../../types/value_type';
 import type { EvaluationState } from '../evaluate';
@@ -17,31 +28,40 @@ import type {
   Var,
 } from 'node-sql-parser/build/mysql';
 
-const SUB_DAY_UNITS = new Set(['microsecond', 'second', 'minute', 'hour']);
+const SUB_DAY_UNITS: ReadonlySet<string> = new Set([
+  'microsecond',
+  'second',
+  'minute',
+  'hour',
+]);
 
-const TEMPORAL_TYPES = new Set<MysqlType>([
+const TEMPORAL_TYPES: ReadonlySet<MysqlType> = new Set<MysqlType>([
   'DATE',
   'DATETIME',
   'TIMESTAMP',
   'TIME',
 ]);
 
-const ARITHMETIC_OPERATORS = new Set(['+', '-', '*', '/', '%', 'MOD']);
-
-export const TEMPORAL_TEXT_CHARS: Partial<Record<MysqlType, number>> = {
-  DATE: 10,
-  DATETIME: 19,
-  TIMESTAMP: 19,
-  TIME: 10,
-};
+const ARITHMETIC_OPERATORS: ReadonlySet<string> = new Set([
+  '+',
+  '-',
+  '*',
+  '/',
+  '%',
+  'MOD',
+]);
 
 const SIGNED_BIGINT_MIN = BigInt('-9223372036854775808');
 
 const SIGNED_BIGINT_MAX = BigInt('9223372036854775807');
 
-const BITWISE_OPERATORS = new Set(['&', '|', '^', '<<', '>>']);
-
-const MAX_LONGBLOB_BYTES = 4294967295;
+const BITWISE_OPERATORS: ReadonlySet<string> = new Set([
+  '&',
+  '|',
+  '^',
+  '<<',
+  '>>',
+]);
 
 const WINDOW_PROMOTION: Partial<Record<MysqlType, MysqlType>> = {
   TINYINT: 'INT',
@@ -68,7 +88,7 @@ function isOversizedBigintLiteral(expr: unknown): boolean {
   );
 }
 
-const STRING_TYPES = new Set<MysqlType>([
+const STRING_TYPES: ReadonlySet<MysqlType> = new Set<MysqlType>([
   'CHAR',
   'VARCHAR',
   'VARBINARY',
@@ -116,7 +136,7 @@ export function getExprMysqlType(
   };
 }
 
-const PROPAGATING_FUNCTIONS = new Set([
+const PROPAGATING_FUNCTIONS: ReadonlySet<string> = new Set([
   'abs',
   'ceil',
   'ceiling',
@@ -144,7 +164,7 @@ const PROPAGATING_FUNCTIONS = new Set([
   'pi',
 ]);
 
-const NEVER_NULL_FUNCTIONS = new Set([
+const NEVER_NULL_FUNCTIONS: ReadonlySet<string> = new Set([
   'isnull',
   'coercibility',
   'version',
@@ -166,7 +186,7 @@ const NEVER_NULL_FUNCTIONS = new Set([
   'row_number',
 ]);
 
-const PROPAGATING_OPERATORS = new Set([
+const PROPAGATING_OPERATORS: ReadonlySet<string> = new Set([
   '=',
   '<>',
   '!=',
@@ -187,7 +207,7 @@ const PROPAGATING_OPERATORS = new Set([
   '*',
 ]);
 
-const NUMERIC_CAST_TARGETS = new Set([
+const NUMERIC_CAST_TARGETS: ReadonlySet<string> = new Set([
   'SIGNED',
   'UNSIGNED',
   'DECIMAL',
@@ -734,7 +754,7 @@ export function isNullLiteral(expr: unknown): boolean {
   );
 }
 
-const BOOLEAN_OPERATORS = new Set([
+const BOOLEAN_OPERATORS: ReadonlySet<string> = new Set([
   '=',
   '<>',
   '!=',
@@ -758,58 +778,11 @@ const BOOLEAN_OPERATORS = new Set([
   'MEMBER OF',
 ]);
 
-const INTEGER_COLUMN_LENGTH: Record<string, number | undefined> = {
-  INT: 11,
-  TINYINT: 4,
-  BOOL: 4,
-  BOOLEAN: 4,
-  SMALLINT: 6,
-  MEDIUMINT: 9,
-  BIGINT: 20,
-  YEAR: 4,
-};
-
 const MAX_DOUBLE_CHARS = 22;
 
 const COMPUTED_DOUBLE_LENGTH = 23;
 
-const INTEGER_PRECISION: Partial<Record<MysqlType, number>> = {
-  INT: 10,
-  BIGINT: 19,
-};
-export const MAX_DECIMAL_PRECISION = 65;
-const DEFAULT_DECIMAL_PRECISION = 10;
 const SYSTEM_VARIABLE_TEXT_BYTES = 21845 * 4;
-export const NULL_DOUBLE_WIDTH = 22;
-export const MAX_DECIMAL_SCALE = 30;
-
-export function decimalPrecision(info: MysqlTypeInfo): number | undefined {
-  return info.type === 'DECIMAL' || info.precision !== undefined
-    ? info.precision
-    : INTEGER_PRECISION[info.type];
-}
-
-export function integerInfo(
-  length: number | undefined,
-  unsigned?: boolean,
-  isLiteral = false
-): MysqlTypeInfo {
-  const fits = length !== undefined && length <= (isLiteral ? 9 : 11);
-  return fits
-    ? { type: 'INT', length, unsigned, wireType: 'BIGINT' }
-    : { type: 'BIGINT', length, unsigned };
-}
-
-export function integerDigits(info: MysqlTypeInfo): number | undefined {
-  if (info.type === 'DECIMAL') {
-    return info.precision;
-  }
-  const length = info.length ?? INTEGER_COLUMN_LENGTH[info.type];
-  if (length === undefined) {
-    return decimalPrecision(info);
-  }
-  return info.unsigned ? length : length - 1;
-}
 
 function _arithmeticScale(
   op: string,

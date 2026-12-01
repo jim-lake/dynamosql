@@ -1,3 +1,4 @@
+import { DEFAULT_DECIMAL_PRECISION } from '../../constants/mysql_type';
 import {
   convertDate,
   convertDateTime,
@@ -149,7 +150,6 @@ function char(expr: Cast, state: EvaluationState): EvaluationResult {
   }
   return result;
 }
-const DEFAULT_DECIMAL_PRECISION = 10;
 function decimal(expr: Cast, state: EvaluationState): EvaluationResult {
   const result = getValue(expr.expr, state);
   result.name = `CAST(${result.name} AS DECIMAL)`;

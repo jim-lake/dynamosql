@@ -1,23 +1,40 @@
 import {
+  EXACT_FAMILIES,
+  FAMILY_BY_MYSQL_TYPE,
+  INTEGER_FAMILIES,
+  INTEGER_RANK,
+  MAX_DECIMAL_PRECISION,
+  MAX_DECIMAL_SCALE,
+  MAX_JSON_BYTES,
+  MAX_LONGBLOB_BYTES,
+  NULL_DOUBLE_WIDTH,
+  NUMERIC_FAMILIES,
+  NUMERIC_TEXT_TYPES,
+  STRING_FAMILIES,
+  TEMPORAL_FAMILIES,
+} from '../../../constants/mysql_type';
+import {
   MAX_PACKET_BYTES,
   MAX_STRING_BYTES,
 } from '../../../constants/string_limits';
+import {
+  concatPartLength,
+  decimalPrecision,
+  integerDigits,
+  integerInfo,
+  mergeTypes,
+  widestIntegerType,
+} from '../../helpers/merge_types';
 import { isParsableDateTimeString } from '../../helpers/sql_conversion';
 
 import {
-  MAX_DECIMAL_PRECISION,
-  MAX_DECIMAL_SCALE,
-  NULL_DOUBLE_WIDTH,
-  TEMPORAL_TEXT_CHARS,
-  decimalPrecision,
   getExprMysqlType,
-  integerDigits,
   intervalArithmeticType,
-  integerInfo,
   isNullLiteral,
   targetMysqlType,
 } from './mysql_type_expression';
 
+import type { Family } from '../../../constants/mysql_type';
 import type { MysqlType } from '../../types/value_type';
 import type { EvaluationState } from '../evaluate';
 import type { CastTarget, MysqlTypeInfo } from './mysql_type_expression';
@@ -28,60 +45,6 @@ export type FunctionRule = (
   state: EvaluationState,
   returning?: CastTarget
 ) => MysqlTypeInfo | null;
-
-type Family =
-  | 'int'
-  | 'bigint'
-  | 'year'
-  | 'bool'
-  | 'decimal'
-  | 'double'
-  | 'char'
-  | 'varchar'
-  | 'binary'
-  | 'text'
-  | 'json'
-  | 'date'
-  | 'datetime'
-  | 'time';
-
-const familyByMysqlType: Record<string, Family> = {
-  TINYINT: 'int',
-  SMALLINT: 'int',
-  MEDIUMINT: 'int',
-  INT: 'int',
-  INTEGER: 'int',
-  BIGINT: 'bigint',
-  YEAR: 'year',
-  BOOL: 'bool',
-  BOOLEAN: 'bool',
-  DECIMAL: 'decimal',
-  NUMERIC: 'decimal',
-  DOUBLE: 'double',
-  CHAR: 'char',
-  VARCHAR: 'varchar',
-  VARBINARY: 'binary',
-  TEXT: 'text',
-  JSON: 'json',
-  DATE: 'date',
-  DATETIME: 'datetime',
-  TIMESTAMP: 'datetime',
-  TIME: 'time',
-};
-
-const INTEGER_FAMILIES = new Set<Family>(['int', 'bigint', 'year', 'bool']);
-const EXACT_FAMILIES = new Set<Family>([...INTEGER_FAMILIES, 'decimal']);
-const NUMERIC_FAMILIES = new Set<Family>([...EXACT_FAMILIES, 'double']);
-const TEMPORAL_FAMILIES = new Set<Family>(['date', 'datetime', 'time']);
-const STRING_FAMILIES = new Set<Family>([
-  'char',
-  'varchar',
-  'binary',
-  'text',
-  'json',
-]);
-
-const MAX_LONGBLOB_BYTES = 4294967295;
 
 const NULLIF_RESULT: Record<Family, MysqlType> = {
   int: 'INT',
@@ -100,25 +63,9 @@ const NULLIF_RESULT: Record<Family, MysqlType> = {
   time: 'VARCHAR',
 };
 
-const INTEGER_RANK: MysqlType[] = [
-  'TINYINT',
-  'SMALLINT',
-  'MEDIUMINT',
-  'INT',
-  'BIGINT',
-];
-
-function widestIntegerType(infos: (MysqlTypeInfo | null)[]): MysqlType {
-  const ranks = infos.map((info) => {
-    const wire = info ? (info.wireType ?? info.type) : 'BIGINT';
-    return INTEGER_RANK.includes(wire) ? INTEGER_RANK.indexOf(wire) : 4;
-  });
-  return INTEGER_RANK[Math.max(...ranks)] ?? 'BIGINT';
-}
-
 function familyOf(expr: unknown, state: EvaluationState): Family | undefined {
   const info = getExprMysqlType(expr, state);
-  return info ? familyByMysqlType[info.type] : undefined;
+  return info ? FAMILY_BY_MYSQL_TYPE[info.type] : undefined;
 }
 
 function familiesOf(args: unknown[], state: EvaluationState): Family[] | null {
@@ -137,7 +84,7 @@ function preserveNumericRule(
   if (!info) {
     return null;
   }
-  const family = familyByMysqlType[info.type];
+  const family = FAMILY_BY_MYSQL_TYPE[info.type];
   if (family === 'decimal') {
     return { type: 'DECIMAL', precision: info.precision, scale: info.scale };
   }
@@ -188,7 +135,7 @@ function integerResultRule(
     return { type: 'DOUBLE' };
   }
   const info = getExprMysqlType(args[0], state);
-  const family = info ? familyByMysqlType[info.type] : undefined;
+  const family = info ? FAMILY_BY_MYSQL_TYPE[info.type] : undefined;
   if (!info || !family) {
     return null;
   }
@@ -215,91 +162,6 @@ function coalesceRule(
   );
 }
 
-export function mergeTypes(
-  infos: (MysqlTypeInfo | null)[],
-  isFieldTyped = false
-): MysqlTypeInfo | null {
-  const values = infos.filter((info) => info?.type !== 'NULL');
-  const families = values.map((info) =>
-    info ? familyByMysqlType[info.type] : undefined
-  );
-  if (!families.every((f): f is Family => f !== undefined)) {
-    return null;
-  }
-  const known = values.filter((info): info is MysqlTypeInfo => info !== null);
-  if (families.length === 0) {
-    return { type: 'NULL' };
-  }
-  if (families.includes('json')) {
-    return families.every((f) => f === 'json')
-      ? { type: 'JSON', length: MAX_JSON_BYTES }
-      : { type: 'LONGTEXT', length: MAX_LONGBLOB_BYTES };
-  }
-  if (families.includes('text')) {
-    return { type: 'TEXT' };
-  }
-  if (families.every((f) => NUMERIC_FAMILIES.has(f))) {
-    if (families.includes('double')) {
-      return { type: 'DOUBLE' };
-    }
-    const isMixedSign =
-      known.some((info) => info.unsigned && info.type === 'BIGINT') &&
-      known.some((info) => !info.unsigned);
-    if (families.includes('decimal') || isMixedSign) {
-      const intDigits = Math.max(
-        1,
-        ...known.map((info) => (integerDigits(info) ?? 0) - (info.scale ?? 0))
-      );
-      const scale = Math.max(0, ...known.map((info) => info.scale ?? 0));
-      return {
-        type: 'DECIMAL',
-        precision: Math.min(MAX_DECIMAL_PRECISION, intDigits + scale),
-        scale,
-        unsigned: known.every((info) => info.unsigned) || undefined,
-      };
-    }
-    const length = Math.max(0, ...known.map((info) => info.length ?? 0));
-    const unsigned = known.every((info) => info.unsigned) || undefined;
-    if (families.includes('bigint') || families.includes('int')) {
-      const wire = widestIntegerType(known);
-      if (isFieldTyped) {
-        const isMixedUnsigned =
-          known.some((info) => info.unsigned) &&
-          known.some((info) => !info.unsigned);
-        return {
-          type: isMixedUnsigned ? 'BIGINT' : wire,
-          length,
-          unsigned: isMixedUnsigned ? undefined : unsigned,
-        };
-      }
-      const info = integerInfo(length, unsigned);
-      return { ...info, wireType: wire === info.type ? undefined : wire };
-    }
-    return { type: families.every((f) => f === 'year') ? 'YEAR' : 'TINYINT' };
-  }
-  if (families.every((f) => TEMPORAL_FAMILIES.has(f))) {
-    const scale = Math.max(0, ...known.map((info) => info.scale ?? 0));
-    if (families.every((f) => f === 'time')) {
-      return { type: 'TIME', scale };
-    }
-    return families.every((f) => f === 'date')
-      ? { type: 'DATE' }
-      : { type: 'DATETIME', scale };
-  }
-  const hasVarchar = families.some((f) => f === 'varchar' || f === 'binary');
-  const mixesNumericAndTemporal =
-    families.some((f) => NUMERIC_FAMILIES.has(f)) &&
-    families.some((f) => TEMPORAL_FAMILIES.has(f));
-  const length = Math.max(
-    0,
-    ...known.map((info) => concatPartLength(info) ?? 0)
-  );
-  return {
-    type: hasVarchar || mixesNumericAndTemporal ? 'VARCHAR' : 'CHAR',
-    length,
-  };
-}
-
 const SUM_PRECISION_INCREMENT = 22;
 
 export const aggregateRules: Record<string, FunctionRule> = {
@@ -309,7 +171,7 @@ export const aggregateRules: Record<string, FunctionRule> = {
       return { type: 'DOUBLE', precision: 17, scale: 0 };
     }
     const info = getExprMysqlType(args[0], state);
-    const family = info ? familyByMysqlType[info.type] : undefined;
+    const family = info ? FAMILY_BY_MYSQL_TYPE[info.type] : undefined;
     if (!info || !family) {
       return null;
     }
@@ -338,7 +200,7 @@ export const aggregateRules: Record<string, FunctionRule> = {
       return { type: 'DOUBLE', precision: 17 + increment, scale: increment };
     }
     const info = getExprMysqlType(args[0], state);
-    const family = info ? familyByMysqlType[info.type] : undefined;
+    const family = info ? FAMILY_BY_MYSQL_TYPE[info.type] : undefined;
     if (!info || !family) {
       return null;
     }
@@ -408,8 +270,6 @@ function _isLiteralCount(arg: { type?: string } | undefined): boolean {
   );
 }
 
-export const MAX_JSON_BYTES = 4294967292;
-
 function returnsPaddedString(args: unknown[]): MysqlTypeInfo {
   const count = args[1] as { type?: string; value?: unknown };
   if (!isNullLiteral(args[0])) {
@@ -454,7 +314,7 @@ function hexRule(
   if (!info) {
     return returnsVarchar();
   }
-  const family = familyByMysqlType[info.type];
+  const family = FAMILY_BY_MYSQL_TYPE[info.type];
   if (info.type === 'JSON') {
     return { type: 'VARCHAR', length: MAX_LONGBLOB_BYTES };
   }
@@ -573,7 +433,7 @@ function temporalArgumentScale(arg: unknown, state: EvaluationState): number {
     return /^[\d\s:.-]+$/.test(text) ? Math.min(fraction.length, 6) : 6;
   }
   const info = getExprMysqlType(arg, state);
-  const family = info ? familyByMysqlType[info.type] : undefined;
+  const family = info ? FAMILY_BY_MYSQL_TYPE[info.type] : undefined;
   if (!info || !family || INTEGER_FAMILIES.has(family) || family === 'date') {
     return 0;
   }
@@ -606,37 +466,12 @@ function dateArithmeticRule(
   return !result || result.type === 'CHAR' ? DATE_ARITHMETIC_CHAR : result;
 }
 
-const BLOB_TEXT_TYPES = new Set<MysqlType>([
+const BLOB_TEXT_TYPES: ReadonlySet<MysqlType> = new Set<MysqlType>([
   'TEXT',
   'MEDIUMTEXT',
   'LONGTEXT',
   'JSON',
 ]);
-
-const NUMERIC_TEXT_TYPES = new Set<MysqlType>(['INT', 'BIGINT', 'DECIMAL']);
-const MAX_DOUBLE_TEXT_CHARS = 22;
-
-function concatPartLength(info: MysqlTypeInfo | null): number | undefined {
-  if (info?.type === 'NULL') {
-    return 0;
-  }
-  if (info?.type === 'DOUBLE') {
-    return MAX_DOUBLE_TEXT_CHARS * 4;
-  }
-  if (info?.type === 'DECIMAL' && info.precision !== undefined) {
-    const point = (info.scale ?? 0) > 0 ? 1 : 0;
-    return (info.precision + point + 1) * 4;
-  }
-  const temporalChars = info ? TEMPORAL_TEXT_CHARS[info.type] : undefined;
-  if (info && temporalChars !== undefined) {
-    const fsp = info.scale ?? 0;
-    return (temporalChars + (fsp > 0 ? fsp + 1 : 0)) * 4;
-  }
-  if (info?.length === undefined) {
-    return undefined;
-  }
-  return NUMERIC_TEXT_TYPES.has(info.type) ? info.length * 4 : info.length;
-}
 
 function sameLengthVarchar(
   args: unknown[],
@@ -1153,7 +988,7 @@ export const functionRules: Record<string, FunctionRule> = {
       return { type: 'NULL' };
     }
     const info = getExprMysqlType(args[0], state);
-    const family = info ? familyByMysqlType[info.type] : undefined;
+    const family = info ? FAMILY_BY_MYSQL_TYPE[info.type] : undefined;
     if (!info || !family) {
       return null;
     }

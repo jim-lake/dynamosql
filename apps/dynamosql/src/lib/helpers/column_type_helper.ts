@@ -1,8 +1,8 @@
 import { COLLATIONS, FIELD_FLAGS } from '../../constants/mysql';
+import { MAX_LONGBLOB_BYTES } from '../../constants/mysql_type';
 import { Types } from '../../types';
 import { mysqlStringToValueType } from '../types/value_type';
 
-const MAX_LONGBLOB_BYTES = 4294967295;
 const BLOB_WIRE_TYPES = new Set<Types>([
   Types.BLOB,
   Types.MEDIUM_BLOB,

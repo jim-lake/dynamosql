@@ -1,8 +1,8 @@
+import { MAX_LONGBLOB_BYTES } from '../../constants/mysql_type';
 import { SQLError } from '../../error';
 import { Types } from '../../types';
 import { unionType, unionValue } from '../expression/func_comp';
-import { mergeTypes } from '../expression/mysql_type/functions';
-import { getExprMysqlType } from '../expression/mysql_type/mysql_type_expression';
+import { getExprMysqlType } from '../expression/mysql_type';
 import {
   mysqlStringToValueType,
   valueTypeToMysqlType,
@@ -12,6 +12,7 @@ import { isColumnRef } from './ast_helper';
 import { createConvertKeyNullable } from './convert_key_nullable';
 import { createHashDistinctMakeKey } from './hash_distinct_index';
 import { getKeyTypes } from './key_type_convert';
+import { mergeTypes } from './merge_types';
 import { columnDefs, dedupRows, makeLimit } from './row_pipeline';
 import { sort } from './sort';
 import { convertDateTime } from './sql_conversion';
@@ -22,9 +23,8 @@ import type { InternalQueryParams, IterQueryResults } from '../select_handler';
 import type { MysqlType, ValueType } from '../types/value_type';
 import type { OrderBy, Select } from 'node-sql-parser/build/mysql';
 
-const MAX_LONGBLOB_BYTES = 4294967295;
 const MAX_UNION_VARCHAR_BYTES = 2048;
-const BLOB_TEXT_TYPES = new Set<MysqlType>([
+const BLOB_TEXT_TYPES: ReadonlySet<MysqlType> = new Set<MysqlType>([
   'TINYTEXT',
   'TEXT',
   'MEDIUMTEXT',
