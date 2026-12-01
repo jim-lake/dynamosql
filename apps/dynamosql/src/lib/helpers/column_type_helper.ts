@@ -39,8 +39,8 @@ export function convertType(
   let type: Types = Types.VAR_STRING;
   let flags = 0;
   let decimals = 0;
-  if (def.mysqlType) {
-    switch (def.mysqlType) {
+  if (def.mysqlType ?? def.wireType) {
+    switch (def.wireType ?? def.mysqlType) {
       case 'INT':
       case 'INTEGER':
         type = Types.LONG;

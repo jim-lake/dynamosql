@@ -73,7 +73,10 @@ export function cellConvert(
   switch (column.type) {
     case 'long':
     case 'longlong': {
-      const [min, max] = INT_RANGE[column.mysqlType as keyof typeof INT_RANGE];
+      const [signedMin, signedMax] =
+        INT_RANGE[column.mysqlType as keyof typeof INT_RANGE];
+      const min = column.unsigned ? 0n : signedMin;
+      const max = column.unsigned ? signedMax * 2n + 1n : signedMax;
       if (
         typeof value === 'number' &&
         Number.isSafeInteger(value) &&

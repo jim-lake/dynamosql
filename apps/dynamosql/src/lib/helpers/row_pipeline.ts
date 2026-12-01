@@ -26,6 +26,7 @@ export function columnDefs(
       name: column.result.name ?? '',
       type: mysqlStringToValueType(typeInfo.type),
       mysqlType: typeInfo.type,
+      wireType: typeInfo.wireType,
       length: typeInfo.length,
       precision: typeInfo.precision,
       scale: typeInfo.scale,

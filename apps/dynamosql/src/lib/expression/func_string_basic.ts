@@ -2,6 +2,7 @@ import {
   MAX_PACKET_BYTES,
   MAX_STRING_BYTES,
 } from '../../constants/string_limits';
+import { SQLError } from '../../error';
 import { assertArgCount, assertArgCountParse } from '../helpers/arg_count';
 import { dependsOnRow } from '../helpers/ast_helper';
 import { isCaseInsensitive } from '../helpers/collation';
@@ -128,14 +129,61 @@ export function upper(
   return result;
 }
 export function trim(expr: Function, state: EvaluationState): EvaluationResult {
-  assertArgCountParse(expr, 1);
-  const result = getValue(expr.args.value[0], state);
+  assertArgCountParse(expr, 1, 4);
+  const args = [...expr.args.value];
+  const mode = _trimKeyword(args[0]) ?? 'BOTH';
+  if (_trimKeyword(args[0]) !== null) {
+    args.shift();
+  }
+  const fromIndex = args.findIndex((arg) => _trimKeyword(arg) === 'FROM');
+  if (fromIndex === -1 && args.length > 1) {
+    throw new SQLError({ err: 'ER_PARSE_ERROR' });
+  }
+  const strArg = fromIndex === -1 ? args[0] : args[fromIndex + 1];
+  const remArg = fromIndex > 0 ? args[0] : undefined;
+  const result = getValue(strArg, state);
+  const remstr = remArg ? getValue(remArg, state) : null;
   result.name = `TRIM(${result.name})`;
   result.type = 'string';
-  if (!result.err && result.value !== null) {
-    result.value = String(result.value).trim();
+  result.err ??= remstr?.err ?? null;
+  if (!result.err && (result.value === null || remstr?.value === null)) {
+    result.value = null;
+  } else if (!result.err) {
+    result.value = _trimString(
+      String(result.value),
+      remstr ? String(remstr.value) : ' ',
+      mode !== 'TRAILING',
+      mode !== 'LEADING'
+    );
   }
   return result;
+}
+function _trimKeyword(arg: unknown): string | null {
+  const node = arg as { type?: string; value?: unknown } | undefined;
+  return node?.type === 'origin' ? String(node.value).toUpperCase() : null;
+}
+function _trimString(
+  str: string,
+  remstr: string,
+  leading: boolean,
+  trailing: boolean
+): string {
+  if (remstr === '') {
+    return str;
+  }
+  let start = 0;
+  let end = str.length;
+  while (leading && str.startsWith(remstr, start) && start < end) {
+    start += remstr.length;
+  }
+  while (
+    trailing &&
+    end - remstr.length >= start &&
+    str.endsWith(remstr, end)
+  ) {
+    end -= remstr.length;
+  }
+  return str.slice(start, end);
 }
 export function ltrim(
   expr: Function,
@@ -146,7 +194,7 @@ export function ltrim(
   result.name = `LTRIM(${result.name})`;
   result.type = 'string';
   if (!result.err && result.value !== null) {
-    result.value = String(result.value).trimStart();
+    result.value = _trimString(String(result.value), ' ', true, false);
   }
   return result;
 }
@@ -159,7 +207,7 @@ export function rtrim(
   result.name = `RTRIM(${result.name})`;
   result.type = 'string';
   if (!result.err && result.value !== null) {
-    result.value = String(result.value).trimEnd();
+    result.value = _trimString(String(result.value), ' ', false, true);
   }
   return result;
 }
@@ -243,14 +291,14 @@ export function substring(
       value = null;
     } else {
       const posInt = Math.round(pos);
-      if (posInt === 0) {
+      if (posInt === 0 || -posInt > str.length) {
         value = '';
       } else {
         const start = posInt < 0 ? str.length + posInt : posInt - 1;
         value =
           len !== null
-            ? str.substring(start, start + Math.round(len))
-            : str.substring(start);
+            ? str.slice(start, Math.max(start, start + Math.round(len)))
+            : str.slice(start);
       }
     }
   }

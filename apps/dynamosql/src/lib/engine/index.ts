@@ -41,9 +41,13 @@ export interface ColumnDef {
   length?: number;
   displayLength?: number;
   computedTextWire?: Types;
+  wireType?: MysqlType;
   precision?: number;
   scale?: number;
   fsp?: number;
+  unsigned?: boolean;
+  zerofill?: boolean;
+  hasNoDefault?: boolean;
   collation?: COLLATIONS;
   nullable?: boolean;
   default?: unknown;
@@ -58,6 +62,8 @@ export interface ColumnDefParam {
   precision: number | null;
   scale: number | null;
   fsp: number | null;
+  unsigned?: boolean;
+  zerofill?: boolean;
   collation: COLLATIONS | null;
   nullable?: boolean;
   default?: unknown;

@@ -5,6 +5,7 @@ import { convertType } from './column_type_helper';
 import type { COLLATIONS } from '../../constants/mysql';
 import type { FieldInfo, Types } from '../../types';
 import type { QueryColumnInfo, TableInfoMap } from '../engine';
+import type { MysqlTypeInfo } from '../expression/mysql_type/mysql_type_expression';
 import type { MysqlType, ValueType } from '../types/value_type';
 import type { ColumnRefInfo } from './column_ref_helper';
 import type {
@@ -27,6 +28,8 @@ export interface QueryColumn {
     type?: ValueType | undefined;
     mysqlType?: MysqlType | undefined;
     computedTextWire?: Types | undefined;
+    wireType?: MysqlType | undefined;
+    unionType?: MysqlTypeInfo | undefined;
     name?: string | undefined;
     orgName?: string | undefined;
     length?: number | undefined;
@@ -34,6 +37,9 @@ export interface QueryColumn {
     precision?: number | undefined;
     scale?: number | undefined;
     fsp?: number | undefined;
+    unsigned?: boolean | undefined;
+    zerofill?: boolean | undefined;
+    hasNoDefault?: boolean | undefined;
     collation?: COLLATIONS | undefined;
     nullable?: boolean | undefined;
     default?: unknown;
@@ -167,9 +173,13 @@ function _makeResultColumn(
     length: column.length,
     displayLength: column.displayLength,
     computedTextWire: column.computedTextWire,
+    wireType: column.wireType,
     precision: column.precision,
     scale: column.scale,
     fsp: column.fsp,
+    unsigned: column.unsigned,
+    zerofill: column.zerofill,
+    hasNoDefault: column.hasNoDefault ?? column.default === undefined,
     collation,
     nullable: column.nullable,
     default: column.default,

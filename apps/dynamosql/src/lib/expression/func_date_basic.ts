@@ -1,5 +1,6 @@
 import { assertArgCount, assertArgCountParse } from '../helpers/arg_count';
 import { getFunctionName, dependsOnRow } from '../helpers/ast_helper';
+import { dateFormat } from '../helpers/date_format';
 import { getDecimals } from '../helpers/decimals';
 import {
   convertNum,
@@ -51,9 +52,13 @@ export function from_unixtime(
   expr: Function,
   state: EvaluationState
 ): EvaluationResult {
-  assertArgCount(expr, 1);
+  assertArgCount(expr, 1, 2);
   const result = getValue(expr.args.value[0], state);
-  result.name = `FROM_UNIXTIME(${result.name})`;
+  const formatArg = expr.args.value[1];
+  const format = formatArg === undefined ? null : getValue(formatArg, state);
+  result.name = format
+    ? `FROM_UNIXTIME(${result.name}, ${format.name})`
+    : `FROM_UNIXTIME(${result.name})`;
   result.type = 'datetime';
   if (!result.err && result.value !== null) {
     const unix_time = convertNum(result.value);
@@ -71,6 +76,17 @@ export function from_unixtime(
       }
       result.value = createSQLDateTime({ time: unix_time, decimals });
     }
+  }
+  if (format) {
+    result.err ??= format.err;
+    result.type = 'string';
+    result.value =
+      result.value instanceof SQLDateTime && format.value !== null
+        ? dateFormat(
+            result.value.toDate(state.session.timeZone),
+            String(format.value)
+          )
+        : null;
   }
   return result;
 }

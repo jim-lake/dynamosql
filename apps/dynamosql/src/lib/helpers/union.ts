@@ -1,6 +1,8 @@
 import { SQLError } from '../../error';
 import { Types } from '../../types';
 import { unionType, unionValue } from '../expression/func_comp';
+import { mergeTypes } from '../expression/mysql_type/functions';
+import { getExprMysqlType } from '../expression/mysql_type/mysql_type_expression';
 import {
   mysqlStringToValueType,
   valueTypeToMysqlType,
@@ -140,7 +142,8 @@ export async function iterUnion(
       name: column.result.name ?? '',
       type,
       mysqlType:
-        type === 'longlong' && defs.some((def) => def.mysqlType === 'BIGINT')
+        type === 'longlong' &&
+        defs.some((def) => (def.wireType ?? def.mysqlType) === 'BIGINT')
           ? 'BIGINT'
           : (defs[0]?.mysqlType ?? 'VARCHAR'),
       precision: hasDecimal ? intDigits + maxScale : undefined,
@@ -150,6 +153,28 @@ export async function iterUnion(
       collation: defs.find((def) => def.collation)?.collation,
     };
   });
+  for (const [index, column] of first.queryColumns.entries()) {
+    const branchInfos = results.map((result) => {
+      const branchColumn = result.queryColumns[index];
+      const info = branchColumn
+        ? getExprMysqlType(branchColumn.expr, result.state)
+        : null;
+      return info
+        ? { ...info, type: info.wireType ?? info.type, wireType: undefined }
+        : null;
+    });
+    const merged = mergeTypes(branchInfos, true);
+    column.result.wireType = undefined;
+    column.result.unionType = merged
+      ? {
+          ...merged,
+          nullable: branchInfos.some((info) => info?.nullable !== false),
+        }
+      : undefined;
+    if (unionColumns[index]?.mysqlType === 'BIGINT') {
+      column.result.mysqlType = 'BIGINT';
+    }
+  }
   const keyTypes = getKeyTypes(unionColumns);
   const convertKey = createConvertKeyNullable(unionColumns, keyTypes);
   const makeKey = createHashDistinctMakeKey(keyTypes);

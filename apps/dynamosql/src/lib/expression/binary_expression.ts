@@ -279,6 +279,7 @@ export const methods: Record<
   '*': mul,
   '/': div,
   '%': mod,
+  mod,
   div: intDiv,
   '=': equal,
   '<=>': nullSafeEqual,

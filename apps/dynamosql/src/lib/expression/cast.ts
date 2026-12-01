@@ -149,6 +149,7 @@ function char(expr: Cast, state: EvaluationState): EvaluationResult {
   }
   return result;
 }
+const DEFAULT_DECIMAL_PRECISION = 10;
 function decimal(expr: Cast, state: EvaluationState): EvaluationResult {
   const result = getValue(expr.expr, state);
   result.name = `CAST(${result.name} AS DECIMAL)`;
@@ -159,8 +160,11 @@ function decimal(expr: Cast, state: EvaluationState): EvaluationResult {
   result.decimals = target?.scale;
   if (!result.err && result.value !== null) {
     const scale = target?.scale ?? 0;
-    const limit =
-      Math.pow(10, (target?.length ?? 10) - scale) - Math.pow(10, -scale);
+    const precision =
+      target?.length === undefined || target.length === 0
+        ? DEFAULT_DECIMAL_PRECISION
+        : target.length;
+    const limit = Math.pow(10, precision - scale) - Math.pow(10, -scale);
     const num = convertNum(result.value) ?? 0;
     const rounded = roundDecimalText(Number.isFinite(num) ? num : 0, scale);
     result.value = Math.min(Math.max(rounded, -limit), limit);

@@ -43,6 +43,7 @@ import type {
 import type { ColumnRefInfo } from './helpers/column_ref_helper';
 import type { QueryColumn } from './helpers/query_columns';
 import type { SelectModifyAST } from './helpers/select_modify';
+import type { MysqlType } from './types/value_type';
 import type { AST, ColumnRef, From, Select } from 'node-sql-parser/build/mysql';
 
 function _isSelect(ast: AST): ast is Select {
@@ -217,6 +218,18 @@ interface EvaluateReturnParams {
   subqueryValues: SubqueryValues;
   iterOrder: OrderBySpec | undefined;
 }
+function _isStringLiteral(expr: unknown): boolean {
+  const type = (expr as { type?: string }).type;
+  return type === 'single_quote_string' || type === 'double_quote_string';
+}
+const COMPUTED_STRING_TYPES = new Set<MysqlType>([
+  'VARCHAR',
+  'VARBINARY',
+  'TEXT',
+  'MEDIUMTEXT',
+  'LONGTEXT',
+  'LONGBLOB',
+]);
 async function _evaluateReturn(
   params: EvaluateReturnParams
 ): Promise<IterQueryResults> {
@@ -406,7 +419,7 @@ async function _evaluateReturn(
       assignedVars.set(
         expr.left.name ?? '',
         expr.right?.type === 'null'
-          ? { type: 'TEXT', length: 16777215, wire: 'MEDIUM_BLOB' }
+          ? { type: 'LONGBLOB', length: 16777215 }
           : { type: 'LONGTEXT', length: 67108860 }
       );
     }
@@ -416,6 +429,8 @@ async function _evaluateReturn(
         : (assignedInfo ?? getExprMysqlType(column.expr, state));
     if (typeInfo) {
       column.result.mysqlType = typeInfo.type;
+      column.result.wireType = typeInfo.wireType;
+      column.result.nullable ??= typeInfo.nullable;
       column.result.length ??= typeInfo.length;
       const isBareColumn =
         'type' in column.expr && column.expr.type === 'column_ref';
@@ -469,15 +484,12 @@ async function _evaluateReturn(
         column.result.computedTextWire =
           typeInfo.length >= 10 ? Types.LONGLONG : Types.LONG;
       }
-      if (
-        typeInfo.type === 'TEXT' ||
-        typeInfo.type === 'LONGTEXT' ||
-        typeInfo.type === 'VARCHAR' ||
-        typeInfo.wire === 'STRING'
-      ) {
+      if (COMPUTED_STRING_TYPES.has(typeInfo.wireType ?? typeInfo.type)) {
         const bytes = typeInfo.length ?? 0;
-        if (typeInfo.wire && !isMaterializedComputed) {
-          column.result.computedTextWire = Types[typeInfo.wire];
+        if (typeInfo.wireType === 'MEDIUMTEXT' && !isMaterializedComputed) {
+          column.result.computedTextWire = Types.MEDIUM_BLOB;
+        } else if (typeInfo.wireType === 'VARCHAR' && !isMaterializedComputed) {
+          column.result.computedTextWire = Types.VAR_STRING;
         } else if (isMaterializedComputed && bytes > 2048) {
           column.result.computedTextWire = Types.BLOB;
         } else if (bytes > 16777215) {
@@ -507,7 +519,9 @@ async function _evaluateReturn(
           if (!result) {
             continue;
           }
-          column.result.name ??= result.name;
+          column.result.name ??= _isStringLiteral(column.expr)
+            ? String(result.value)
+            : result.name;
           if (result.value === null) {
             column.result.nullable = true;
           }

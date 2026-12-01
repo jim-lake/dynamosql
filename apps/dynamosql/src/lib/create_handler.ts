@@ -9,10 +9,12 @@ import {
   getDatabaseName,
   getDatabaseFromTable,
   getTableFromTable,
+  isBaseFrom,
 } from './helpers/ast_helper';
 import { CHARSET_DEFAULT_COLLATION_MAP, getCharset } from './helpers/charset';
 import { makeCollation, getCollation } from './helpers/collation';
 import { precisionFields } from './helpers/column_type_helper';
+import { hasAggregate } from './helpers/group';
 import { isUniqueConstraint, uniqueIndexName } from './helpers/unique_index';
 import * as SchemaManager from './schema_manager';
 import * as SelectHandler from './select_handler';
@@ -29,14 +31,12 @@ import type {
   UniqueDefParam,
 } from './engine';
 import type { EvaluationResult } from './expression';
-import type { EvaluationState } from './expression/evaluate';
 import type { HandlerParams, AffectedResult } from './handler_types';
 import type {
   Create,
   CreateTable,
   CreateDatabase,
   ColumnRef,
-  Binary,
 } from 'node-sql-parser/build/mysql';
 
 type CreateIndex = Create & {
@@ -73,6 +73,9 @@ const TEXT_LENGTHS: Record<string, number> = {
   LONGTEXT: 4294967295,
 };
 
+const MAX_COMPUTED_VARCHAR_CHARS = 512;
+const MAX_TEXT_CHARS = 16383;
+
 const UNSIGNED_LENGTHS: Record<string, number> = {
   TINYINT: 3,
   SMALLINT: 5,
@@ -94,35 +97,6 @@ export async function query(
   } else {
     logger.error('unsupported create:', ast.keyword);
     throw new SQLError('unsupported');
-  }
-}
-function _exprNullable(expr: unknown, state: EvaluationState): boolean {
-  if (typeof expr !== 'object' || expr === null || !('type' in expr)) {
-    return true;
-  }
-  switch (expr.type) {
-    case 'number':
-    case 'single_quote_string':
-    case 'double_quote_string':
-    case 'bool':
-      return false;
-    case 'column_ref': {
-      const ref = state.columnRefMap?.get(expr as ColumnRef);
-      const info = ref?.from ? state.tableInfoMap?.get(ref.from) : undefined;
-      const name = String((expr as ColumnRef).column).toLowerCase();
-      const column = info?.columns.find((col) => col.name_lc === name);
-      return column?.nullable !== false;
-    }
-    case 'binary_expr': {
-      const { operator, left, right } = expr as Binary;
-      return (
-        !['+', '-', '*'].includes(operator) ||
-        _exprNullable(left, state) ||
-        _exprNullable(right, state)
-      );
-    }
-    default:
-      return true;
   }
 }
 async function _createIndex(
@@ -248,6 +222,9 @@ async function _createTable(
 
   for (const def of ast.create_definitions ?? []) {
     if (def.resource === 'column') {
+      const suffixWords = Array.isArray(def.definition.suffix)
+        ? def.definition.suffix.map((word) => String(word).toUpperCase())
+        : [];
       const literal = def.default_val?.value as
         { type: string; value: unknown } | undefined;
       const col = {
@@ -261,6 +238,11 @@ async function _createTable(
             ? (UNSIGNED_LENGTHS[def.definition.dataType] ?? null)
             : null),
         ...precisionFields(def.definition.dataType, def.definition),
+        unsigned:
+          suffixWords.includes('UNSIGNED') || suffixWords.includes('ZEROFILL')
+            ? true
+            : undefined,
+        zerofill: suffixWords.includes('ZEROFILL') || undefined,
         collation: makeCollation(def, collation),
         nullable: def.nullable?.value !== 'not null',
         default:
@@ -345,6 +327,9 @@ async function _createTable(
     const { rows, columns, queryColumns, state } =
       await SelectHandler.internalQuery(opts);
 
+    state.isImplicitGroup =
+      !ast.query_expr.groupby && hasAggregate(ast.query_expr);
+    const isSetOperation = Boolean(ast.query_expr._next);
     const defined = column_list.splice(0);
     const row_keys = columns.map((field, i) => {
       const name_lc = field.name.toLowerCase();
@@ -360,48 +345,82 @@ async function _createTable(
       }
       const result = queryColumns[i]?.result ?? {};
       const expr = queryColumns[i]?.expr;
-      const typeInfo =
-        result.mysqlType === undefined ? getExprMysqlType(expr, state) : null;
-      const isIntLiteral =
-        expr &&
-        'type' in expr &&
-        expr.type === 'number' &&
-        (result.precision ?? typeInfo?.precision ?? 0) <= 10;
-      const baseType = result.mysqlType ?? typeInfo?.type;
+      const info = isSetOperation
+        ? (result.unionType ?? null)
+        : expr
+          ? getExprMysqlType(expr, state)
+          : null;
+      let column_expr: unknown = expr;
+      while (
+        (column_expr as { type?: string; operator?: string } | undefined)
+          ?.type === 'unary_expr' &&
+        (column_expr as { operator?: string }).operator === '+'
+      ) {
+        column_expr = (column_expr as { expr?: unknown }).expr;
+      }
+      const isBareColumn =
+        !isSetOperation &&
+        (column_expr as { type?: string } | undefined)?.type === 'column_ref';
+      const columnFrom = isBareColumn
+        ? state.columnRefMap?.get(column_expr as ColumnRef)?.from
+        : undefined;
+      const columnName = String(
+        (column_expr as ColumnRef).column
+      ).toLowerCase();
+      const source = columnFrom
+        ? state.tableInfoMap
+            ?.get(columnFrom)
+            ?.columns.find((col) => col.name_lc === columnName)
+        : undefined;
+      const isBaseColumn = columnFrom !== undefined && isBaseFrom(columnFrom);
+
+      const baseType = info?.type ?? result.mysqlType;
+      const byteLength = info ? info.length : result.length;
+      const isLongComputedVarchar =
+        baseType === 'VARCHAR' &&
+        !isBareColumn &&
+        byteLength !== undefined &&
+        byteLength > MAX_COMPUTED_VARCHAR_CHARS * 4;
       const mysqlType =
-        baseType === 'BIGINT' && isIntLiteral
-          ? 'INT'
-          : (baseType ??
-            (result.type ? valueTypeToMysqlType(result.type) : 'VARCHAR'));
+        baseType === 'NULL'
+          ? 'VARBINARY'
+          : isLongComputedVarchar
+            ? byteLength > MAX_TEXT_CHARS * 4
+              ? 'LONGTEXT'
+              : 'TEXT'
+            : (baseType ??
+              (result.type ? valueTypeToMysqlType(result.type) : 'VARCHAR'));
       const type = mysqlStringToValueType(mysqlType);
       const is_text = type === 'string' || type === 'char';
-      const strings = rows
-        .map((row) => row[i]?.value)
-        .filter((v) => v !== null && v !== undefined)
-        .map(String);
-      const isBareColumn =
-        expr !== undefined && 'type' in expr && expr.type === 'column_ref';
       const isCharType = mysqlType === 'CHAR' || mysqlType === 'VARCHAR';
-      const byteLength = result.length ?? typeInfo?.length;
       let length =
-        isBareColumn || byteLength === undefined
-          ? (result.length ?? null)
-          : isCharType
-            ? Math.round(byteLength / 4)
-            : byteLength;
-      let precision = result.precision ?? typeInfo?.precision ?? null;
-      let scale = result.scale ?? typeInfo?.scale ?? null;
-      if (length === null && is_text) {
+        baseType === 'NULL'
+          ? 0
+          : byteLength === undefined
+            ? null
+            : isCharType && info
+              ? Math.round(byteLength / 4)
+              : (TEXT_LENGTHS[mysqlType] ?? byteLength);
+      let precision = info
+        ? (info.precision ?? null)
+        : (result.precision ?? null);
+      let scale = info ? (info.scale ?? null) : (result.scale ?? null);
+      if (!info && length === null && is_text) {
+        const strings = rows
+          .map((row) => row[i]?.value)
+          .filter((v) => v !== null && v !== undefined)
+          .map(String);
         length = Math.max(1, ...strings.map((v) => v.length));
-      } else if (precision === null && type === 'number') {
-        const parts = strings.map((v) => v.replace('-', '').split('.'));
+      } else if (!info && precision === null && type === 'number') {
+        const parts = rows
+          .map((row) => row[i]?.value)
+          .filter((v) => v !== null && v !== undefined)
+          .map((v) => String(v).replace('-', '').split('.'));
         scale ??= Math.max(0, ...parts.map((p) => p[1]?.length ?? 0));
         const int_digits = Math.max(1, ...parts.map((p) => p[0]?.length ?? 0));
         precision = int_digits + scale;
       }
-      const expr_collation =
-        is_text && expr ? getExprCollation(expr, state) : null;
-      const nullable = expr ? _exprNullable(expr, state) : true;
+      const nullable = info?.nullable ?? true;
       column_list.push({
         name: field.name,
         type,
@@ -409,20 +428,32 @@ async function _createTable(
         length,
         precision,
         scale,
-        fsp: result.fsp ?? null,
+        unsigned: info ? info.unsigned : result.unsigned,
+        zerofill: source?.zerofill,
+        fsp:
+          (type === 'datetime' || type === 'time') && scale !== 0
+            ? scale
+            : null,
         collation: is_text
-          ? (result.collation ?? expr_collation ?? collation)
+          ? (result.collation ??
+            (expr ? getExprCollation(expr, state) : null) ??
+            collation)
           : null,
         nullable,
         default:
-          result.default ??
-          (nullable || (expr && 'type' in expr && expr.type === 'column_ref')
+          (isBaseColumn ? source?.default : undefined) ??
+          (nullable ||
+          (isBaseColumn
+            ? source?.default === undefined
+            : source?.hasNoDefault === true)
             ? undefined
             : is_text
               ? ''
               : ['long', 'longlong', 'number', 'double'].includes(type)
                 ? 0
-                : undefined),
+                : type === 'time'
+                  ? '00:00:00'
+                  : undefined),
         comment: result.comment,
       });
       return field.name;

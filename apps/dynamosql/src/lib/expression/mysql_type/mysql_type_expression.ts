@@ -17,16 +17,23 @@ import type {
   Var,
 } from 'node-sql-parser/build/mysql';
 
-export const SUB_DAY_UNITS = new Set([
-  'microsecond',
-  'second',
-  'minute',
-  'hour',
+const SUB_DAY_UNITS = new Set(['microsecond', 'second', 'minute', 'hour']);
+
+const TEMPORAL_TYPES = new Set<MysqlType>([
+  'DATE',
+  'DATETIME',
+  'TIMESTAMP',
+  'TIME',
 ]);
 
-const TEMPORAL_TYPES = new Set<MysqlType>(['DATE', 'DATETIME', 'TIME']);
-
 const ARITHMETIC_OPERATORS = new Set(['+', '-', '*', '/', '%', 'MOD']);
+
+export const TEMPORAL_TEXT_CHARS: Partial<Record<MysqlType, number>> = {
+  DATE: 10,
+  DATETIME: 19,
+  TIMESTAMP: 19,
+  TIME: 10,
+};
 
 const SIGNED_BIGINT_MIN = BigInt('-9223372036854775808');
 
@@ -36,9 +43,18 @@ const BITWISE_OPERATORS = new Set(['&', '|', '^', '<<', '>>']);
 
 const MAX_LONGBLOB_BYTES = 4294967295;
 
+const WINDOW_PROMOTION: Partial<Record<MysqlType, MysqlType>> = {
+  TINYINT: 'INT',
+  SMALLINT: 'INT',
+  MEDIUMINT: 'INT',
+  INT: 'BIGINT',
+  BIGINT: 'BIGINT',
+};
+
 function integerLiteralLength(text: string): number {
-  const digits = text.replace('-', '').length;
-  const value = BigInt(text);
+  const unsigned = text.replace(/^[-+]/, '');
+  const digits = unsigned.length;
+  const value = BigInt(text.startsWith('-') ? text : unsigned);
   return value >= SIGNED_BIGINT_MIN && value <= SIGNED_BIGINT_MAX
     ? digits + 1
     : digits;
@@ -55,6 +71,7 @@ function isOversizedBigintLiteral(expr: unknown): boolean {
 const STRING_TYPES = new Set<MysqlType>([
   'CHAR',
   'VARCHAR',
+  'VARBINARY',
   'TEXT',
   'LONGTEXT',
   'JSON',
@@ -68,7 +85,9 @@ export interface MysqlTypeInfo {
   length?: number;
   precision?: number;
   scale?: number;
-  wire?: 'MEDIUM_BLOB' | 'LONG_BLOB' | 'VAR_STRING' | 'STRING';
+  unsigned?: boolean;
+  nullable?: boolean;
+  wireType?: MysqlType;
 }
 
 export interface CastTarget {
@@ -82,10 +101,197 @@ export function getExprMysqlType(
   state: EvaluationState
 ): MysqlTypeInfo | null {
   const info = _exprMysqlType(expr, state);
+  if (!info) {
+    return null;
+  }
   const collate = (expr as { collate?: unknown } | null)?.collate;
-  return info?.type === 'JSON' && collate
-    ? { type: 'LONGTEXT', length: MAX_LONGBLOB_BYTES }
-    : info;
+  const typed: MysqlTypeInfo =
+    info.type === 'JSON' && collate
+      ? { type: 'LONGTEXT', length: MAX_LONGBLOB_BYTES }
+      : info;
+  return {
+    ...typed,
+    unsigned: typed.type === 'YEAR' ? true : typed.unsigned,
+    nullable: _exprNullable(expr, state),
+  };
+}
+
+const PROPAGATING_FUNCTIONS = new Set([
+  'abs',
+  'ceil',
+  'ceiling',
+  'floor',
+  'sign',
+  'round',
+  'degrees',
+  'radians',
+  'length',
+  'char_length',
+  'character_length',
+  'octet_length',
+  'ascii',
+  'ord',
+  'instr',
+  'locate',
+  'position',
+  'strcmp',
+  'greatest',
+  'least',
+  'json_overlaps',
+  'json_storage_free',
+  'json_schema_valid',
+  'unix_timestamp',
+  'pi',
+]);
+
+const NEVER_NULL_FUNCTIONS = new Set([
+  'isnull',
+  'coercibility',
+  'version',
+  'connection_id',
+  'now',
+  'current_timestamp',
+  'localtime',
+  'localtimestamp',
+  'sysdate',
+  'curdate',
+  'current_date',
+  'curtime',
+  'current_time',
+  'utc_time',
+  'utc_timestamp',
+  'utc_date',
+  'release_all_locks',
+  'sleep',
+  'row_number',
+]);
+
+const PROPAGATING_OPERATORS = new Set([
+  '=',
+  '<>',
+  '!=',
+  '<',
+  '<=',
+  '>',
+  '>=',
+  'LIKE',
+  'NOT LIKE',
+  'IN',
+  'NOT IN',
+  'AND',
+  'OR',
+  'XOR',
+  'MEMBER OF',
+  '+',
+  '-',
+  '*',
+]);
+
+const NUMERIC_CAST_TARGETS = new Set([
+  'SIGNED',
+  'UNSIGNED',
+  'DECIMAL',
+  'DOUBLE',
+  'FLOAT',
+  'REAL',
+]);
+
+function _exprNullable(expr: unknown, state: EvaluationState): boolean {
+  if (typeof expr !== 'object' || expr === null || !('type' in expr)) {
+    return true;
+  }
+  function anyNullable(list: unknown[]): boolean {
+    return list.some((item) => _exprNullable(item, state));
+  }
+  const node = expr as {
+    type: string;
+    operator?: string;
+    left?: unknown;
+    right?: unknown;
+    expr?: unknown;
+    value?: unknown[];
+    args?: unknown;
+    name?: unknown;
+    target?: { dataType?: string }[];
+  };
+  switch (node.type) {
+    case 'number':
+    case 'single_quote_string':
+    case 'double_quote_string':
+    case 'bool':
+      return false;
+    case 'column_ref': {
+      if (state.isImplicitGroup) {
+        return true;
+      }
+      const ref = state.columnRefMap?.get(expr as ColumnRef);
+      const from = ref?.from;
+      const info = from ? state.tableInfoMap?.get(from) : undefined;
+      const name = String((expr as ColumnRef).column).toLowerCase();
+      const column = info?.columns.find((col) => col.name_lc === name);
+      const fromList = [...(state.tableInfoMap?.keys() ?? [])];
+      const isOuterSide =
+        from !== undefined &&
+        fromList.some(
+          (item, index) =>
+            'join' in item &&
+            ((item === from && item.join.includes('LEFT')) ||
+              (index > fromList.indexOf(from) && item.join.includes('RIGHT')))
+        );
+      return isOuterSide || column?.nullable !== false;
+    }
+    case 'expr_list':
+      return anyNullable(node.value ?? []);
+    case 'binary_expr': {
+      const operator = String(node.operator).toUpperCase();
+      if (['IS', 'IS NOT', '<=>'].includes(operator)) {
+        return false;
+      }
+      if (isIntervalExpr(node.right) || !PROPAGATING_OPERATORS.has(operator)) {
+        return true;
+      }
+      return anyNullable([node.left, node.right]);
+    }
+    case 'unary_expr':
+      return _exprNullable(node.expr, state);
+    case 'cast': {
+      const target = node.target?.[0]?.dataType?.toUpperCase() ?? '';
+      return !NUMERIC_CAST_TARGETS.has(target) || anyNullable([node.expr]);
+    }
+    case 'case': {
+      const branches = (expr as Case).args;
+      return (
+        !branches.some((arg) => arg.type === 'else') ||
+        anyNullable(branches.map((arg) => arg.result))
+      );
+    }
+    case 'aggr_func':
+      return String(node.name).toUpperCase() !== 'COUNT';
+    case 'function': {
+      const name = getFunctionName(node.name as FunctionExpr['name']);
+      const args = (node.args as { value?: unknown[] } | undefined)?.value;
+      const list = args ?? [];
+      switch (name.toLowerCase()) {
+        case 'if':
+          return anyNullable(list.slice(1));
+        case 'ifnull':
+        case 'coalesce':
+          return !list.some((arg) => !_exprNullable(arg, state));
+        case 'lag':
+        case 'lead':
+          return list.length < 3 || anyNullable([list[0], list[2]]);
+        default:
+          if (NEVER_NULL_FUNCTIONS.has(name.toLowerCase())) {
+            return false;
+          }
+          return (
+            !PROPAGATING_FUNCTIONS.has(name.toLowerCase()) || anyNullable(list)
+          );
+      }
+    }
+    default:
+      return true;
+  }
 }
 
 function _exprMysqlType(
@@ -100,7 +306,7 @@ function _exprMysqlType(
       return _columnRefMysqlType(expr as ColumnRef, state);
     case 'number': {
       const text = 'value' in expr ? String(expr.value) : '';
-      const [int_part = '', frac = ''] = text.replace('-', '').split('.');
+      const [int_part = '', frac = ''] = text.replace(/^[-+]/, '').split('.');
       if (/e/i.test(text)) {
         return { type: 'DOUBLE', length: text.length };
       }
@@ -111,12 +317,8 @@ function _exprMysqlType(
           scale: frac.length,
         };
       }
-      return {
-        type: 'BIGINT',
-        length: integerLiteralLength(text),
-        precision: int_part.length,
-        scale: 0,
-      };
+      const literal = integerInfo(integerLiteralLength(text), undefined, true);
+      return { ...literal, precision: int_part.length, scale: 0 };
     }
     case 'bigint':
       return {
@@ -124,7 +326,7 @@ function _exprMysqlType(
         length: integerLiteralLength('value' in expr ? String(expr.value) : ''),
       };
     case 'bool':
-      return { type: 'BIGINT', length: 1 };
+      return integerInfo(1);
     case 'single_quote_string':
     case 'double_quote_string':
       return {
@@ -142,17 +344,27 @@ function _exprMysqlType(
         expr?: unknown;
       };
       if (operator === 'NOT' || operator === '!') {
-        return { type: 'BIGINT', length: 1 };
+        return integerInfo(1);
       }
       const info = getExprMysqlType(operand, state);
       if (operator !== '-') {
         return info;
       }
-      if (!info || info.type === 'NULL' || STRING_TYPES.has(info.type)) {
+      if (!info || info.type === 'NULL') {
+        return { type: 'DOUBLE', precision: NULL_DOUBLE_WIDTH, scale: 0 };
+      }
+      if (TEMPORAL_TYPES.has(info.type)) {
+        return {
+          type: 'DOUBLE',
+          precision: NULL_DOUBLE_WIDTH,
+          scale: info.type === 'DATE' ? 0 : (info.scale ?? 0),
+        };
+      }
+      if (STRING_TYPES.has(info.type) || info.type === 'FLOAT') {
         return { type: 'DOUBLE' };
       }
-      if (info.type === 'INT' || info.type === 'BIGINT') {
-        return { type: 'BIGINT', length: info.length };
+      if (info.type in INTEGER_COLUMN_LENGTH) {
+        return integerInfo(info.length);
       }
       return info;
     }
@@ -163,7 +375,6 @@ function _exprMysqlType(
       return {
         type: 'VARCHAR',
         length: String((expr as { value?: unknown }).value ?? '').length / 2,
-        wire: 'VAR_STRING',
       };
     case 'var': {
       const { prefix, members, name } = expr as Var;
@@ -186,7 +397,20 @@ function _exprMysqlType(
             ? GlobalSettings.getGlobalVariable(varName)
             : (state.session.getSessionVariable(varName) ??
               GlobalSettings.getGlobalVariable(varName));
-      return value ? { type: valueTypeToMysqlType(value.type) } : null;
+      if (!value) {
+        return null;
+      }
+      const isInteger = value.type === 'long' || value.type === 'longlong';
+      if (value.type === 'double') {
+        return { type: 'DOUBLE', precision: NULL_DOUBLE_WIDTH, scale: 6 };
+      }
+      return isInteger
+        ? { type: 'BIGINT', length: 21, unsigned: true }
+        : {
+            type: 'TEXT',
+            length: SYSTEM_VARIABLE_TEXT_BYTES,
+            wireType: 'VARCHAR',
+          };
     }
     case 'case': {
       const results = (expr as Case).args
@@ -199,33 +423,20 @@ function _exprMysqlType(
       if (types.some((info) => !info)) {
         return null;
       }
-      const names = types.map((info) => info?.type ?? 'VARCHAR');
-      const [first] = types;
       if (results.every(isOversizedBigintLiteral)) {
         return { type: 'BIGINT' };
       }
-      if (
-        names.every((t) => t === names[0]) &&
-        !results.some(isOversizedBigintLiteral)
-      ) {
-        return first ?? null;
-      }
-      if (names.every((t) => TEMPORAL_TYPES.has(t))) {
-        return { type: 'DATETIME' };
-      }
-      if (names.some((t) => STRING_TYPES.has(t))) {
-        return { type: 'VARCHAR' };
-      }
-      if (names.includes('DOUBLE')) {
-        return { type: 'DOUBLE' };
-      }
-      if (results.some(isOversizedBigintLiteral) || names.includes('DECIMAL')) {
+      if (results.some(isOversizedBigintLiteral)) {
         return { type: 'DECIMAL' };
       }
-      return { type: 'BIGINT' };
+      return functionRules.coalesce?.(results, state) ?? null;
     }
-    case 'assign':
-      return getExprMysqlType((expr as { right?: unknown }).right, state);
+    case 'assign': {
+      const right = (expr as { right?: unknown }).right;
+      return isNullLiteral(right)
+        ? { type: 'VARBINARY', length: 0 }
+        : getExprMysqlType(right, state);
+    }
     case 'cast': {
       const cast = expr as Cast;
       const target = cast.target[0] as CastTarget | undefined;
@@ -235,6 +446,19 @@ function _exprMysqlType(
       const operand = getExprMysqlType(cast.expr, state);
       if (target.length !== undefined) {
         return { type: 'VARCHAR', length: target.length * 4 };
+      }
+      if (operand?.type === 'NULL') {
+        return { type: 'VARCHAR', length: 0 };
+      }
+      const temporalChars = operand
+        ? TEMPORAL_TEXT_CHARS[operand.type]
+        : undefined;
+      if (operand && temporalChars !== undefined) {
+        const fsp = operand.scale ?? 0;
+        return {
+          type: 'VARCHAR',
+          length: (temporalChars + (fsp > 0 ? fsp + 1 : 0)) * 4,
+        };
       }
       if (operand?.type === 'JSON') {
         return { type: 'LONGTEXT', length: MAX_LONGBLOB_BYTES };
@@ -271,8 +495,17 @@ function _exprMysqlType(
     }
     case 'aggr_func': {
       const aggr = expr as AggrFunc;
-      const rule = aggregateRules[getFunctionName(aggr.name).toLowerCase()];
-      return rule ? rule([aggr.args.expr], state) : null;
+      const name = getFunctionName(aggr.name).toLowerCase();
+      const info = aggregateRules[name]?.([aggr.args.expr], state) ?? null;
+      const isWindowMinMax = aggr.over && (name === 'min' || name === 'max');
+      const isLiteralArg =
+        (aggr.args.expr as { type?: string }).type === 'number';
+      const promoted =
+        isWindowMinMax && info ? WINDOW_PROMOTION[info.type] : undefined;
+      if (!info || !promoted) {
+        return info;
+      }
+      return { type: isLiteralArg ? 'INT' : promoted, length: info.length };
     }
     default:
       return null;
@@ -291,36 +524,79 @@ function _binaryMysqlType(
     return { type: 'LONGTEXT', length: MAX_LONGBLOB_BYTES };
   }
   if (BOOLEAN_OPERATORS.has(op) || op === 'IS') {
-    return { type: 'BIGINT', length: 1 };
+    return integerInfo(1);
   }
-  const left = getExprMysqlType(expr.left, state);
-  const right = getExprMysqlType(expr.right, state);
+  const rawLeft = getExprMysqlType(expr.left, state);
+  const rawRight = getExprMysqlType(expr.right, state);
   if (BITWISE_OPERATORS.has(op)) {
-    return { type: 'BIGINT', length: 21 };
+    return { type: 'BIGINT', length: 21, unsigned: true };
   }
   if (!ARITHMETIC_OPERATORS.has(op)) {
-    return { type: 'BIGINT', length: _integerOperatorLength(op, left, right) };
+    return integerInfo(_integerOperatorLength(op, rawLeft, rawRight));
   }
   if (isNullLiteral(expr.left) || isNullLiteral(expr.right)) {
-    return { type: 'DOUBLE' };
+    const other = isNullLiteral(expr.left) ? rawRight : rawLeft;
+    if (other?.type === 'DOUBLE') {
+      return { type: 'DOUBLE' };
+    }
+    const scale =
+      op === '/'
+        ? state.session.divPrecisionIncrement
+        : other?.type === 'DECIMAL'
+          ? (other.scale ?? 0)
+          : 0;
+    return { type: 'DOUBLE', precision: NULL_DOUBLE_WIDTH, scale };
   }
   if (isIntervalExpr(expr.right)) {
-    return _intervalArithmeticType(expr.right, left);
+    return intervalArithmeticType(expr.right, rawLeft, state);
   }
-  if (!left || !right) {
+  if (!rawLeft || !rawRight) {
     return null;
   }
+  const left = _temporalAsNumber(rawLeft);
+  const right = _temporalAsNumber(rawRight);
   const types = [left.type, right.type];
   const scale = _arithmeticScale(op, left, right);
-  if (types.some((t) => STRING_TYPES.has(t)) || types.includes('DOUBLE')) {
-    return { type: 'DOUBLE', scale, length: COMPUTED_DOUBLE_LENGTH };
+  if (
+    types.some((t) => STRING_TYPES.has(t)) ||
+    types.includes('DOUBLE') ||
+    types.includes('FLOAT')
+  ) {
+    const fixed = [left, right].find(
+      (info) => info.type === 'DOUBLE' && info.precision !== undefined
+    );
+    return fixed && !types.some((t) => STRING_TYPES.has(t) || t === 'FLOAT')
+      ? {
+          type: 'DOUBLE',
+          precision: NULL_DOUBLE_WIDTH,
+          scale:
+            op === '/'
+              ? (fixed.scale ?? 0) + state.session.divPrecisionIncrement
+              : Math.max(left.scale ?? 0, right.scale ?? 0),
+        }
+      : { type: 'DOUBLE', scale, length: COMPUTED_DOUBLE_LENGTH };
   }
-  if (op === '/' && !types.includes('DOUBLE')) {
-    return { type: 'DECIMAL', scale };
+  if (op === '%' || op === 'MOD') {
+    return functionRules.mod?.([expr.left, expr.right], state) ?? null;
   }
-  if (types.includes('DECIMAL') && op !== '/') {
-    const lp = left.precision ?? INTEGER_PRECISION[left.type];
-    const rp = right.precision ?? INTEGER_PRECISION[right.type];
+  const lp = integerDigits(left);
+  const rp = integerDigits(right);
+  if (op === '/') {
+    const increment = state.session.divPrecisionIncrement;
+    const ls = left.scale ?? 0;
+    return {
+      type: 'DECIMAL',
+      precision:
+        lp === undefined
+          ? undefined
+          : Math.min(
+              MAX_DECIMAL_PRECISION,
+              lp + increment + (right.scale ?? 0)
+            ),
+      scale: Math.min(MAX_DECIMAL_SCALE, ls + increment),
+    };
+  }
+  if (types.includes('DECIMAL')) {
     const ls = left.scale ?? 0;
     const rs = right.scale ?? 0;
     const precision =
@@ -329,12 +605,38 @@ function _binaryMysqlType(
         : op === '*'
           ? lp + rp
           : Math.max(lp - ls, rp - rs) + Math.max(ls, rs) + 1;
-    return { type: 'DECIMAL', precision, scale };
+    return {
+      type: 'DECIMAL',
+      precision,
+      scale: op === '*' ? ls + rs : Math.max(ls, rs),
+    };
   }
-  if (types.includes('DECIMAL')) {
-    return { type: 'DECIMAL', scale };
+  const isUnsigned =
+    left.unsigned === true ||
+    (op !== '%' && op !== 'MOD' && right.unsigned === true);
+  return integerInfo(
+    _integerOperatorLength(op, left, right),
+    isUnsigned ? true : undefined
+  );
+}
+
+function _temporalAsNumber(info: MysqlTypeInfo): MysqlTypeInfo {
+  const fsp = info.scale ?? 0;
+  switch (info.type) {
+    case 'DATE':
+      return { type: 'INT', length: 9 };
+    case 'DATETIME':
+    case 'TIMESTAMP':
+      return fsp > 0
+        ? { type: 'DECIMAL', precision: 14 + fsp, scale: fsp }
+        : { type: 'BIGINT', length: 14 };
+    case 'TIME':
+      return fsp > 0
+        ? { type: 'DECIMAL', precision: 7 + fsp, scale: fsp }
+        : { type: 'INT', length: 7 };
+    default:
+      return info;
   }
-  return { type: 'BIGINT', length: _integerOperatorLength(op, left, right) };
 }
 
 function _integerOperatorLength(
@@ -349,7 +651,8 @@ function _integerOperatorLength(
     return left.length + right.length - 1;
   }
   if (op === '+' || op === '-') {
-    return Math.max(left.length, right.length) + 1;
+    const signed = Number(!left.unsigned && !right.unsigned);
+    return Math.max(left.length, right.length) + signed;
   }
   return Math.max(left.length, right.length);
 }
@@ -365,12 +668,12 @@ function _userVariableType(valueType: ValueType): MysqlTypeInfo {
     case 'number':
       return { type: 'DECIMAL', precision: 65, scale: 30 };
     case 'null':
-      return { type: 'TEXT', length: 16777215 };
+      return { type: 'LONGBLOB', length: 16777215 };
     case 'datetime':
     case 'date':
     case 'time':
     case 'interval':
-      return { type: 'TEXT', length: 16777215, wire: 'MEDIUM_BLOB' };
+      return { type: 'LONGTEXT', length: 67108860, wireType: 'MEDIUMTEXT' };
     default:
       return { type: 'LONGTEXT', length: 67108860 };
   }
@@ -385,20 +688,41 @@ function isIntervalExpr(expr: unknown): expr is Interval {
   );
 }
 
-function _intervalArithmeticType(
+export function intervalArithmeticType(
   interval: Interval,
-  base: MysqlTypeInfo | null
+  base: MysqlTypeInfo | null,
+  state: EvaluationState
 ): MysqlTypeInfo | null {
   if (!base) {
     return null;
   }
+  const value = getExprMysqlType(interval.expr, state);
+  const valueScale =
+    interval.unit === 'microsecond'
+      ? 6
+      : interval.unit !== 'second' || !value
+        ? 0
+        : value.type === 'DECIMAL'
+          ? Math.min(value.scale ?? 0, 6)
+          : value.type in INTEGER_COLUMN_LENGTH
+            ? 0
+            : 6;
+  const scale = Math.max(base.scale ?? 0, valueScale);
   if (base.type === 'DATE' && SUB_DAY_UNITS.has(interval.unit)) {
-    return { type: 'DATETIME' };
+    return { type: 'DATETIME', scale };
   }
   if (base.type === 'TIME' && !SUB_DAY_UNITS.has(interval.unit)) {
-    return { type: 'DATETIME' };
+    return { type: 'DATETIME', scale };
   }
-  return TEMPORAL_TYPES.has(base.type) ? { type: base.type } : { type: 'CHAR' };
+  if (base.type === 'DATE') {
+    return { type: 'DATE' };
+  }
+  if (base.type === 'TIMESTAMP') {
+    return { type: 'DATETIME', scale };
+  }
+  return TEMPORAL_TYPES.has(base.type)
+    ? { type: base.type, scale }
+    : { type: 'CHAR' };
 }
 
 export function isNullLiteral(expr: unknown): boolean {
@@ -450,9 +774,42 @@ const MAX_DOUBLE_CHARS = 22;
 const COMPUTED_DOUBLE_LENGTH = 23;
 
 const INTEGER_PRECISION: Partial<Record<MysqlType, number>> = {
-  INT: 11,
-  BIGINT: 20,
+  INT: 10,
+  BIGINT: 19,
 };
+export const MAX_DECIMAL_PRECISION = 65;
+const DEFAULT_DECIMAL_PRECISION = 10;
+const SYSTEM_VARIABLE_TEXT_BYTES = 21845 * 4;
+export const NULL_DOUBLE_WIDTH = 22;
+export const MAX_DECIMAL_SCALE = 30;
+
+export function decimalPrecision(info: MysqlTypeInfo): number | undefined {
+  return info.type === 'DECIMAL' || info.precision !== undefined
+    ? info.precision
+    : INTEGER_PRECISION[info.type];
+}
+
+export function integerInfo(
+  length: number | undefined,
+  unsigned?: boolean,
+  isLiteral = false
+): MysqlTypeInfo {
+  const fits = length !== undefined && length <= (isLiteral ? 9 : 11);
+  return fits
+    ? { type: 'INT', length, unsigned, wireType: 'BIGINT' }
+    : { type: 'BIGINT', length, unsigned };
+}
+
+export function integerDigits(info: MysqlTypeInfo): number | undefined {
+  if (info.type === 'DECIMAL') {
+    return info.precision;
+  }
+  const length = info.length ?? INTEGER_COLUMN_LENGTH[info.type];
+  if (length === undefined) {
+    return decimalPrecision(info);
+  }
+  return info.unsigned ? length : length - 1;
+}
 
 function _arithmeticScale(
   op: string,
@@ -507,6 +864,7 @@ function _columnRefMysqlType(
       column?.scale ??
       column?.fsp ??
       (column?.mysqlType === 'INT' ? 0 : undefined),
+    unsigned: column?.unsigned,
   };
 }
 
@@ -521,12 +879,16 @@ export function targetMysqlType(
     case 'JSON':
       return { type: 'JSON', length: MAX_JSON_BYTES };
     case 'SIGNED':
-    case 'UNSIGNED':
       return { type: 'BIGINT', length: 21 };
+    case 'UNSIGNED':
+      return { type: 'BIGINT', length: 20, unsigned: true };
     case 'DECIMAL':
       return {
         type: 'DECIMAL',
-        precision: target?.length ?? 10,
+        precision:
+          target?.length === undefined || target.length === 0
+            ? DEFAULT_DECIMAL_PRECISION
+            : target.length,
         scale: target?.scale ?? 0,
       };
     case 'DOUBLE':
@@ -538,7 +900,7 @@ export function targetMysqlType(
     case 'DATETIME':
       return { type: 'DATETIME', scale: target?.length ?? 0 };
     case 'TIME':
-      return { type: 'TIME' };
+      return { type: 'TIME', scale: target?.length ?? 0 };
     default:
       return null;
   }

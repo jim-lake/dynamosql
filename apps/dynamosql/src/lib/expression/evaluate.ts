@@ -64,6 +64,7 @@ export interface EvaluationState {
   lockValues?: LockValues;
   isWrite?: boolean;
   isIgnore?: boolean;
+  isImplicitGroup?: boolean;
 }
 export interface EvaluationValue {
   type: ValueType;

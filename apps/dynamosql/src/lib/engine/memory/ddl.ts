@@ -86,6 +86,7 @@ const MEMORY_ENGINE_COLLATIONS: ReadonlySet<COLLATIONS> = new Set([
   COLLATIONS.UTF8MB4_0900_AI_CI,
   COLLATIONS.UTF8MB4_0900_AS_CS,
   COLLATIONS.UTF8MB4_0900_BIN,
+  COLLATIONS.BINARY,
 ]);
 export async function createTable(params: CreateTableParams): Promise<void> {
   const { session, database, table, is_temp } = params;
@@ -133,6 +134,12 @@ export async function createTable(params: CreateTableParams): Promise<void> {
     }
     if (col.fsp !== null) {
       ret.fsp = col.fsp;
+    }
+    if (col.unsigned) {
+      ret.unsigned = col.unsigned;
+    }
+    if (col.zerofill) {
+      ret.zerofill = col.zerofill;
     }
     if (col.comment) {
       ret.comment = col.comment;

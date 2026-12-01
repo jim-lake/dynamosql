@@ -140,6 +140,8 @@ export function convertDateTimeOrDate(
     return value.clone({ decimals });
   } else if (value instanceof SQLTime) {
     return value.toSQLDateTime(decimals);
+  } else if (value instanceof SQLDate) {
+    return value;
   } else {
     let convert_result: ConvertTimeResult | undefined;
     if (typeof value === 'string') {

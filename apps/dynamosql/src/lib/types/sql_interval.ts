@@ -223,7 +223,10 @@ function _convertNumber(
     ret = convertNum(value);
     if (ret !== null) {
       if (unit_name !== 'second') {
-        ret = Math.trunc(ret);
+        ret =
+          typeof value === 'string'
+            ? Math.trunc(ret)
+            : Math.sign(ret) * Math.round(Math.abs(ret));
       }
       ret *= unit;
     }

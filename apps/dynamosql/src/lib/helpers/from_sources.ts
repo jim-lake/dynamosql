@@ -135,11 +135,15 @@ export async function loadFromSources(
             (column, index) => {
               const result: QueryColumn['result'] =
                 queryColumns[index]?.result ?? {};
-              const isTempLong =
-                !item.expr.ast._next &&
-                result.mysqlType === 'BIGINT' &&
-                result.length !== undefined &&
-                result.length <= 9;
+              const expr = queryColumns[index]?.expr;
+              const isInnerColumnRef =
+                expr !== undefined &&
+                'type' in expr &&
+                expr.type === 'column_ref';
+              const isComputedChar =
+                (result.mysqlType === 'VARCHAR' ||
+                  result.mysqlType === 'CHAR') &&
+                !isInnerColumnRef;
               const isTextType =
                 result.mysqlType === 'VARCHAR' ||
                 result.mysqlType === 'CHAR' ||
@@ -158,15 +162,24 @@ export async function loadFromSources(
                 name: column.name,
                 name_lc: column.name.toLowerCase(),
                 type: result.type,
-                mysqlType: isTempLong ? 'INT' : result.mysqlType,
-                length: result.mysqlType === 'JSON' ? undefined : result.length,
+                mysqlType: result.mysqlType,
+                length:
+                  result.mysqlType === 'JSON'
+                    ? undefined
+                    : isComputedChar && result.length !== undefined
+                      ? Math.round(result.length / 4)
+                      : result.length,
                 computedTextWire: result.computedTextWire ?? derivedTextWire,
-                displayLength: isTempLong ? 11 : result.displayLength,
+                displayLength: result.displayLength,
                 precision: result.precision,
                 scale: result.scale,
                 fsp: result.fsp,
+                unsigned: result.unsigned,
+                zerofill: result.zerofill,
                 collation: result.collation,
                 nullable: result.nullable,
+                hasNoDefault: isInnerColumnRef && result.hasNoDefault === true,
+                default: result.default,
               };
             }
           );

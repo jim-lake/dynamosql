@@ -201,7 +201,12 @@ export async function query(params: HandlerParams<Show>): Promise<ShowResult> {
           : convertString({
               value: col.defaultValue.value,
               decimals:
-                col.type === 'number' ? (col.scale ?? undefined) : undefined,
+                col.type === 'number' ||
+                (col.type === 'double' && col.precision !== undefined)
+                  ? (col.scale ?? undefined)
+                  : col.type === 'time' || col.type === 'datetime'
+                    ? (col.fsp ?? undefined)
+                    : undefined,
               timeZone: session.timeZone,
             }),
         'NULL'
@@ -435,19 +440,37 @@ async function _tableInfo(
 }
 
 function _columnType(col: ColumnDef): string {
+  const base = _baseColumnType(col);
+  const unsigned = col.unsigned && col.mysqlType !== 'YEAR' ? ' unsigned' : '';
+  const zerofill = col.zerofill ? ' zerofill' : '';
+  return `${base}${unsigned}${zerofill}`;
+}
+
+function _baseColumnType(col: ColumnDef): string {
   const name = col.mysqlType.toLowerCase();
   switch (col.mysqlType) {
     case 'VARCHAR':
     case 'CHAR':
       return `${name}(${col.length ?? 1})`;
+    case 'VARBINARY':
+    case 'BINARY':
+      return `${name}(${col.length ?? 0})`;
     case 'DECIMAL':
       return `decimal(${col.precision ?? 10},${col.scale ?? 0})`;
     case 'BOOLEAN':
       return 'tinyint(1)';
+    case 'INT':
+      return col.zerofill && col.length ? `int(${col.length})` : name;
+    case 'DOUBLE':
+      return col.precision !== undefined && col.scale !== undefined
+        ? `double(${col.precision},${col.scale})`
+        : name;
     case 'TIME':
     case 'DATETIME':
     case 'TIMESTAMP':
-      return col.length ? `${name}(${col.length})` : name;
+      return (col.fsp ?? col.length)
+        ? `${name}(${col.fsp ?? col.length})`
+        : name;
     default:
       return name;
   }

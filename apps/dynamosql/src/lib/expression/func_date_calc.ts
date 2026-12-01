@@ -6,6 +6,7 @@ import {
   convertDateTimeOrDate,
 } from '../helpers/sql_conversion';
 import { SQLDate } from '../types/sql_date';
+import { SQLDateTime } from '../types/sql_datetime';
 import { SQLInterval } from '../types/sql_interval';
 
 import { getValue } from './evaluate';
@@ -62,6 +63,36 @@ export function datediff(
   }
   return { err, name, value, type: 'longlong' };
 }
+function _charDateResult(
+  value: EvaluationResult['value']
+): EvaluationResult['value'] {
+  return value instanceof SQLDateTime && value.getDecimals() > 0
+    ? value.toString({ decimals: 6 })
+    : value;
+}
+function _withDayInterval(expr: Function): Function {
+  const [date, count] = expr.args?.value ?? [];
+  if (count === undefined || ('type' in count && count.type === 'interval')) {
+    return expr;
+  }
+  const interval = { type: 'interval', expr: count, unit: 'day' };
+  return {
+    ...expr,
+    args: { type: 'expr_list', value: [date, interval] },
+  } as Function;
+}
+export function adddate(
+  expr: Function,
+  state: EvaluationState
+): EvaluationResult {
+  return date_add(_withDayInterval(expr), state);
+}
+export function subdate(
+  expr: Function,
+  state: EvaluationState
+): EvaluationResult {
+  return date_sub(_withDayInterval(expr), state);
+}
 export function date_add(
   expr: Function,
   state: EvaluationState
@@ -91,9 +122,15 @@ export function date_add(
         date_arg.type === 'time'
       ) {
         type = result.type;
+      } else {
+        value = _charDateResult(value);
       }
     }
-  } else if (!err && !(interval_arg.value instanceof SQLInterval)) {
+  } else if (
+    !err &&
+    !(interval_arg.value instanceof SQLInterval) &&
+    interval_arg.type !== 'interval'
+  ) {
     err = { err: 'ER_PARSE_ERROR' };
   }
   return { err, name, value, type };
@@ -121,9 +158,13 @@ export function date_sub(
     });
     if (dt) {
       const result = interval_arg.value.sub(dt, state.session.timeZone);
-      value = result.value;
+      value = _charDateResult(result.value);
     }
-  } else if (!err && !(interval_arg.value instanceof SQLInterval)) {
+  } else if (
+    !err &&
+    !(interval_arg.value instanceof SQLInterval) &&
+    interval_arg.type !== 'interval'
+  ) {
     err = { err: 'ER_PARSE_ERROR' };
   }
   return { err, name, value, type };
