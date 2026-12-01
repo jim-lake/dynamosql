@@ -47,6 +47,11 @@ CREATE TEMPORARY TABLE ops_is AS SELECT 1 IS NULL AS i_null, 1 IS NOT NULL AS i_
 SHOW COLUMNS FROM ops_is;
 DROP TEMPORARY TABLE ops_is;
 
+DROP TEMPORARY TABLE IF EXISTS ops_unknown;
+CREATE TEMPORARY TABLE ops_unknown AS SELECT NULL IS UNKNOWN AS u_null, NULL IS NOT UNKNOWN AS u_nnull, 1 IS UNKNOWN AS u_int, 0 IS NOT UNKNOWN AS u_nint, (1 = NULL) IS UNKNOWN AS u_cmp, (1 = 1) IS NOT UNKNOWN AS u_ncmp, (1 > 2) IS UNKNOWN AS u_cmp2, (NULL AND 1) IS UNKNOWN AS u_and, (NULL OR 0) IS NOT UNKNOWN AS u_or, (NOT NULL) IS UNKNOWN AS u_not, 'a' IS UNKNOWN AS u_str, 1.5 IS NOT UNKNOWN AS u_dec;
+SHOW COLUMNS FROM ops_unknown;
+DROP TEMPORARY TABLE ops_unknown;
+
 DROP TEMPORARY TABLE IF EXISTS ops_in;
 CREATE TEMPORARY TABLE ops_in AS SELECT 1 IN (1, 2) AS in_i, 1 NOT IN (1, 2) AS nin_i, 'a' IN ('a', 'b') AS in_s, 'a' NOT IN ('a', 'b') AS nin_s, 1.5 IN (1.5, 2) AS in_d, 1 IN (1, NULL) AS in_n, 'abc' LIKE 'a%' AS lk, 'abc' NOT LIKE 'a%' AS nlk, 1 LIKE 1 AS lk_i;
 SHOW COLUMNS FROM ops_in;
@@ -105,6 +110,11 @@ DROP TEMPORARY TABLE IF EXISTS ops_col_is;
 CREATE TEMPORARY TABLE ops_col_is AS SELECT n IS NULL AS ci_null, n IS NOT NULL AS ci_nnull, i IS NULL AS ci_inull, n IS TRUE AS ci_true, n IS NOT FALSE AS ci_nfalse, n IN (1, 2) AS ci_in, i IN (1, 2) AS ci_in2, i IN (1, n) AS ci_in3, n NOT IN (1, 2) AS ci_nin, s IN ('abc', sn) AS ci_in4, s LIKE 'a%' AS ci_like, sn LIKE 'a%' AS ci_likenn, s NOT LIKE sn AS ci_nlike, i LIKE '1' AS ci_likei FROM ops_src;
 SHOW COLUMNS FROM ops_col_is;
 DROP TEMPORARY TABLE ops_col_is;
+
+DROP TEMPORARY TABLE IF EXISTS ops_col_unknown;
+CREATE TEMPORARY TABLE ops_col_unknown AS SELECT n IS UNKNOWN AS cu_n, n IS NOT UNKNOWN AS cu_nn, i IS UNKNOWN AS cu_i, i IS NOT UNKNOWN AS cu_ni, (i > n) IS UNKNOWN AS cu_cmp, (n = n) IS NOT UNKNOWN AS cu_ncmp, (n AND i) IS UNKNOWN AS cu_and, (i OR n) IS NOT UNKNOWN AS cu_or, (NOT n) IS UNKNOWN AS cu_not FROM ops_src;
+SHOW COLUMNS FROM ops_col_unknown;
+DROP TEMPORARY TABLE ops_col_unknown;
 
 DROP TEMPORARY TABLE IF EXISTS ops_json;
 CREATE TEMPORARY TABLE ops_json AS SELECT j -> '$.a' AS j_arrow, (j ->> '$.b') COLLATE utf8mb4_0900_bin AS j_arrow2, (j ->> '$.a') COLLATE utf8mb4_0900_bin AS j_arrow2n, j -> '$.c[0]' AS j_arrow3, 1 MEMBER OF (j -> '$.c') AS j_mem, 'x' MEMBER OF ('["x", "y"]') AS j_mem2, i MEMBER OF (j -> '$.c') AS j_mem3, n MEMBER OF ('[1, 2]') AS j_mem4 FROM ops_src;

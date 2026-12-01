@@ -138,6 +138,23 @@ CREATE TEMPORARY TABLE t_str_substr_lit AS SELECT
 SHOW COLUMNS FROM t_str_substr_lit;
 DROP TEMPORARY TABLE t_str_substr_lit;
 
+DROP TEMPORARY TABLE IF EXISTS t_str_substr_from;
+CREATE TEMPORARY TABLE t_str_substr_from AS SELECT
+  SUBSTRING('abcdef' FROM 2) AS a_f2, SUBSTRING('abcdef' FROM 2 FOR 3) AS a_f23, SUBSTRING('abcdef' FROM -3) AS a_fneg, SUBSTRING('abcdef' FROM -3 FOR 2) AS a_fneg2,
+  SUBSTRING('abcdef' FROM 0) AS a_f0, SUBSTRING('abcdef' FROM 2 FOR 0) AS a_f20, SUBSTRING('abcdef' FROM 2 FOR -1) AS a_f2n, SUBSTRING('abcdef' FROM 2 FOR 100) AS a_f2100,
+  SUBSTRING('abcdef' FROM 1.5) AS a_fd, SUBSTRING('abcdef' FROM 2 FOR 2.5) AS a_fd2, SUBSTRING(NULL FROM 1) AS a_fn, SUBSTRING('abc' FROM NULL) AS a_fn2, SUBSTRING('abc' FROM 1 FOR NULL) AS a_fn3,
+  SUBSTRING(12345 FROM 2) AS a_fi, SUBSTRING(12.50 FROM 2 FOR 2) AS a_fdec;
+SHOW COLUMNS FROM t_str_substr_from;
+DROP TEMPORARY TABLE t_str_substr_from;
+
+DROP TEMPORARY TABLE IF EXISTS t_str_substr_from_col;
+CREATE TEMPORARY TABLE t_str_substr_from_col AS SELECT
+  SUBSTRING(s FROM 2) AS a_f2, SUBSTRING(s FROM i) AS a_fi, SUBSTRING(s FROM 2 FOR i) AS a_f2i, SUBSTRING(s FROM 2 FOR 3) AS a_f23, SUBSTRING(s FROM n FOR n) AS a_fnn,
+  SUBSTRING(sn FROM 2) AS a_fg, SUBSTRING(c FROM 2 FOR 2) AS a_fc, SUBSTRING(t FROM 2) AS a_ft, SUBSTRING(i FROM 1) AS a_fint, SUBSTRING(d FROM 2) AS a_fd
+FROM src_str;
+SHOW COLUMNS FROM t_str_substr_from_col;
+DROP TEMPORARY TABLE t_str_substr_from_col;
+
 DROP TEMPORARY TABLE IF EXISTS t_str_substr_col;
 CREATE TEMPORARY TABLE t_str_substr_col AS SELECT
   SUBSTR(s, 2) AS a_s2, SUBSTR(s, i) AS a_si, SUBSTR(s, 2, i) AS a_s2i, SUBSTR(s, 2, 3) AS a_s23, SUBSTR(s, n, n) AS a_snn,

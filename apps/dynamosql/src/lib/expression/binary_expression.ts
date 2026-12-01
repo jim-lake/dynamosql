@@ -118,6 +118,13 @@ function _is(
     right_name = 'NULL';
   } else if (
     'type' in rightExpr &&
+    rightExpr.type === 'origin' &&
+    String(rightExpr.value).toUpperCase() === 'UNKNOWN'
+  ) {
+    right = null;
+    right_name = 'UNKNOWN';
+  } else if (
+    'type' in rightExpr &&
     rightExpr.type === 'bool' &&
     'value' in rightExpr &&
     rightExpr.value
