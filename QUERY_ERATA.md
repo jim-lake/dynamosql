@@ -33,6 +33,10 @@ The last bit of a DOUBLE result is not reliable across environments. The same ex
 - `SELECT a FROM t WHERE GET_LOCK('x', 0) = 1;`: MySQL runs the query. DynamoSQL returns `ER_FEATURE_UNSUPPORTED`.
 - `SELECT id FROM t ORDER BY GET_LOCK('x', 0), id;`: MySQL runs the query. DynamoSQL returns `ER_FEATURE_UNSUPPORTED` once the sort compares rows.
 
+## IS_USED_LOCK holder id
+
+`IS_USED_LOCK()` returns the holder's `CONNECTION_ID()`, as in MySQL. DynamoSQL connection ids come from a per-process counter, so they are not MySQL server ids, and two processes that share locks can report the same id for different holders.
+
 ## Case mapping and multi-character expansions
 
 `UPPER()` and `LOWER()` are a known design limitation and will not be fixed.

@@ -88,6 +88,10 @@ const ERROR_MAP: Record<string, ErrorMapEntry> = {
     code: 'ER_BAD_DB_ERROR',
     sqlMessage: errStr`Unknown database '${0}'`,
   },
+  nonexisting_grant: {
+    code: 'ER_NONEXISTING_GRANT',
+    sqlMessage: errStr`There is no such grant defined for user '${0}' on host '${1}'`,
+  },
   table_not_found: {
     code: 'ER_NO_SUCH_TABLE',
     sqlMessage: errStr`Table '${0}' doesn't exist`,

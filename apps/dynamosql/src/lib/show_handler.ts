@@ -147,6 +147,16 @@ export async function query(params: HandlerParams<Show>): Promise<ShowResult> {
     return { rows: [], columns };
   } else if (ast.keyword === 'grants') {
     const user = userInfo().username;
+    const target = ast.for;
+    if (target && !target.current_user) {
+      const targetHost = target.host ?? '%';
+      if (target.user !== user || targetHost !== 'localhost') {
+        throw new SQLError({
+          err: 'nonexisting_grant',
+          args: [target.user, targetHost],
+        });
+      }
+    }
     const account = `${user}@localhost`;
     const column = Object.assign(convertType('string'), {
       table: '',

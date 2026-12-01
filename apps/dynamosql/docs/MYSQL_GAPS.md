@@ -10,17 +10,9 @@ Matching MySQL is not a goal for illegal statements. Parse errors (`ER_PARSE_ERR
 - `SELECT x.j, i2 FROM (SELECT i AS j FROM s) x, t;`, where the unqualified `i2` exists only in base table `t` and the derived table comes first: MySQL returns the values of `t.i2`. DynamoSQL returns NULL for `i2`, and `CREATE TABLE ... AS SELECT` over the same query creates `i2` as a `json` column. The `JOIN` form and a qualified `t.i2` both resolve correctly.
 - `SELECT s.ID FROM (SELECT id FROM t) s;` with a mismatched alias case, such as `S.NAME` for alias `s`: MySQL returns `ER_BAD_FIELD_ERROR`. DynamoSQL returns `ER_NO_SUCH_TABLE`, because table and alias lookup both fail with the table error. This is an error case for an invalid statement, so it is kept as reference only.
 
-## Named locks
-
-- `SELECT IS_USED_LOCK('x');` while another session holds `x`: MySQL returns that session's connection id. DynamoSQL returns the holder's session thread id, which can differ from the MySQL connection id.
-
 ## DROP DATABASE IF EXISTS
 
 - `DROP DATABASE IF EXISTS missing_db;`, where `missing_db` does not exist: MySQL 8.4 returns success with a warning (1008). DynamoSQL returns `ER_BAD_DB_ERROR`. `drop_handler.ts` never reads `ast.prefix`, and `schema_manager.dropDatabase` throws `db_not_found` without a check for the flag.
-
-## SHOW GRANTS FOR
-
-- `SHOW GRANTS FOR 'nobody'@'%';`, where that account does not exist: MySQL returns `ER_NONEXISTING_GRANT`. DynamoSQL ignores the `FOR` target and returns the grants of the connected user.
 
 ## Column names of bare literals
 
