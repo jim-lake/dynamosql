@@ -163,6 +163,7 @@ export async function loadFromSources(
                 name_lc: column.name.toLowerCase(),
                 type: result.type,
                 mysqlType: result.mysqlType,
+                wireType: item.expr.ast.from ? result.wireType : undefined,
                 length:
                   result.mysqlType === 'JSON'
                     ? undefined

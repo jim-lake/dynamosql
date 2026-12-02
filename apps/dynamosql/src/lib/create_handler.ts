@@ -468,7 +468,7 @@ async function _createTable(
       row_keys.forEach((name, i) => {
         const value = row[i];
         if (value !== undefined) {
-          obj[name] = value;
+          obj[name.toLowerCase()] = value;
         }
       });
       return obj;

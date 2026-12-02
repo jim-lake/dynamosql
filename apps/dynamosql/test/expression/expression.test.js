@@ -104,6 +104,11 @@ describe('Expression', function () {
     path.join(__dirname, 'literal_column_names.sql'),
     { verify_field_types: true }
   );
+  runTests(
+    'literal_column_names_empty.sql',
+    path.join(__dirname, 'literal_column_names_empty.sql'),
+    { verify_field_types: true }
+  );
   runTests('timezone.sql', path.join(__dirname, 'timezone.sql'), {
     verify_field_types: true,
   });
