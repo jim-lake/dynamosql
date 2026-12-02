@@ -10,7 +10,6 @@ function plus(expr: Unary, state: EvaluationState): EvaluationResult {
 }
 function not(expr: Unary, state: EvaluationState): EvaluationResult {
   const result = getValue(expr.expr, state);
-  result.name = 'NOT ' + result.name;
   result.type = 'bool';
   if (!result.err && result.value !== null) {
     result.value = convertTruthValue(result.value) ? 0 : 1;
@@ -19,7 +18,6 @@ function not(expr: Unary, state: EvaluationState): EvaluationResult {
 }
 function minus(expr: Unary, state: EvaluationState): EvaluationResult {
   const result = getValue(expr.expr, state);
-  result.name = '-' + result.name;
   if (!result.err) {
     if (result.value === null) {
       result.type = 'double';

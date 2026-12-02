@@ -12,7 +12,6 @@ import type { Function } from 'node-sql-parser/build/mysql';
 export function abs(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `ABS(${result.name})`;
   if (!result.err && result.value !== null) {
     const num =
       result.type === 'buffer'
@@ -45,7 +44,6 @@ export function abs(expr: Function, state: EvaluationState): EvaluationResult {
 export function ceil(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `CEIL(${result.name})`;
   if (!result.err && result.value !== null) {
     const num = convertNum(result.value);
     result.value = num === null ? null : Math.ceil(num);
@@ -59,7 +57,6 @@ export function floor(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `FLOOR(${result.name})`;
   if (!result.err && result.value !== null) {
     const num = convertNum(result.value);
     result.value = num !== null ? Math.floor(num) : null;
@@ -90,9 +87,6 @@ export function round(
   }
   let value = convertNum(result.value);
   let decimals = 0;
-  result.name = arg2
-    ? `ROUND(${result.name}, ${arg2.name})`
-    : `ROUND(${result.name})`;
   if (arg2) {
     const arg2_num = convertNum(arg2.value);
     if (arg2_num === null) {
@@ -136,7 +130,7 @@ export function mod(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCountParse(expr, 2);
   const arg1 = getValue(expr.args.value[0], state);
   const arg2 = getValue(expr.args.value[1], state);
-  return modHelper(arg1, arg2, `MOD(${arg1.name}, ${arg2.name})`);
+  return modHelper(arg1, arg2);
 }
 function _resolveTypeForRounding(result: EvaluationResult): ValueType {
   if (result.type === 'string' || result.type === 'json') {
@@ -160,7 +154,6 @@ export function pow(expr: Function, state: EvaluationState): EvaluationResult {
   const arg2 = getValue(expr.args.value[1], state);
   const err = arg1.err ?? arg2.err;
   let value;
-  const name = `POW(${arg1.name}, ${arg2.name})`;
 
   if (!err && (arg1.value === null || arg2.value === null)) {
     value = null;
@@ -169,15 +162,14 @@ export function pow(expr: Function, state: EvaluationState): EvaluationResult {
     const num2 = convertNum(arg2.value);
     value = num1 !== null && num2 !== null ? Math.pow(num1, num2) : null;
     if (value === Infinity || value === -Infinity) {
-      return { err: 'ER_DATA_OUT_OF_RANGE', name, value: null, type: 'double' };
+      return { err: 'ER_DATA_OUT_OF_RANGE', value: null, type: 'double' };
     }
   }
-  return { err, name, value, type: 'double' };
+  return { err, value, type: 'double' };
 }
 export function sqrt(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `SQRT(${result.name})`;
   result.type = 'double';
   if (!result.err && result.value !== null) {
     const num = convertNum(result.value);
@@ -188,7 +180,6 @@ export function sqrt(expr: Function, state: EvaluationState): EvaluationResult {
 export function sign(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `SIGN(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     const num = convertNum(result.value);
@@ -197,7 +188,7 @@ export function sign(expr: Function, state: EvaluationState): EvaluationResult {
   return result;
 }
 export function pi(_expr: Function, _state: EvaluationState): EvaluationResult {
-  return { err: null, name: 'PI()', value: Math.PI, type: 'double' };
+  return { err: null, value: Math.PI, type: 'double' };
 }
 export function degrees(
   expr: Function,
@@ -205,7 +196,6 @@ export function degrees(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `DEGREES(${result.name})`;
   result.type = 'double';
   if (!result.err && result.value !== null) {
     const num = convertNum(result.value);
@@ -219,7 +209,6 @@ export function radians(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `RADIANS(${result.name})`;
   result.type = 'double';
   if (!result.err && result.value !== null) {
     const num = convertNum(result.value);
@@ -230,7 +219,6 @@ export function radians(
 export function exp(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `EXP(${result.name})`;
   result.type = 'double';
   if (!result.err && result.value !== null) {
     const num = convertNum(result.value);

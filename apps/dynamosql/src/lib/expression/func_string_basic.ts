@@ -20,7 +20,6 @@ export function length(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `LENGTH(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     result.value = Buffer.byteLength(String(result.value), 'utf8');
@@ -33,7 +32,6 @@ export function char_length(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `CHAR_LENGTH(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     const str = String(result.value);
@@ -69,7 +67,6 @@ export function left(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCountParse(expr, 2);
   const result = getValue(expr.args.value[0], state);
   const len_result = getValue(expr.args.value[1], state);
-  result.name = `LEFT(${result.name ?? ''}, ${len_result.name ?? ''})`;
   result.err ??= len_result.err;
   result.type = 'string';
   if (!result.err && (result.value === null || len_result.value === null)) {
@@ -87,7 +84,6 @@ export function right(
   assertArgCountParse(expr, 2);
   const result = getValue(expr.args.value[0], state);
   const len_result = getValue(expr.args.value[1], state);
-  result.name = `RIGHT(${result.name ?? ''}, ${len_result.name ?? ''})`;
   result.err ??= len_result.err;
   result.type = 'string';
   if (!result.err && (result.value === null || len_result.value === null)) {
@@ -108,7 +104,6 @@ export function lower(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `LOWER(${result.name})`;
   result.type = 'string';
   if (!result.err && result.value !== null) {
     result.value = String(result.value).toLowerCase();
@@ -121,7 +116,6 @@ export function upper(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `UPPER(${result.name})`;
   result.type = 'string';
   if (!result.err && result.value !== null) {
     result.value = String(result.value).toUpperCase();
@@ -143,7 +137,6 @@ export function trim(expr: Function, state: EvaluationState): EvaluationResult {
   const remArg = fromIndex > 0 ? args[0] : undefined;
   const result = getValue(strArg, state);
   const remstr = remArg ? getValue(remArg, state) : null;
-  result.name = `TRIM(${result.name})`;
   result.type = 'string';
   result.err ??= remstr?.err ?? null;
   if (!result.err && (result.value === null || remstr?.value === null)) {
@@ -191,7 +184,6 @@ export function ltrim(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `LTRIM(${result.name})`;
   result.type = 'string';
   if (!result.err && result.value !== null) {
     result.value = _trimString(String(result.value), ' ', true, false);
@@ -204,7 +196,6 @@ export function rtrim(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `RTRIM(${result.name})`;
   result.type = 'string';
   if (!result.err && result.value !== null) {
     result.value = _trimString(String(result.value), ' ', false, true);
@@ -217,7 +208,6 @@ export function reverse(
 ): EvaluationResult {
   assertArgCountParse(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `REVERSE(${result.name})`;
   result.type = 'string';
   if (!result.err && result.value !== null) {
     result.value = String(result.value).split('').reverse().join('');
@@ -234,7 +224,6 @@ export function repeat(
   const err = arg1.err ?? arg2.err;
   let value;
   let type: EvaluationResult['type'];
-  const name = `REPEAT(${arg1.name}, ${arg2.name})`;
 
   const rowDependent = dependsOnRow(expr.args.value[1]);
   if (!err && arg2.value === null) {
@@ -258,7 +247,7 @@ export function repeat(
   } else {
     type = 'text';
   }
-  return { err, name, value, type };
+  return { err, value, type };
 }
 export function substring(
   expr: Function,
@@ -271,9 +260,6 @@ export function substring(
   const arg3 = hasThirdArg ? getValue(expr.args.value[2], state) : null;
   const err = arg1.err ?? arg2.err ?? arg3?.err ?? null;
   let value;
-  const name = hasThirdArg
-    ? `SUBSTRING(${arg1.name}, ${arg2.name}, ${arg3?.name ?? ''})`
-    : `SUBSTRING(${arg1.name}, ${arg2.name})`;
 
   if (
     !err &&
@@ -302,7 +288,7 @@ export function substring(
       }
     }
   }
-  return { err, name, value, type: 'string' };
+  return { err, value, type: 'string' };
 }
 export function replace(
   expr: Function,
@@ -314,7 +300,6 @@ export function replace(
   const arg3 = getValue(expr.args.value[2], state);
   const err = arg1.err ?? arg2.err ?? arg3.err ?? null;
   let value;
-  const name = `REPLACE(${arg1.name}, ${arg2.name}, ${arg3.name})`;
 
   if (
     !err &&
@@ -343,7 +328,7 @@ export function replace(
       value = str1?.replaceAll(str2 ?? '', str3 ?? '') ?? null;
     }
   }
-  return { err, name, value, type: 'string' };
+  return { err, value, type: 'string' };
 }
 export function ascii(
   expr: Function,
@@ -351,7 +336,6 @@ export function ascii(
 ): EvaluationResult {
   assertArgCountParse(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `ASCII(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     const str = String(result.value);
@@ -362,7 +346,6 @@ export function ascii(
 export function ord(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `ORD(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     const str = String(result.value);
@@ -376,7 +359,6 @@ export function space(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `SPACE(${result.name})`;
   const rowDependent = dependsOnRow(expr.args.value[0]);
   let rounded = 0;
   if (!result.err && result.value !== null) {
@@ -394,35 +376,20 @@ export function concat_ws(
   assertArgCount(expr, 2, Infinity);
   const sep_result = getValue(expr.args.value[0], state);
   if (sep_result.err || sep_result.value === null) {
-    return {
-      err: sep_result.err,
-      value: null,
-      type: 'string',
-      name: 'CONCAT_WS()',
-    };
+    return { err: sep_result.err, value: null, type: 'string' };
   }
   const separator = String(sep_result.value);
   const parts: string[] = [];
   for (let i = 1; i < expr.args.value.length; i++) {
     const result = getValue(expr.args.value[i], state);
     if (result.err) {
-      return {
-        err: result.err,
-        value: null,
-        type: 'string',
-        name: 'CONCAT_WS()',
-      };
+      return { err: result.err, value: null, type: 'string' };
     }
     if (result.value !== null) {
       parts.push(String(result.value));
     }
   }
-  return {
-    err: null,
-    value: parts.join(separator),
-    type: 'string',
-    name: 'CONCAT_WS()',
-  };
+  return { err: null, value: parts.join(separator), type: 'string' };
 }
 export function lpad(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 3);

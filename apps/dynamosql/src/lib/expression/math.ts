@@ -21,8 +21,8 @@ function isSQLInterval(value: unknown): value is SQLInterval {
 }
 
 export function plus(expr: Binary, state: EvaluationState): EvaluationResult {
-  const result = _numBothSides(expr, state, ' + ', true);
-  const { err, name, left_num, right_num, interval, datetime } = result;
+  const result = _numBothSides(expr, state, true);
+  const { err, left_num, right_num, interval, datetime } = result;
   let value = result.value;
   let type = result.type;
   if (!err && value !== null) {
@@ -35,11 +35,11 @@ export function plus(expr: Binary, state: EvaluationState): EvaluationResult {
       value = left_num + right_num;
     }
   }
-  return { err, value, type, name };
+  return { err, value, type };
 }
 export function minus(expr: Binary, state: EvaluationState): EvaluationResult {
-  const result = _numBothSides(expr, state, ' - ', true);
-  const { err, name, left_num, right_num, interval, datetime } = result;
+  const result = _numBothSides(expr, state, true);
+  const { err, left_num, right_num, interval, datetime } = result;
   let value = result.value;
   let type = result.type;
   if (!err && value !== null) {
@@ -55,11 +55,11 @@ export function minus(expr: Binary, state: EvaluationState): EvaluationResult {
       value = left_num - right_num;
     }
   }
-  return { err, value, type, name };
+  return { err, value, type };
 }
 export function mul(expr: Binary, state: EvaluationState): EvaluationResult {
-  const result = _numBothSides(expr, state, ' * ');
-  const { err, name, left_num, right_num } = result;
+  const result = _numBothSides(expr, state);
+  const { err, left_num, right_num } = result;
   let value = result.value;
   if (
     !err &&
@@ -76,11 +76,11 @@ export function mul(expr: Binary, state: EvaluationState): EvaluationResult {
       value = product;
     }
   }
-  return { err, value, name, type: result.type };
+  return { err, value, type: result.type };
 }
 export function div(expr: Binary, state: EvaluationState): EvaluationResult {
-  const result = _numBothSides(expr, state, ' / ');
-  const { err, name, left_num, right_num } = result;
+  const result = _numBothSides(expr, state);
+  const { err, left_num, right_num } = result;
   let value = result.value;
   if (
     !err &&
@@ -90,12 +90,7 @@ export function div(expr: Binary, state: EvaluationState): EvaluationResult {
   ) {
     if (right_num === 0 || right_num === 0n) {
       if (state.isWrite && !state.isIgnore) {
-        return {
-          err: 'ER_DIVISION_BY_ZERO',
-          value: null,
-          name,
-          type: 'number',
-        };
+        return { err: 'ER_DIVISION_BY_ZERO', value: null, type: 'number' };
       }
       value = null;
     } else if (typeof left_num === 'bigint' || typeof right_num === 'bigint') {
@@ -104,24 +99,18 @@ export function div(expr: Binary, state: EvaluationState): EvaluationResult {
       value = left_num / right_num;
     }
   }
-  return {
-    err,
-    value,
-    name,
-    type: result.type === 'double' ? 'double' : 'number',
-  };
+  return { err, value, type: result.type === 'double' ? 'double' : 'number' };
 }
 export function mod(expr: Binary, state: EvaluationState): EvaluationResult {
   const left = getValue(expr.left, state);
   const right = getValue(expr.right, state);
-  return modHelper(left, right, left.name + ' % ' + right.name);
+  return modHelper(left, right);
 }
 
 export function intDiv(expr: Binary, state: EvaluationState): EvaluationResult {
   const left = getValue(expr.left, state);
   const right = getValue(expr.right, state);
   const err = left.err ?? right.err;
-  const name = left.name + ' DIV ' + right.name;
   let value: number | null = null;
   if (!err) {
     if (left.value === null || right.value === null) {
@@ -137,12 +126,11 @@ export function intDiv(expr: Binary, state: EvaluationState): EvaluationResult {
       }
     }
   }
-  return { err, value, name, type: 'longlong' };
+  return { err, value, type: 'longlong' };
 }
 export function modHelper(
   left: EvaluationResult,
-  right: EvaluationResult,
-  name: string
+  right: EvaluationResult
 ): EvaluationResult {
   const err = left.err ?? right.err;
   let value;
@@ -181,7 +169,7 @@ export function modHelper(
   } else {
     type = 'double';
   }
-  return { err, name, value, type };
+  return { err, value, type };
 }
 interface NumBothSidesResult extends EvaluationResult {
   left_num?: bigint | number | undefined;
@@ -194,13 +182,11 @@ interface NumBothSidesResult extends EvaluationResult {
 function _numBothSides(
   expr: Binary,
   state: EvaluationState,
-  op: string,
   allow_interval?: boolean
 ): NumBothSidesResult {
   const left = getValue(expr.left, state);
   const right = getValue(expr.right, state);
   let err = left.err ?? right.err;
-  const name = left.name + op + right.name;
   let value;
   let left_num;
   let right_num;
@@ -294,7 +280,6 @@ function _numBothSides(
   }
   return {
     err,
-    name,
     value,
     left_num,
     right_num,

@@ -9,7 +9,6 @@ import type { Function } from 'node-sql-parser/build/mysql';
 export function ln(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `LN(${result.name})`;
   result.type = 'double';
   if (!result.err && result.value !== null) {
     const num = convertNum(result.value);
@@ -23,10 +22,6 @@ export function log(expr: Function, state: EvaluationState): EvaluationResult {
   const arg2 = getValue(expr.args.value[1], state);
   const err = arg1.err ?? arg2.err;
   let value;
-  const name =
-    arg2.value !== undefined
-      ? `LOG(${arg1.name}, ${arg2.name})`
-      : `LOG(${arg1.name})`;
 
   if (
     !err &&
@@ -45,12 +40,11 @@ export function log(expr: Function, state: EvaluationState): EvaluationResult {
       value = num1 !== null && num1 > 0 ? Math.log(num1) : null;
     }
   }
-  return { err, name, value, type: 'double' };
+  return { err, value, type: 'double' };
 }
 export function log2(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `LOG2(${result.name})`;
   result.type = 'double';
   if (!result.err && result.value !== null) {
     const num = convertNum(result.value);
@@ -64,7 +58,6 @@ export function log10(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `LOG10(${result.name})`;
   result.type = 'double';
   if (!result.err && result.value !== null) {
     const num = convertNum(result.value);
@@ -75,7 +68,6 @@ export function log10(
 export function acos(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `ACOS(${result.name})`;
   result.type = 'double';
   if (!result.err && result.value !== null) {
     const num = convertNum(result.value);
@@ -87,7 +79,6 @@ export function acos(expr: Function, state: EvaluationState): EvaluationResult {
 export function asin(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `ASIN(${result.name})`;
   result.type = 'double';
   if (!result.err && result.value !== null) {
     const num = convertNum(result.value);
@@ -99,7 +90,6 @@ export function asin(expr: Function, state: EvaluationState): EvaluationResult {
 export function atan(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `ATAN(${result.name})`;
   result.type = 'double';
   if (!result.err && result.value !== null) {
     const num = convertNum(result.value);
@@ -116,7 +106,6 @@ export function atan2(
   const arg2 = getValue(expr.args.value[1], state);
   const err = arg1.err ?? arg2.err;
   let value;
-  const name = `ATAN2(${arg1.name}, ${arg2.name})`;
 
   if (!err && (arg1.value === null || arg2.value === null)) {
     value = null;
@@ -125,12 +114,11 @@ export function atan2(
     const num2 = convertNum(arg2.value);
     value = num1 !== null && num2 !== null ? Math.atan2(num1, num2) : null;
   }
-  return { err, name, value, type: 'double' };
+  return { err, value, type: 'double' };
 }
 export function cos(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `COS(${result.name})`;
   result.type = 'double';
   if (!result.err && result.value !== null) {
     const num = convertNum(result.value);
@@ -141,7 +129,6 @@ export function cos(expr: Function, state: EvaluationState): EvaluationResult {
 export function sin(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `SIN(${result.name})`;
   result.type = 'double';
   if (!result.err && result.value !== null) {
     const num = convertNum(result.value);
@@ -152,7 +139,6 @@ export function sin(expr: Function, state: EvaluationState): EvaluationResult {
 export function tan(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `TAN(${result.name})`;
   result.type = 'double';
   if (!result.err && result.value !== null) {
     const num = convertNum(result.value);
@@ -163,7 +149,6 @@ export function tan(expr: Function, state: EvaluationState): EvaluationResult {
 export function cot(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `COT(${result.name})`;
   result.type = 'double';
   if (!result.err && result.value !== null) {
     const num = convertNum(result.value);
@@ -184,7 +169,6 @@ export function cot(expr: Function, state: EvaluationState): EvaluationResult {
 export function bin(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `BIN(${result.name})`;
   result.type = 'string';
   if (!result.err && result.value !== null) {
     const num = convertNum(result.value);
@@ -201,7 +185,6 @@ export function bin(expr: Function, state: EvaluationState): EvaluationResult {
 export function oct(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `OCT(${result.name})`;
   result.type = 'string';
   if (!result.err && result.value !== null) {
     const num = convertNum(result.value);
@@ -221,7 +204,6 @@ export function bit_count(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `BIT_COUNT(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     const num = convertNum(result.value);
@@ -243,7 +225,6 @@ export function conv(expr: Function, state: EvaluationState): EvaluationResult {
   const arg3 = getValue(expr.args.value[2], state);
 
   const err = arg1.err ?? arg2.err ?? arg3.err;
-  const name = `CONV(${arg1.name}, ${arg2.name}, ${arg3.name})`;
   let value = null;
 
   if (
@@ -275,7 +256,7 @@ export function conv(expr: Function, state: EvaluationState): EvaluationResult {
     }
   }
 
-  return { err, name, value, type: 'string' };
+  return { err, value, type: 'string' };
 }
 
 export function truncate_func(
@@ -292,7 +273,6 @@ export function truncate_func(
     return arg2;
   }
 
-  const name = `TRUNCATE(${arg1.name}, ${arg2.name})`;
   let value: number | null = null;
   const err = arg1.err ?? arg2.err;
   let decimals = 0;
@@ -317,7 +297,6 @@ export function truncate_func(
 
   return {
     err,
-    name,
     value,
     type,
     decimals: type === 'number' ? Math.max(0, decimals) : undefined,
@@ -328,7 +307,6 @@ export function rand(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 0, 1);
   const arg_count = expr.args.value.length;
 
-  const name = 'RAND()';
   let value: number;
 
   if (arg_count === 1) {
@@ -347,5 +325,5 @@ export function rand(expr: Function, state: EvaluationState): EvaluationResult {
     value = Math.random();
   }
 
-  return { err: null, name, value, type: 'double' };
+  return { err: null, value, type: 'double' };
 }

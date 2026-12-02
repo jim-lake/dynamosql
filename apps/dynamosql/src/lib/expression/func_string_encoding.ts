@@ -15,7 +15,6 @@ import type { Function } from 'node-sql-parser/build/mysql';
 export function hex(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `HEX(${result.name})`;
   const inputType = result.type;
   result.type = 'string';
   if (!result.err && result.value !== null) {
@@ -42,7 +41,6 @@ export function unhex(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `UNHEX(${result.name})`;
   result.type = 'buffer';
   if (!result.err && result.value !== null) {
     let str = String(result.value);
@@ -113,7 +111,6 @@ export function bit_length(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `BIT_LENGTH(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     result.value = Buffer.byteLength(String(result.value), 'utf8') * 8;
@@ -127,9 +124,8 @@ export function soundex(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const arg = getValue(expr.args.value[0], state);
-  const name = `SOUNDEX(${arg.name})`;
   if (arg.err) {
-    return { ...arg, name };
+    return arg;
   }
 
   let value = arg.value;
@@ -173,7 +169,7 @@ export function soundex(
       value = result.padEnd(4, '0');
     }
   }
-  return { err: null, name, value, type: 'string' };
+  return { err: null, value, type: 'string' };
 }
 
 export function quote(
@@ -182,9 +178,8 @@ export function quote(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const arg = getValue(expr.args.value[0], state);
-  const name = `QUOTE(${arg.name})`;
   if (arg.err) {
-    return { ...arg, name };
+    return arg;
   }
 
   let value = arg.value;
@@ -194,13 +189,12 @@ export function quote(
     const str = String(value);
     value = "'" + str.replace(/[\\']/g, '\\$&').replace(/\0/g, '\\0') + "'";
   }
-  return { err: null, name, value, type: 'string' };
+  return { err: null, value, type: 'string' };
 }
 
 export function md5(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `MD5(${result.name})`;
   result.type = 'string';
   if (!result.err && result.value !== null) {
     const hash = crypto.createHash('md5');
@@ -213,7 +207,6 @@ export function md5(expr: Function, state: EvaluationState): EvaluationResult {
 export function sha1(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `SHA1(${result.name})`;
   result.type = 'string';
   if (!result.err && result.value !== null) {
     const hash = crypto.createHash('sha1');
@@ -229,7 +222,6 @@ export function sha2(expr: Function, state: EvaluationState): EvaluationResult {
   const arg2 = getValue(expr.args.value[1], state);
 
   const err = arg1.err ?? arg2.err;
-  const name = `SHA2(${arg1.name}, ${arg2.name})`;
   let value = null;
 
   if (!err && arg1.value !== null && arg2.value !== null) {
@@ -252,7 +244,7 @@ export function sha2(expr: Function, state: EvaluationState): EvaluationResult {
     }
   }
 
-  return { err, name, value, type: 'string' };
+  return { err, value, type: 'string' };
 }
 
 export function crc32(
@@ -261,7 +253,6 @@ export function crc32(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `CRC32(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     const str = String(result.value);
@@ -284,7 +275,6 @@ export function to_base64(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `TO_BASE64(${result.name})`;
   result.type = 'string';
   if (!result.err && result.value !== null) {
     const buffer = Buffer.from(String(result.value), 'utf8');
@@ -299,7 +289,6 @@ export function from_base64(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `FROM_BASE64(${result.name})`;
   result.type = 'string';
   if (!result.err && result.value !== null) {
     try {
@@ -316,12 +305,7 @@ export function uuid(
   _expr: Function,
   _state: EvaluationState
 ): EvaluationResult {
-  return {
-    err: null,
-    name: 'UUID()',
-    value: crypto.randomUUID(),
-    type: 'string',
-  };
+  return { err: null, value: crypto.randomUUID(), type: 'string' };
 }
 
 export function is_uuid(
@@ -330,7 +314,6 @@ export function is_uuid(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `IS_UUID(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     const str = String(result.value);
@@ -347,7 +330,6 @@ export function inet_aton(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `INET_ATON(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     const str = String(result.value).trim();
@@ -397,7 +379,6 @@ export function inet_ntoa(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `INET_NTOA(${result.name})`;
   result.type = 'string';
   if (!result.err && result.value !== null) {
     const num = convertNum(result.value);

@@ -22,19 +22,19 @@ import type {
 } from 'node-sql-parser/build/mysql';
 
 export function equal(expr: Binary, state: EvaluationState): EvaluationResult {
-  return _equal(expr, state, ' = ');
+  return _equal(expr, state);
 }
 export function nullSafeEqual(
   expr: Binary,
   state: EvaluationState
 ): EvaluationResult {
-  return _equal(expr, state, ' <=> ', true);
+  return _equal(expr, state, true);
 }
 export function notEqual(
   expr: Binary,
   state: EvaluationState
 ): EvaluationResult {
-  const ret = _equal(expr, state, ' != ');
+  const ret = _equal(expr, state);
   if (ret.value !== null) {
     ret.value = ret.value ? 0 : 1;
   }
@@ -46,7 +46,6 @@ export function inOp(expr: Binary, state: EvaluationState): EvaluationResult {
     return left;
   }
   let value: number | null = 0;
-  const names: string[] = [];
   if (left.value === null) {
     value = null;
   } else if ('type' in expr.right && expr.right.type === 'expr_list') {
@@ -55,7 +54,6 @@ export function inOp(expr: Binary, state: EvaluationState): EvaluationResult {
       const collation = getExprCollation([expr.left, ...list], state);
       for (const item of list) {
         const right = getValue(item, state);
-        names.push(right.name ?? '');
         if (right.err) {
           return right;
         }
@@ -78,32 +76,26 @@ export function inOp(expr: Binary, state: EvaluationState): EvaluationResult {
       }
     }
   }
-  return {
-    err: null,
-    value,
-    name: `${left.name} IN (${names.join(', ')})`,
-    type: 'bool',
-  };
+  return { err: null, value, type: 'bool' };
 }
 export function notIn(expr: Binary, state: EvaluationState): EvaluationResult {
   const result = inOp(expr, state);
-  result.name = result.name?.replace(' IN ', ' NOT IN ') ?? '';
   if (result.value !== null) {
     result.value = result.value ? 0 : 1;
   }
   return result;
 }
 export function gte(expr: Binary, state: EvaluationState): EvaluationResult {
-  return _gte(expr.left, expr.right, state, ' >= ', false);
+  return _gte(expr.left, expr.right, state);
 }
 export function lte(expr: Binary, state: EvaluationState): EvaluationResult {
-  return _gte(expr.right, expr.left, state, ' <= ', true);
+  return _gte(expr.right, expr.left, state);
 }
 export function gt(expr: Binary, state: EvaluationState): EvaluationResult {
-  return _gt(expr.left, expr.right, state, ' > ', false);
+  return _gt(expr.left, expr.right, state);
 }
 export function lt(expr: Binary, state: EvaluationState): EvaluationResult {
-  return _gt(expr.right, expr.left, state, ' < ', true);
+  return _gt(expr.right, expr.left, state);
 }
 export function nullif(
   expr: Function,
@@ -115,8 +107,6 @@ export function nullif(
   const err = arg1.err ?? arg2.err ?? null;
   let value;
   let type = arg1.type;
-  const name = `NULLIF(${arg1.name}, ${arg2.name})`;
-
   if (!err) {
     const origValue = arg1.value;
     const [left_val, right_val] = convertCompare(
@@ -142,7 +132,7 @@ export function nullif(
       type = 'string';
     }
   }
-  return { err, name, value, type };
+  return { err, value, type };
 }
 export function convertCompare(
   left: EvaluationResult,
@@ -269,13 +259,11 @@ function _toJsonNode(
 function _equal(
   expr: Binary,
   state: EvaluationState,
-  op: string,
   nullSafe = false
 ): EvaluationResult {
   const left = getValue(expr.left, state);
   const right = getValue(expr.right, state);
   const err = left.err ?? right.err;
-  const name = (left.name ?? '') + op + (right.name ?? '');
   let value: unknown = 0;
   if (!err) {
     const [left_val, right_val] = convertCompare(
@@ -299,21 +287,16 @@ function _equal(
       value = stringCompare(left_val, right_val, collation) === 0 ? 1 : 0;
     }
   }
-  return { err, value, name, type: 'bool' };
+  return { err, value, type: 'bool' };
 }
 function _gt(
   expr_left: ExpressionValue | ExprList | ExtractFunc,
   expr_right: ExpressionValue | ExprList | ExtractFunc,
-  state: EvaluationState,
-  op: string,
-  flip: boolean
+  state: EvaluationState
 ): EvaluationResult {
   const left = getValue(expr_left, state);
   const right = getValue(expr_right, state);
   const err = left.err ?? right.err;
-  const name = flip
-    ? (right.name ?? '') + op + (left.name ?? '')
-    : (left.name ?? '') + op + (right.name ?? '');
   let value: unknown = 0;
   if (!err) {
     const [left_val, right_val] = convertCompare(
@@ -332,21 +315,16 @@ function _gt(
       value = stringCompare(left_val, right_val, collation) > 0 ? 1 : 0;
     }
   }
-  return { err, value, name, type: 'bool' };
+  return { err, value, type: 'bool' };
 }
 function _gte(
   expr_left: ExpressionValue | ExprList | ExtractFunc,
   expr_right: ExpressionValue | ExprList | ExtractFunc,
-  state: EvaluationState,
-  op: string,
-  flip: boolean
+  state: EvaluationState
 ): EvaluationResult {
   const left = getValue(expr_left, state);
   const right = getValue(expr_right, state);
   const err = left.err ?? right.err;
-  const name = flip
-    ? (right.name ?? '') + op + (left.name ?? '')
-    : (left.name ?? '') + op + (right.name ?? '');
   let value: unknown = 0;
   if (!err) {
     const [left_val, right_val] = convertCompare(
@@ -368,7 +346,7 @@ function _gte(
       value = stringCompare(left_val, right_val, collation) >= 0 ? 1 : 0;
     }
   }
-  return { err, value, type: 'bool', name };
+  return { err, value, type: 'bool' };
 }
 function _needsTimeRounding(value: string, decimals: number): boolean {
   const fraction = /^[\d:]+\.(\d+)$/.exec(value)?.[1] ?? '';

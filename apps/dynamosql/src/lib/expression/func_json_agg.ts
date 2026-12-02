@@ -1,7 +1,6 @@
 import { SQLError } from '../../error';
 import { SQLJson } from '../types/sql_json';
 
-import { aggregateName } from './aggregate_name';
 import { getValue } from './evaluate';
 
 import type { EvaluationState, EvaluationResult } from './evaluate';
@@ -15,7 +14,6 @@ export function json_arrayagg(
   const group = row?.group ?? [];
   const { timeZone } = state.session;
   const node_list: unknown[] = [];
-  const name = aggregateName('JSON_ARRAYAGG', [expr.args.expr], other);
   for (const group_row of group) {
     const result = getValue(expr.args.expr, { ...other, row: group_row });
     if (result.err) {
@@ -24,7 +22,7 @@ export function json_arrayagg(
     node_list.push(SQLJson.toNode(result, timeZone, 'json_arrayagg', 1));
   }
   const value = group.length > 0 ? new SQLJson(node_list) : null;
-  return { err: null, value, type: 'json', name };
+  return { err: null, value, type: 'json' };
 }
 
 export function json_objectagg(
@@ -44,7 +42,6 @@ export function json_objectagg(
   const group = row?.group ?? [];
   const { timeZone } = state.session;
   const entry_list: [string, unknown][] = [];
-  const name = aggregateName('JSON_OBJECTAGG', [key_expr, value_expr], other);
   for (const group_row of group) {
     const group_state = { ...other, row: group_row };
     const key = getValue(key_expr, group_state);
@@ -65,5 +62,5 @@ export function json_objectagg(
   }
   const json_value =
     group.length > 0 ? new SQLJson(Object.fromEntries(entry_list)) : null;
-  return { err: null, value: json_value, type: 'json', name };
+  return { err: null, value: json_value, type: 'json' };
 }

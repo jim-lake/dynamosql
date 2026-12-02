@@ -15,7 +15,6 @@ export function curtime(
 ): EvaluationResult {
   const firstArg = expr.args?.value ? expr.args.value[0] : undefined;
   const result = getValue(firstArg, state);
-  result.name = expr.args ? `CURTIME(${result.name ?? ''})` : 'CURRENT_TIME';
   if (!result.err) {
     const decimals = typeof result.value === 'number' ? result.value : 0;
     if (decimals > 6) {
@@ -30,7 +29,6 @@ export function curtime(
 export function hour(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCountParse(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `HOUR(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     const dt = convertTime({
@@ -49,7 +47,6 @@ export function minute(
 ): EvaluationResult {
   assertArgCountParse(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `MINUTE(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     const dt = convertTime({
@@ -68,7 +65,6 @@ export function second(
 ): EvaluationResult {
   assertArgCountParse(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `SECOND(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     const dt = convertTime({
@@ -90,7 +86,6 @@ export function microsecond(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `MICROSECOND(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     const dt = convertTime({
@@ -108,7 +103,6 @@ export function microsecond(
 export function time(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `TIME(${result.name})`;
   result.type = 'time';
   if (!result.err && result.value !== null) {
     const dt = convertTime({
@@ -133,8 +127,7 @@ export function utc_time(
   const arg = Array.isArray(args) && args.length > 0 ? args[0] : undefined;
   const result = arg
     ? getValue(arg, state)
-    : { err: null, value: undefined, type: 'null' as const, name: '' };
-  result.name = 'UTC_TIME()';
+    : { err: null, value: undefined, type: 'null' as const };
   if (!result.err) {
     const decimals = typeof result.value === 'number' ? result.value : 0;
     if (decimals > 6) {
@@ -153,7 +146,6 @@ export function sec_to_time(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `SEC_TO_TIME(${result.name})`;
   result.type = 'time';
   if (!result.err && result.value !== null) {
     const seconds = convertNum(result.value);
@@ -172,7 +164,6 @@ export function time_to_sec(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `TIME_TO_SEC(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     const dt = convertTime({
@@ -198,7 +189,6 @@ export function maketime(
   const second_arg = getValue(expr.args.value[2], state);
   const err = hour_arg.err ?? minute_arg.err ?? second_arg.err;
   let value = null;
-  const name = `MAKETIME(${hour_arg.name}, ${minute_arg.name}, ${second_arg.name})`;
   if (
     !err &&
     hour_arg.value !== null &&
@@ -213,5 +203,5 @@ export function maketime(
       value = createSQLTime({ time: totalSeconds, decimals: 0 });
     }
   }
-  return { err, name, value, type: 'time' };
+  return { err, value, type: 'time' };
 }

@@ -24,7 +24,6 @@ interface CastTarget {
 
 function datetime(expr: Cast, state: EvaluationState): EvaluationResult {
   const result = getValue(expr.expr, state);
-  result.name = `CAST(${result.name} AS DATETIME)`;
   result.type = 'datetime';
   if (!result.err && result.value !== null) {
     const target: CastTarget | undefined = Array.isArray(expr.target)
@@ -44,7 +43,6 @@ function datetime(expr: Cast, state: EvaluationState): EvaluationResult {
 }
 function date(expr: Cast, state: EvaluationState): EvaluationResult {
   const result = getValue(expr.expr, state);
-  result.name = `CAST(${result.name} AS DATE)`;
   result.type = 'date';
   if (!result.err && result.value !== null) {
     result.value = convertDate({
@@ -56,7 +54,6 @@ function date(expr: Cast, state: EvaluationState): EvaluationResult {
 }
 function time(expr: Cast, state: EvaluationState): EvaluationResult {
   const result = getValue(expr.expr, state);
-  result.name = `CAST(${result.name} AS TIME)`;
   result.type = 'time';
   if (!result.err && result.value !== null) {
     const target: CastTarget | undefined = Array.isArray(expr.target)
@@ -116,12 +113,10 @@ function _toSignedBigInt(
 }
 function signed(expr: Cast, state: EvaluationState): EvaluationResult {
   const result = _toSignedBigInt(expr, state, false);
-  result.name = `CAST(${result.name} AS SIGNED)`;
   return result;
 }
 function unsigned(expr: Cast, state: EvaluationState): EvaluationResult {
   const result = _toSignedBigInt(expr, state, true);
-  result.name = `CAST(${result.name} AS UNSIGNED)`;
   return result;
 }
 function char(expr: Cast, state: EvaluationState): EvaluationResult {
@@ -132,7 +127,6 @@ function char(expr: Cast, state: EvaluationState): EvaluationResult {
   const isBlob =
     target?.length === undefined &&
     (result.type === 'json' || result.type === 'text');
-  result.name = `CAST(${result.name} AS CHAR)`;
   result.type = isBlob ? 'text' : 'string';
   if (
     !result.err &&
@@ -152,7 +146,6 @@ function char(expr: Cast, state: EvaluationState): EvaluationResult {
 }
 function decimal(expr: Cast, state: EvaluationState): EvaluationResult {
   const result = getValue(expr.expr, state);
-  result.name = `CAST(${result.name} AS DECIMAL)`;
   result.type = 'number';
   const target: CastTarget | undefined = Array.isArray(expr.target)
     ? expr.target[0]
@@ -173,7 +166,6 @@ function decimal(expr: Cast, state: EvaluationState): EvaluationResult {
 }
 function double(expr: Cast, state: EvaluationState): EvaluationResult {
   const result = getValue(expr.expr, state);
-  result.name = `CAST(${result.name} AS DOUBLE)`;
   result.type = 'double';
   result.decimals = 31;
   if (
@@ -188,7 +180,6 @@ function double(expr: Cast, state: EvaluationState): EvaluationResult {
 
 function json(expr: Cast, state: EvaluationState): EvaluationResult {
   const result = getValue(expr.expr, state);
-  result.name = `CAST(${result.name} AS JSON)`;
   if (!result.err && result.value !== null) {
     const is_text =
       result.type === 'string' ||

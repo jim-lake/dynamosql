@@ -23,11 +23,9 @@ export function coalesce(
   assertArgCountParse(expr, 1, Infinity);
   let err: EvaluationResult['err'] = null;
   let value: EvaluationResult['value'] = null;
-  const names: string[] = [];
   const values: EvaluationResult[] = [];
   for (const sub of expr.args.value) {
     const result = getValue(sub, state);
-    names.push(result.name ?? '');
     values.push(result);
     if (result.err) {
       err = result.err;
@@ -37,12 +35,7 @@ export function coalesce(
     }
   }
   const { type } = unionType(values);
-  return {
-    err,
-    name: `COALESCE(${names.join(', ')}`,
-    value: unionValue(value, type),
-    type,
-  };
+  return { err, value: unionValue(value, type), type };
 }
 export function ifnull(
   expr: Function,
@@ -59,12 +52,7 @@ export function ifnull(
   }
   const value = arg1.value !== null ? arg1.value : arg2.value;
   const { type } = unionType([arg1, arg2]);
-  return {
-    err: null,
-    name: `IFNULL(${arg1.name}, ${arg2.name})`,
-    value: unionValue(value, type),
-    type,
-  };
+  return { err: null, value: unionValue(value, type), type };
 }
 export function ifFunc(
   expr: Function,
@@ -93,24 +81,19 @@ export function ifFunc(
       value = convertDateTime({ value, timeZone: state.session.timeZone });
     }
   }
-  return {
-    err,
-    name: `IF(${condition.name}, ${trueValue.name}, ${falseValue.name})`,
-    value: unionValue(value, type),
-    type,
-  };
+  return { err, value: unionValue(value, type), type };
 }
 export function greatest(
   expr: Function,
   state: EvaluationState
 ): EvaluationResult {
-  return _compare(expr, state, 'GREATEST', _gtList, (d) => d > 0, true);
+  return _compare(expr, state, _gtList, (d) => d > 0, true);
 }
 export function least(
   expr: Function,
   state: EvaluationState
 ): EvaluationResult {
-  return _compare(expr, state, 'LEAST', _ltList, (d) => d < 0, false);
+  return _compare(expr, state, _ltList, (d) => d < 0, false);
 }
 
 interface Comparable<T> {
@@ -289,20 +272,17 @@ type NativeCompareFunction = (delta: number | bigint) => boolean;
 export function _compare(
   expr: Function,
   state: EvaluationState,
-  functionName: string,
   dateCompare: typeof _ltList,
   nativeCompare: NativeCompareFunction,
   tieTakesLater = false
 ): EvaluationResult {
   assertArgCount(expr, 2, Infinity);
   let value: EvaluationResult['value'];
-  const names: string[] = [];
 
   const values = expr.args.value.map((sub) => getValue(sub, state));
   const collation = getExprCollation(expr.args.value, state);
 
   for (const sub of values) {
-    names.push(sub.name ?? '');
     if (sub.err) {
       return sub;
     }
@@ -426,7 +406,6 @@ export function _compare(
     err: null,
     value: unionValue(value, type === 'json' ? 'string' : type),
     type: type === 'json' ? 'string' : type,
-    name: `${functionName}(${names.join(', ')})`,
     decimals,
   };
 }

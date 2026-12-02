@@ -30,7 +30,6 @@ export function isnull(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `ISNULL(${result.name})`;
   result.type = 'longlong';
   if (!result.err) {
     result.value = result.value === null ? 1 : 0;
@@ -43,7 +42,6 @@ export function sleep(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `SLEEP(${result.name})`;
   const sleep_ms = convertNum(result.value);
   if (sleep_ms !== null && sleep_ms > 0) {
     result.sleep_ms = sleep_ms * 1000;
@@ -56,7 +54,6 @@ export function sleep(
 export function not(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `NOT(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     const num = convertNum(result.value);
@@ -96,12 +93,7 @@ export function values(
   assertArgCount(expr, 1);
   const column = String((expr.args.value[0] as { column: string }).column);
   const cell = state.insertRow?.[column.toLowerCase()];
-  return {
-    err: null,
-    name: `VALUES(${column})`,
-    type: cell?.type ?? 'null',
-    value: cell?.value ?? null,
-  };
+  return { err: null, type: cell?.type ?? 'null', value: cell?.value ?? null };
 }
 
 function _lockRequest(

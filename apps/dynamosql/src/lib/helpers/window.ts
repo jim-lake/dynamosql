@@ -45,7 +45,6 @@ interface LeadPlan {
 
 interface AggregatePlan {
   node: WindowNode;
-  name: string;
   aggregate: NonNullable<(typeof AggregateFunctions)[string]>;
 }
 
@@ -160,7 +159,7 @@ export async function* applyWindows(params: {
       if (!aggregate || !bare) {
         throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
       }
-      aggregatePlans.push({ node, name, aggregate });
+      aggregatePlans.push({ node, aggregate });
     }
   }
 
@@ -253,7 +252,6 @@ export async function* applyWindows(params: {
     if (result.err) {
       throw new SQLError(result.err);
     }
-    result.name = `${result.name ?? plan.name + '()'} OVER ()`;
     state.windowValues.set(plan.node, result);
   }
   for (const plan of rankPlans) {

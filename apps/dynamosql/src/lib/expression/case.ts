@@ -72,5 +72,5 @@ export function caseExpr(expr: Case, state: EvaluationState): EvaluationResult {
           timeZone: state.session.timeZone,
         })
       : unionValue(chosen?.value ?? null, type);
-  return { err: null, name: 'CASE', value, type };
+  return { err: null, value, type };
 }

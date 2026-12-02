@@ -70,7 +70,6 @@ export function find_in_set(
   assertArgCount(expr, 2);
   const str_result = getValue(expr.args.value[0], state);
   const strlist_result = getValue(expr.args.value[1], state);
-  const name = `FIND_IN_SET(${str_result.name}, ${strlist_result.name})`;
 
   const err = str_result.err ?? strlist_result.err ?? null;
   if (err) {
@@ -91,7 +90,7 @@ export function find_in_set(
     }
   }
 
-  return { err: null, name, value, type: 'longlong' };
+  return { err: null, value, type: 'longlong' };
 }
 
 export function make_set(

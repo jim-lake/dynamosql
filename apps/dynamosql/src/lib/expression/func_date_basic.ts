@@ -1,5 +1,5 @@
 import { assertArgCount, assertArgCountParse } from '../helpers/arg_count';
-import { getFunctionName, dependsOnRow } from '../helpers/ast_helper';
+import { dependsOnRow } from '../helpers/ast_helper';
 import { dateFormat } from '../helpers/date_format';
 import { getDecimals } from '../helpers/decimals';
 import {
@@ -20,7 +20,6 @@ import type { Function } from 'node-sql-parser/build/mysql';
 export function now(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCount(expr, 0, 1);
   let decimals = 0;
-  let name = 'NOW()';
   if (expr.args.value[0]) {
     const firstArg = expr.args.value[0];
     if ('type' in firstArg && firstArg.type === 'bool') {
@@ -39,13 +38,11 @@ export function now(expr: Function, state: EvaluationState): EvaluationResult {
     } else if (decimals > 6) {
       return { err: 'ER_TOO_BIG_PRECISION', type: 'datetime', value: null };
     }
-    name = `NOW(${result.name ?? ''})`;
   }
   return {
     err: null,
     type: 'datetime',
     value: new SQLDateTime({ time: state.session.timestamp, decimals }),
-    name,
   };
 }
 export function from_unixtime(
@@ -56,9 +53,6 @@ export function from_unixtime(
   const result = getValue(expr.args.value[0], state);
   const formatArg = expr.args.value[1];
   const format = formatArg === undefined ? null : getValue(formatArg, state);
-  result.name = format
-    ? `FROM_UNIXTIME(${result.name}, ${format.name})`
-    : `FROM_UNIXTIME(${result.name})`;
   result.type = 'datetime';
   if (!result.err && result.value !== null) {
     const unix_time = convertNum(result.value);
@@ -94,7 +88,6 @@ export function from_unixtime(
 export function date(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCountParse(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `DATE(${result.name})`;
   result.type = 'date';
   if (!result.err && result.value !== null) {
     result.value = convertDate({
@@ -113,9 +106,7 @@ export function curdate(
     time: state.session.timestamp,
     timeZone: state.session.timeZone,
   });
-  const name =
-    getFunctionName(expr.name) === 'CURDATE' ? 'CURDATE()' : 'CURRENT_DATE';
-  return { err: null, value, name, type: 'date' };
+  return { err: null, value, type: 'date' };
 }
 export function unix_timestamp(
   expr: Function,
@@ -124,7 +115,6 @@ export function unix_timestamp(
   assertArgCount(expr, 0, 1);
   const result: EvaluationResult = {
     err: null,
-    name: `UNIX_TIMESTAMP()`,
     type: 'longlong',
     value: BigInt(Math.floor(state.session.timestamp)),
   };
@@ -133,7 +123,6 @@ export function unix_timestamp(
     if (val.err) {
       return val;
     }
-    result.name = `UNIX_TIMESTAMP(${val.name})`;
     if (val.value === null) {
       result.value = null;
     } else {
@@ -177,7 +166,6 @@ export function unix_timestamp(
 export function year(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCountParse(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `YEAR(${result.name})`;
   result.type = 'year';
   if (!result.err && result.value !== null) {
     const dt = convertDateTime({
@@ -194,7 +182,6 @@ export function month(
 ): EvaluationResult {
   assertArgCountParse(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `MONTH(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     const dt = convertDateTime({
@@ -208,7 +195,6 @@ export function month(
 export function day(expr: Function, state: EvaluationState): EvaluationResult {
   assertArgCountParse(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `DAY(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     const dt = convertDateTime({
@@ -225,7 +211,6 @@ export function dayofweek(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `DAYOFWEEK(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     const dt = convertDateTime({
@@ -242,7 +227,6 @@ export function dayofyear(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `DAYOFYEAR(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     const dt = convertDateTime({
@@ -267,7 +251,6 @@ export function weekday(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `WEEKDAY(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     const dt = convertDateTime({
@@ -289,7 +272,6 @@ export function quarter(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `QUARTER(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     const dt = convertDateTime({
@@ -310,7 +292,6 @@ export function utc_date(
   assertArgCount(expr, 0);
   return {
     err: null,
-    name: 'UTC_DATE()',
     value: new SQLDate({ time: state.session.timestamp, timeZone: 'UTC' }),
     type: 'date',
   };
@@ -325,8 +306,7 @@ export function utc_timestamp(
   const arg = Array.isArray(args) && args.length > 0 ? args[0] : undefined;
   const result = arg
     ? getValue(arg, state)
-    : { err: null, value: undefined, type: 'null' as const, name: '' };
-  result.name = 'UTC_TIMESTAMP()';
+    : { err: null, value: undefined, type: 'null' as const };
   if (!result.err) {
     const decimals = typeof result.value === 'number' ? result.value : 0;
     if (decimals > 6) {
@@ -350,7 +330,6 @@ export function from_days(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `FROM_DAYS(${result.name})`;
   result.type = 'date';
   if (!result.err && result.value !== null) {
     const dayNum = convertNum(result.value);
@@ -374,7 +353,6 @@ export function to_days(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `TO_DAYS(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     const dt = convertDate({
@@ -397,7 +375,6 @@ export function to_seconds(
 ): EvaluationResult {
   assertArgCount(expr, 1);
   const result = getValue(expr.args.value[0], state);
-  result.name = `TO_SECONDS(${result.name})`;
   result.type = 'longlong';
   if (!result.err && result.value !== null) {
     const dt = convertDateTime({

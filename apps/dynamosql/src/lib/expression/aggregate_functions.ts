@@ -2,7 +2,6 @@ import { getFunctionName } from '../helpers/ast_helper';
 import { convertNum } from '../helpers/sql_conversion';
 import { SQLJson } from '../types/sql_json';
 
-import { aggregateName } from './aggregate_name';
 import { compareJsonOperands } from './compare';
 import { getValue } from './evaluate';
 import { json_arrayagg, json_objectagg } from './func_json_agg';
@@ -66,7 +65,6 @@ export function functionAsAggregate(expr: FunctionExpr): AggrFunc {
 function sum(expr: AggrFunc, state: EvaluationState): EvaluationResult {
   const { row, ...other } = state;
   const group = row && row.group ? row.group : [];
-  const name = aggregateName('SUM', [expr.args.expr], other);
   let err: EvaluationResult['err'] = null;
   let value: number | null = null;
   let type: EvaluationResult['type'] = 'number';
@@ -88,19 +86,17 @@ function sum(expr: AggrFunc, state: EvaluationState): EvaluationResult {
       value = (value ?? 0) + num;
     }
   }
-  return { err, value, type, name };
+  return { err, value, type };
 }
 function count(expr: AggrFunc, state: EvaluationState): EvaluationResult {
   const { row, ...other } = state;
   const group = row && row.group ? row.group : [];
   let err: EvaluationResult['err'] = null;
   let value = 0;
-  let name = 'COUNT(*)';
 
   if ('type' in expr.args.expr && expr.args.expr.type === 'star') {
     value = group.length;
   } else {
-    name = aggregateName('COUNT', [expr.args.expr], other);
     for (const group_row of group) {
       const result = getValue(expr.args.expr, { ...other, row: group_row });
       if (result.err) {
@@ -112,13 +108,12 @@ function count(expr: AggrFunc, state: EvaluationState): EvaluationResult {
       }
     }
   }
-  return { err, value, type: 'longlong', name };
+  return { err, value, type: 'longlong' };
 }
 
 function avg(expr: AggrFunc, state: EvaluationState): EvaluationResult {
   const { row, ...other } = state;
   const group = row && row.group ? row.group : [];
-  const name = aggregateName('AVG', [expr.args.expr], other);
   let err: EvaluationResult['err'] = null;
   let total = 0;
   let cnt = 0;
@@ -141,12 +136,11 @@ function avg(expr: AggrFunc, state: EvaluationState): EvaluationResult {
   }
   const value = cnt > 0 ? total / cnt : null;
   const type = value === null || hasString ? 'double' : 'number';
-  return { err, value, type, name };
+  return { err, value, type };
 }
 function min(expr: AggrFunc, state: EvaluationState): EvaluationResult {
   const { row, ...other } = state;
   const group = row && row.group ? row.group : [];
-  const name = aggregateName('MIN', [expr.args.expr], other);
   let err: EvaluationResult['err'] = null;
   let value: EvaluationResult['value'] = null;
   let type: EvaluationResult['type'] = 'null';
@@ -174,12 +168,11 @@ function min(expr: AggrFunc, state: EvaluationState): EvaluationResult {
       }
     }
   }
-  return { err, value, type, name };
+  return { err, value, type };
 }
 function max(expr: AggrFunc, state: EvaluationState): EvaluationResult {
   const { row, ...other } = state;
   const group = row && row.group ? row.group : [];
-  const name = aggregateName('MAX', [expr.args.expr], other);
   let err: EvaluationResult['err'] = null;
   let value: EvaluationResult['value'] = null;
   let type: EvaluationResult['type'] = 'null';
@@ -207,13 +200,12 @@ function max(expr: AggrFunc, state: EvaluationState): EvaluationResult {
       }
     }
   }
-  return { err, value, type, name };
+  return { err, value, type };
 }
 
 function stddev_pop(expr: AggrFunc, state: EvaluationState): EvaluationResult {
   const { row, ...other } = state;
   const group = row && row.group ? row.group : [];
-  const name = aggregateName('STDDEV_POP', [expr.args.expr], other);
   let err: EvaluationResult['err'] = null;
   const values: number[] = [];
 
@@ -239,13 +231,12 @@ function stddev_pop(expr: AggrFunc, state: EvaluationState): EvaluationResult {
     value = Math.sqrt(variance);
   }
 
-  return { err, value, type: 'double', name };
+  return { err, value, type: 'double' };
 }
 
 function stddev_samp(expr: AggrFunc, state: EvaluationState): EvaluationResult {
   const { row, ...other } = state;
   const group = row && row.group ? row.group : [];
-  const name = aggregateName('STDDEV_SAMP', [expr.args.expr], other);
   let err: EvaluationResult['err'] = null;
   const values: number[] = [];
 
@@ -271,13 +262,12 @@ function stddev_samp(expr: AggrFunc, state: EvaluationState): EvaluationResult {
     value = Math.sqrt(variance);
   }
 
-  return { err, value, type: 'double', name };
+  return { err, value, type: 'double' };
 }
 
 function var_pop(expr: AggrFunc, state: EvaluationState): EvaluationResult {
   const { row, ...other } = state;
   const group = row && row.group ? row.group : [];
-  const name = aggregateName('VAR_POP', [expr.args.expr], other);
   let err: EvaluationResult['err'] = null;
   const values: number[] = [];
 
@@ -302,13 +292,12 @@ function var_pop(expr: AggrFunc, state: EvaluationState): EvaluationResult {
       values.length;
   }
 
-  return { err, value, type: 'double', name };
+  return { err, value, type: 'double' };
 }
 
 function var_samp(expr: AggrFunc, state: EvaluationState): EvaluationResult {
   const { row, ...other } = state;
   const group = row && row.group ? row.group : [];
-  const name = aggregateName('VAR_SAMP', [expr.args.expr], other);
   let err: EvaluationResult['err'] = null;
   const values: number[] = [];
 
@@ -333,13 +322,12 @@ function var_samp(expr: AggrFunc, state: EvaluationState): EvaluationResult {
       (values.length - 1);
   }
 
-  return { err, value, type: 'double', name };
+  return { err, value, type: 'double' };
 }
 
 function bit_and(expr: AggrFunc, state: EvaluationState): EvaluationResult {
   const { row, ...other } = state;
   const group = row && row.group ? row.group : [];
-  const name = aggregateName('BIT_AND', [expr.args.expr], other);
   let err: EvaluationResult['err'] = null;
   let value: bigint | null = (1n << 64n) - 1n;
 
@@ -360,13 +348,12 @@ function bit_and(expr: AggrFunc, state: EvaluationState): EvaluationResult {
     }
   }
 
-  return { err, value: Number(value), type: 'longlong', name };
+  return { err, value: Number(value), type: 'longlong' };
 }
 
 function bit_or(expr: AggrFunc, state: EvaluationState): EvaluationResult {
   const { row, ...other } = state;
   const group = row && row.group ? row.group : [];
-  const name = aggregateName('BIT_OR', [expr.args.expr], other);
   let err: EvaluationResult['err'] = null;
   let value: bigint | null = 0n;
 
@@ -387,13 +374,12 @@ function bit_or(expr: AggrFunc, state: EvaluationState): EvaluationResult {
     }
   }
 
-  return { err, value: Number(value), type: 'longlong', name };
+  return { err, value: Number(value), type: 'longlong' };
 }
 
 function bit_xor(expr: AggrFunc, state: EvaluationState): EvaluationResult {
   const { row, ...other } = state;
   const group = row && row.group ? row.group : [];
-  const name = aggregateName('BIT_XOR', [expr.args.expr], other);
   let err: EvaluationResult['err'] = null;
   let value: bigint | null = 0n;
 
@@ -414,7 +400,7 @@ function bit_xor(expr: AggrFunc, state: EvaluationState): EvaluationResult {
     }
   }
 
-  return { err, value: Number(value), type: 'longlong', name };
+  return { err, value: Number(value), type: 'longlong' };
 }
 
 export const methods: Record<

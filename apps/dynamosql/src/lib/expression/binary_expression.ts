@@ -37,7 +37,6 @@ function isExprList(
 function and(expr: Binary, state: EvaluationState): EvaluationResult {
   const left = getValue(expr.left, state);
   let err = left.err;
-  let name = left.name + ' AND ';
   let value: number | null = 0;
   if (!err) {
     value = convertTruthValue(left.value);
@@ -50,15 +49,13 @@ function and(expr: Binary, state: EvaluationState): EvaluationResult {
       } else {
         value = rightBool && value;
       }
-      name = left.name + ' AND ' + right.name;
     }
   }
-  return { err, value, name, type: 'bool' };
+  return { err, value, type: 'bool' };
 }
 function or(expr: Binary, state: EvaluationState): EvaluationResult {
   const left = getValue(expr.left, state);
   let err = left.err;
-  let name = left.name + ' OR ';
   let value: number | null = 1;
   if (!err) {
     value = convertTruthValue(left.value);
@@ -71,16 +68,14 @@ function or(expr: Binary, state: EvaluationState): EvaluationResult {
       } else if (value !== null) {
         value = result;
       }
-      name = left.name + ' OR ' + right.name;
     }
   }
-  return { err, value, name, type: 'bool' };
+  return { err, value, type: 'bool' };
 }
 function xor(expr: Binary, state: EvaluationState): EvaluationResult {
   const left = getValue(expr.left, state);
   const right = getValue(expr.right, state);
   const err = left.err ?? right.err;
-  const name = left.name + ' XOR ' + right.name;
   let value: number | null = 1;
   if (!err) {
     const right_bool = convertTruthValue(right.value);
@@ -91,7 +86,7 @@ function xor(expr: Binary, state: EvaluationState): EvaluationResult {
       value = right_bool ^ left_bool;
     }
   }
-  return { err, value, name, type: 'bool' };
+  return { err, value, type: 'bool' };
 }
 
 function is(expr: Binary, state: EvaluationState): EvaluationResult {
@@ -110,19 +105,16 @@ function _is(
   const result = getValue(expr.left, state);
   const rightExpr = expr.right;
   let right;
-  let right_name;
 
   // Check if rightExpr is a Value type with null, true, or false
   if ('type' in rightExpr && rightExpr.type === 'null') {
     right = null;
-    right_name = 'NULL';
   } else if (
     'type' in rightExpr &&
     rightExpr.type === 'origin' &&
     String(rightExpr.value).toUpperCase() === 'UNKNOWN'
   ) {
     right = null;
-    right_name = 'UNKNOWN';
   } else if (
     'type' in rightExpr &&
     rightExpr.type === 'bool' &&
@@ -130,7 +122,6 @@ function _is(
     rightExpr.value
   ) {
     right = true;
-    right_name = 'TRUE';
   } else if (
     'type' in rightExpr &&
     rightExpr.type === 'bool' &&
@@ -138,11 +129,9 @@ function _is(
     !rightExpr.value
   ) {
     right = false;
-    right_name = 'FALSE';
   } else {
     result.err ??= { err: 'syntax_err', args: [op] };
   }
-  result.name = `${result.name} ${op} ${right_name}`;
   if (!result.err) {
     if (right === null) {
       result.value = right === result.value ? 1 : 0;
@@ -165,7 +154,6 @@ function like(expr: Binary, state: EvaluationState): EvaluationResult {
   const left = getValue(expr.left, state);
   const right = getValue(expr.right, state);
   const err = left.err ?? right.err;
-  const name = (left.name ?? '') + ' LIKE ' + (right.name ?? '');
   let value: number | null = 0;
   if (!err) {
     if (left.value === null || right.value === null) {
@@ -179,11 +167,10 @@ function like(expr: Binary, state: EvaluationState): EvaluationResult {
       value = regex.test(String(left.value)) ? 1 : 0;
     }
   }
-  return { err, value, name, type: 'bool' };
+  return { err, value, type: 'bool' };
 }
 function notLike(expr: Binary, state: EvaluationState): EvaluationResult {
   const result = like(expr, state);
-  result.name = result.name?.replace(' LIKE ', ' NOT LIKE ') ?? '';
   if (result.value !== null) {
     result.value = result.value ? 0 : 1;
   }
@@ -205,7 +192,6 @@ function between(expr: Binary, state: EvaluationState): EvaluationResult {
     return {
       err: { err: 'syntax_err', args: ['BETWEEN'] },
       value: null,
-      name: '',
       type: 'bool',
     };
   }
@@ -223,7 +209,6 @@ function between(expr: Binary, state: EvaluationState): EvaluationResult {
     return {
       err: { err: 'syntax_err', args: ['BETWEEN'] },
       value: null,
-      name: '',
       type: 'bool',
     };
   }
@@ -238,14 +223,12 @@ function between(expr: Binary, state: EvaluationState): EvaluationResult {
     return max_result;
   }
 
-  const name = `${value_result.name} BETWEEN ${min_result.name} AND ${max_result.name}`;
-
   if (
     value_result.value === null ||
     min_result.value === null ||
     max_result.value === null
   ) {
-    return { err: null, value: null, name, type: 'bool' };
+    return { err: null, value: null, type: 'bool' };
   }
 
   // Use >= and <= comparison logic
@@ -254,7 +237,7 @@ function between(expr: Binary, state: EvaluationState): EvaluationResult {
     state
   );
   if (gte_result.err || gte_result.value === null) {
-    return { err: gte_result.err, value: null, name, type: 'bool' };
+    return { err: gte_result.err, value: null, type: 'bool' };
   }
 
   const lte_result = lte(
@@ -262,16 +245,15 @@ function between(expr: Binary, state: EvaluationState): EvaluationResult {
     state
   );
   if (lte_result.err || lte_result.value === null) {
-    return { err: lte_result.err, value: null, name, type: 'bool' };
+    return { err: lte_result.err, value: null, type: 'bool' };
   }
 
   const value = gte_result.value && lte_result.value ? 1 : 0;
-  return { err: null, value, name, type: 'bool' };
+  return { err: null, value, type: 'bool' };
 }
 
 function notBetween(expr: Binary, state: EvaluationState): EvaluationResult {
   const result = between(expr, state);
-  result.name = result.name?.replace(' BETWEEN ', ' NOT BETWEEN ') ?? '';
   if (result.value !== null) {
     result.value = result.value ? 0 : 1;
   }

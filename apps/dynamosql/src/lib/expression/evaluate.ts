@@ -72,7 +72,6 @@ export interface EvaluationValue {
 }
 export interface EvaluationResult extends EvaluationValue {
   err: ConstructorParameters<typeof SQLError>[0] | null;
-  name?: string;
   decimals?: number;
   sleep_ms?: number;
 }
@@ -131,7 +130,6 @@ function _windowValue(expr: unknown, state: EvaluationState): EvaluationResult {
       err: { err: 'ER_NOT_SUPPORTED_YET' },
       type: 'null',
       value: undefined,
-      name: undefined,
     };
   }
   return { ...stored };
@@ -211,12 +209,7 @@ export function getValue(
   state: EvaluationState
 ): EvaluationResult {
   const { session, row, tableInfoMap } = state;
-  let result: EvaluationResult = {
-    err: null,
-    type: 'null',
-    value: undefined,
-    name: undefined,
-  };
+  let result: EvaluationResult = { err: null, type: 'null', value: undefined };
 
   if (!expr) {
     // no expression results in undefined
@@ -268,23 +261,18 @@ export function getValue(
         result.type = 'longlong';
       }
     } else if (type === 'double_quote_string') {
-      result.name = `"${expr.value}"`;
       result.value = unescapeLiteral(String(expr.value), '"');
     } else if (type === 'single_quote_string') {
-      result.name = `'${expr.value}'`;
       result.value = unescapeLiteral(String(expr.value), "'");
     } else if (type === 'null') {
       result.value = null;
-      result.name = 'NULL';
     } else if (type === 'bool') {
       result.value = expr.value ? 1 : 0;
-      result.name = expr.value ? 'TRUE' : 'FALSE';
       result.type = 'bool';
     } else if (type === 'hex_string' || type === 'full_hex_string') {
       const value = expr.value;
       if (typeof value === 'string') {
         result.value = Buffer.from(value, 'hex');
-        result.name = 'x' + value.slice(0, 10);
       }
       result.type = 'buffer';
     }
@@ -301,10 +289,8 @@ export function getValue(
       result = _windowValue(expr, state);
     } else if (isAggregateNode(expr) && aggregate) {
       result = aggregate(functionAsAggregate(expr), state);
-      result.name ??= funcName + '()';
     } else if (typeof func === 'function') {
       result = func(expr, state);
-      result.name ??= funcName + '()';
     } else {
       logger.trace('expression.getValue: unknown function:', funcName);
       result.err = { err: 'ER_SP_DOES_NOT_EXIST', args: [funcName] };
@@ -316,7 +302,6 @@ export function getValue(
       result = _windowValue(expr, state);
     } else if (func) {
       result = func(expr, state);
-      result.name ??= funcName + '()';
     } else {
       logger.trace('expression.getValue: unknown aggregate:', funcName);
       result.err = { err: 'ER_SP_DOES_NOT_EXIST', args: [funcName] };
@@ -325,7 +310,6 @@ export function getValue(
     const func = BinaryExpression[expr.operator.toLowerCase()];
     if (func) {
       result = func(expr, state);
-      result.name ??= expr.operator;
     } else {
       logger.trace(
         'expression.getValue: unknown binary operator:',
@@ -337,7 +321,6 @@ export function getValue(
     const func = UnaryExpression[expr.operator.toLowerCase()];
     if (func) {
       result = func(expr, state);
-      result.name ??= expr.operator;
     } else {
       logger.trace(
         'expression.getValue: unknown unanary operator:',
@@ -351,7 +334,6 @@ export function getValue(
     const func = Cast[dataType.toLowerCase()];
     if (func) {
       result = func(expr, state);
-      result.name ??= `CAST(? AS ${dataType})`;
     } else {
       logger.trace('expression.getValue: unknown cast type:', dataType);
       result.err = { err: 'ER_SP_DOES_NOT_EXIST', args: [dataType] };
@@ -360,7 +342,6 @@ export function getValue(
     const { prefix, members } = expr;
     const scope = members.length > 0 ? expr.name.toLowerCase() : '';
     const name = members[0] ?? expr.name;
-    result.name = prefix + (scope ? scope + '.' : '') + name;
     if (prefix === '@@') {
       let val: EvaluationValue | undefined;
       if (scope === 'session') {
@@ -416,7 +397,6 @@ export function getValue(
             err: { err: 'ER_OPERAND_COLUMNS', args: ['1'] },
             value: undefined,
             type: 'null' as const,
-            name: undefined,
           }
         : getValue(right, state);
     if (rightResult.err) {
@@ -431,15 +411,12 @@ export function getValue(
         });
         result.value = rightResult.value;
         result.type = rightResult.type;
-        result.name = `@${name} := ${rightResult.name}`;
       } else {
         result.err = { err: 'syntax_err', args: [':='] };
       }
     }
   } else if (isColumnRef(expr)) {
     const col_name = String(expr.column);
-
-    result.name = col_name;
     const refInfo = state.columnRefMap?.get(expr);
     if (row && refInfo?.resultIndex !== undefined && refInfo.resultIndex >= 0) {
       const output_result = row.result
@@ -508,9 +485,6 @@ export function getValue(
     } else {
       result.type = 'string';
     }
-  }
-  if (result.name === undefined && result.value !== undefined) {
-    result.name = String(result.value);
   }
   return result;
 }
