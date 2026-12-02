@@ -409,7 +409,8 @@ async function _evaluateReturn(
       right?: { type?: string };
     };
     const isStringLiteral =
-      expr.type === 'single_quote_string' || expr.type === 'double_quote_string';
+      expr.type === 'single_quote_string' ||
+      expr.type === 'double_quote_string';
     if (isStringLiteral) {
       column.result.name ??= String(
         Expression.getValue(column.expr, state).value

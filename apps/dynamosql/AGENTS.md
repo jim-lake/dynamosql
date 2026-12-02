@@ -74,6 +74,7 @@ After any code change, run `npm run ts:check && npm run lint`, then `npm test`. 
 - Memory engine design gaps are documented in `../../MEMORY_ENGINE.md`.
 - The memory engine should not have design gaps in general.
 - Mocha timeout is 15 seconds per test.
+- Any test that creates a raw (`_dynamodb`) table, via `.sql` files, `runDynamoTests`, or hand-written `.test.ts`/`.test.js`, MUST be marked slow so it only runs under `TEST_RUN_SLOW`. Raw `CREATE`/`DROP TABLE` takes 4-12 seconds per statement and dominates suite time. Pass `true` as the fourth `runTests` argument, `slow: true` to `runDynamoTests`, or skip in `before` when `TEST_RUN_SLOW` is unset. `TEMPORARY` and memory-engine tables are not raw tables. The default `npm test` must stay under about 1 minute.
 - Test directories: `select/`, `insert/`, `update/`, `delete/`, `replace/`, `join/`, `expression/`, `ddl/`, `memory/`, `client_opts/`, `unit_misc/`, `setup/`.
 - Each feature directory holds `.sql` query files and `.test.js` or `.test.ts` files that compare results. Follow the pattern of the neighboring tests.
 - Before each `runTests` suite runs, `test/test_sql_helper.ts` sets the same session `sql_mode` on both MySQL and DynamoSQL: `STRICT_TRANS_TABLES,STRICT_ALL_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,TRADITIONAL,NO_ENGINE_SUBSTITUTION`. Test SQL therefore runs in strict mode unless a statement changes `sql_mode` itself. Manual `query:mysql` and `query:session` runs do not set this, so they use the server default (MySQL 8.4 defaults to strict).

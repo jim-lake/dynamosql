@@ -26,11 +26,12 @@ describe('DDL', function () {
     { timeout: 30000, verify_field_types: true },
     true
   );
-  runTests('ctas_error.sql', path.join(__dirname, 'ctas_error.sql'), {
-    allowedErrors: 'SAME_CODE',
-    timeout: 30000,
-    verify_field_types: true,
-  });
+  runTests(
+    'ctas_error.sql',
+    path.join(__dirname, 'ctas_error.sql'),
+    { allowedErrors: 'SAME_CODE', timeout: 30000, verify_field_types: true },
+    true
+  );
   runTests(
     'alter.sql',
     path.join(__dirname, 'alter.sql'),

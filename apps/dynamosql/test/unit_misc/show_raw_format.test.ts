@@ -21,10 +21,13 @@ async function runQuery(
   });
 }
 
-describe('SHOW on raw (_dynamodb) tables', () => {
+describe('SHOW on raw (_dynamodb) tables', function () {
   let conn: ReturnType<typeof DynamoSQL.createConnection>;
 
-  before(async () => {
+  before(async function () {
+    if (!process.env.TEST_RUN_SLOW) {
+      return this.skip();
+    }
     conn = DynamoSQL.createConnection({ namespace: testNamespace() });
     await runQuery(conn, `DROP TABLE IF EXISTS _dynamodb.${TABLE}`);
     await runQuery(
@@ -35,9 +38,11 @@ describe('SHOW on raw (_dynamodb) tables', () => {
 
   after(async () => {
     try {
-      await runQuery(conn, `DROP TABLE IF EXISTS _dynamodb.${TABLE}`);
+      if (conn) {
+        await runQuery(conn, `DROP TABLE IF EXISTS _dynamodb.${TABLE}`);
+      }
     } finally {
-      conn.destroy();
+      conn?.destroy();
     }
   });
 
