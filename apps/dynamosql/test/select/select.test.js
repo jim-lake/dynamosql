@@ -5,6 +5,9 @@ describe('Select', function () {
   runTests('select.sql', path.join(__dirname, 'select.sql'), {
     verify_field_types: true,
   });
+  runTests('from_dual.sql', path.join(__dirname, 'from_dual.sql'), {
+    allowedErrors: 'NONE',
+  });
   runTests('sort.sql', path.join(__dirname, 'sort.sql'), {
     verify_field_types: true,
   });

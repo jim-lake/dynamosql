@@ -16,7 +16,7 @@ Source: MySQL 8.4 Reference Manual, chapter 15 (SQL statements), chapter 11 (lan
 | Feature                                                   | Supported | Notes                                                                       |
 | :-------------------------------------------------------- | :-------: | --------------------------------------------------------------------------- |
 | `SELECT` without `FROM`                                   |    ✅     | `client_opts/multiple_statements.sql`                                       |
-| `FROM DUAL`                                               |    ❌     | `Invalid from clause`. See `MYSQL_GAPS.md`.                                 |
+| `FROM DUAL`                                               |    ✅     | `select/from_dual.sql`|
 | `SELECT ALL`                                              |    ❌     |                                                                             |
 | `SELECT DISTINCT`                                         |    ✅     | `select/distinct.sql`                                                       |
 | `SELECT DISTINCTROW`                                      |    ❌     |                                                                             |

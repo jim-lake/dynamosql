@@ -21,7 +21,7 @@ import {
   referencedResultIndexes,
 } from './helpers/row_pipeline';
 import { sort } from './helpers/sort';
-import { convertNum } from './helpers/sql_conversion';
+import { convertNum, convertTruthValue } from './helpers/sql_conversion';
 import { iterUnion } from './helpers/union';
 import { applyWindows, hasWindow } from './helpers/window';
 
@@ -172,6 +172,14 @@ async function _iterQuery(
   if (ast.type === 'select' && ast._next) {
     return iterUnion({ ...params, ast }, _iterQuery);
   }
+  if (
+    ast.type === 'select' &&
+    Array.isArray(ast.from) &&
+    ast.from.length === 1 &&
+    (ast.from[0] as { type?: string }).type === 'dual'
+  ) {
+    ast.from = null;
+  }
   const subqueryValues: SubqueryValues = new Map();
   await _collectScalarSubqueries(ast.where, params, subqueryValues);
   if (ast.type === 'select') {
@@ -299,7 +307,17 @@ async function _evaluateReturn(
     from && Array.isArray(from)
       ? formJoin({ sourceMap, from, where, state })
       : (async function* () {
-          yield [{ source: new Map(), result: null, group: null }];
+          const row = { source: new Map(), result: null, group: null };
+          if (where) {
+            const result = Expression.getValue(where, { ...state, row });
+            if (result.err) {
+              throw new SQLError(result.err);
+            }
+            if (!convertTruthValue(result.value)) {
+              return;
+            }
+          }
+          yield [row];
         })();
 
   let group_iter: AsyncIterable<SourceRow[]>;
