@@ -3,7 +3,8 @@ import { Types } from '../types';
 
 import * as Expression from './expression';
 import { getExprMysqlType } from './expression/mysql_type';
-import { dependsOnRow, walkColumnRefs } from './helpers/ast_helper';
+import { getExprName } from './expression/name';
+import { walkColumnRefs } from './helpers/ast_helper';
 import { resolveReferences } from './helpers/column_ref_helper';
 import { createConvertKeyNullable } from './helpers/convert_key_nullable';
 import { loadFromSources } from './helpers/from_sources';
@@ -23,7 +24,6 @@ import { sort } from './helpers/sort';
 import { convertNum } from './helpers/sql_conversion';
 import { iterUnion } from './helpers/union';
 import { applyWindows, hasWindow } from './helpers/window';
-import { LockValueRequiredError } from './lock';
 
 import type { Session } from '../session';
 import type { FieldInfo } from '../types';
@@ -412,22 +412,10 @@ async function _evaluateReturn(
       left?: { prefix?: string; name?: string };
       right?: { type?: string };
     };
-    const isStringLiteral =
-      expr.type === 'single_quote_string' ||
-      expr.type === 'double_quote_string';
-    if (isStringLiteral) {
-      column.result.name ??= String(
-        Expression.getValue(column.expr, state).value
-      );
-    } else if (column.result.name === undefined && !dependsOnRow(column.expr)) {
-      try {
-        column.result.name = Expression.getValue(column.expr, state).name;
-      } catch (err: unknown) {
-        if (!(err instanceof LockValueRequiredError)) {
-          throw err;
-        }
-      }
-    }
+    column.result.name ??=
+      expr.type === 'single_quote_string' || expr.type === 'double_quote_string'
+        ? String(Expression.getValue(column.expr, state).value)
+        : getExprName(column.expr, state);
     const assignedInfo =
       expr.type === 'var' && expr.prefix === '@'
         ? assignedVars.get(expr.name ?? '')
@@ -536,7 +524,6 @@ async function _evaluateReturn(
           if (!result) {
             continue;
           }
-          column.result.name ??= result.name;
           if (result.value === null) {
             column.result.nullable = true;
           }
