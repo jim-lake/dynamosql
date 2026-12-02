@@ -412,10 +412,7 @@ async function _evaluateReturn(
       left?: { prefix?: string; name?: string };
       right?: { type?: string };
     };
-    column.result.name ??=
-      expr.type === 'single_quote_string' || expr.type === 'double_quote_string'
-        ? String(Expression.getValue(column.expr, state).value)
-        : getExprName(column.expr, state);
+    column.result.name ??= getExprName(column.expr, state);
     const assignedInfo =
       expr.type === 'var' && expr.prefix === '@'
         ? assignedVars.get(expr.name ?? '')
