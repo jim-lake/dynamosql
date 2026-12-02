@@ -84,7 +84,8 @@ export function from_unixtime(
       result.value instanceof SQLDateTime && format.value !== null
         ? dateFormat(
             result.value.toDate(state.session.timeZone),
-            String(format.value)
+            String(format.value),
+            result.value.getFraction()
           )
         : null;
   }

@@ -34,7 +34,8 @@ export function date_format(
     if (dt) {
       value = dateFormat(
         dt.toDate(state.session.timeZone),
-        String(format.value)
+        String(format.value),
+        dt.getFraction()
       );
     } else {
       value = null;

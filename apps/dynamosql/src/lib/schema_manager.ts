@@ -135,18 +135,22 @@ interface DropDatabaseParams {
   session: Session;
   database: string;
   dynamodb: DynamoDBClient;
+  ifExists?: boolean;
 }
 export async function dropDatabase(
   params: DropDatabaseParams
 ): Promise<number> {
-  const { session, database } = params;
+  const { session, database, ifExists } = params;
   const database_lc = database.toLowerCase();
   if (BUILT_IN[database_lc]) {
     throw new SQLError('database_no_drop_builtin');
   } else {
     const schema = g_schemaMap.get(database_lc);
     if (!schema) {
-      throw new SQLError({ err: 'db_not_found', args: [database] });
+      if (ifExists) {
+        return 0;
+      }
+      throw new SQLError({ err: 'db_drop_not_found', args: [database] });
     }
     session.deleteTempTablesForDatabase(database_lc);
     const table_count = schema.tables.size;

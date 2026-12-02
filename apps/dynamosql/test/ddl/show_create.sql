@@ -11,3 +11,33 @@ CREATE TEMPORARY TABLE show_create_probe (
 ) ENGINE=MEMORY;
 SHOW CREATE TABLE show_create_probe;
 DROP TEMPORARY TABLE show_create_probe;
+DROP TABLE IF EXISTS show_create_defaults;
+CREATE TEMPORARY TABLE show_create_defaults (
+  i INT NOT NULL,
+  j INT NOT NULL DEFAULT 5,
+  neg INT NOT NULL DEFAULT -7,
+  s VARCHAR(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT 'abc',
+  quoted VARCHAR(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT 'it''s',
+  slashed VARCHAR(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT 'a\\b',
+  dec_default DECIMAL(10,2) DEFAULT 1.5,
+  dbl DOUBLE DEFAULT 2.5,
+  flag BOOLEAN DEFAULT TRUE,
+  nullable_default INT DEFAULT 5,
+  explicit_null INT DEFAULT NULL,
+  plain_null INT,
+  d DATE DEFAULT '2024-01-02',
+  dt DATETIME DEFAULT '2024-01-02 03:04:05',
+  dt3 DATETIME(3) NOT NULL DEFAULT '2024-01-02 03:04:05.123',
+  t TIME DEFAULT '10:11:12',
+  dec0 DECIMAL(5,0) NOT NULL DEFAULT 3
+) ENGINE=MEMORY;
+SHOW CREATE TABLE show_create_defaults;
+DROP TEMPORARY TABLE show_create_defaults;
+DROP TABLE IF EXISTS show_create_src;
+DROP TABLE IF EXISTS show_create_ctas;
+CREATE TEMPORARY TABLE show_create_src (a INT NOT NULL, b VARCHAR(5) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT 'q', c DECIMAL(6,1) DEFAULT 2) ENGINE=MEMORY;
+INSERT INTO show_create_src VALUES (1, 'x', 3.25);
+CREATE TEMPORARY TABLE show_create_ctas ENGINE=MEMORY AS SELECT a, b, c, 0 AS z, NULL AS nn, 7 AS k FROM show_create_src;
+SHOW CREATE TABLE show_create_ctas;
+DROP TEMPORARY TABLE show_create_ctas;
+DROP TEMPORARY TABLE show_create_src;

@@ -4,6 +4,7 @@ import { COLLATIONS } from '../constants/mysql';
 import { SQLError } from '../error';
 
 import { getExprCollation } from './expression/collation/collation_expression';
+import { unescapeLiteral } from './expression/evaluate';
 import { getExprMysqlType } from './expression/mysql_type';
 import {
   getDatabaseName,
@@ -251,7 +252,9 @@ async function _createTable(
             : literal?.type === 'number' ||
                 literal?.type === 'single_quote_string' ||
                 literal?.type === 'null'
-              ? literal.value
+              ? literal.type === 'single_quote_string'
+                ? unescapeLiteral(String(literal.value), "'")
+                : literal.value
               : undefined,
         comment:
           typeof def.comment?.value === 'string'

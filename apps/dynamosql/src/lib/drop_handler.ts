@@ -19,6 +19,7 @@ export async function query(
       affectedRows: await SchemaManager.dropDatabase({
         ...params,
         database: dbName,
+        ifExists: ast.prefix === 'if exists',
       }),
     };
   } else if (ast.keyword === 'table') {

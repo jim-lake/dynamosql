@@ -269,12 +269,13 @@ export function getValue(
       }
     } else if (type === 'double_quote_string') {
       result.name = `"${expr.value}"`;
-      result.value = _unescapeLiteral(String(expr.value), '"');
+      result.value = unescapeLiteral(String(expr.value), '"');
     } else if (type === 'single_quote_string') {
       result.name = `'${expr.value}'`;
-      result.value = _unescapeLiteral(String(expr.value), "'");
+      result.value = unescapeLiteral(String(expr.value), "'");
     } else if (type === 'null') {
       result.value = null;
+      result.name = 'NULL';
     } else if (type === 'bool') {
       result.value = expr.value ? 1 : 0;
       result.name = expr.value ? 'TRUE' : 'FALSE';
@@ -521,7 +522,7 @@ const LITERAL_ESCAPES: Record<string, string> = {
   t: '\t',
   Z: '\x1a',
 };
-function _unescapeLiteral(raw: string, quote: string): string {
+export function unescapeLiteral(raw: string, quote: string): string {
   const pattern = new RegExp(`${quote}${quote}|\\\\(.)`, 'gs');
   return raw.replace(pattern, (match: string, char?: string) => {
     if (char === undefined) {

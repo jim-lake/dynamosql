@@ -48,7 +48,7 @@ const FORMAT_SHORT_TEXT = new Intl.DateTimeFormat('en-US', {
   month: 'short',
 });
 
-export function dateFormat(date: Date, format: string): string {
+export function dateFormat(date: Date, format: string, fraction = 0): string {
   const format_map = new Map<
     Intl.DateTimeFormat,
     ReturnType<Intl.DateTimeFormat['formatToParts']>
@@ -100,7 +100,7 @@ export function dateFormat(date: Date, format: string): string {
         ret = _getPart(FORMAT_SHORT_NUMBER, 'day');
         break;
       case 'f':
-        ret = _getPart(FORMAT_LONG_NUMBER, 'fractionalSecond');
+        ret = String(Math.round(fraction * 1000000)).padStart(6, '0');
         break;
       case 'H':
         ret = _getPart(FORMAT_LONG_NUMBER, 'hour');

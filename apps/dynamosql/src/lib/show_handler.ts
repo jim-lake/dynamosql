@@ -206,19 +206,7 @@ export async function query(params: HandlerParams<Show>): Promise<ShowResult> {
       row.push(
         nullable.has(col.name) ? 'YES' : 'NO',
         key,
-        col.defaultValue === undefined || col.defaultValue.value === null
-          ? null
-          : convertString({
-              value: col.defaultValue.value,
-              decimals:
-                col.type === 'number' ||
-                (col.type === 'double' && col.precision !== undefined)
-                  ? (col.scale ?? undefined)
-                  : col.type === 'time' || col.type === 'datetime'
-                    ? (col.fsp ?? undefined)
-                    : undefined,
-              timeZone: session.timeZone,
-            }),
+        _defaultText(col, session.timeZone),
         'NULL'
       );
       if (detail.full) {
@@ -341,7 +329,15 @@ export async function query(params: HandlerParams<Show>): Promise<ShowResult> {
           line += ` COLLATE ${COLLATIONS[col.collation].toLowerCase()}`;
         }
       }
-      line += nullable.has(col.name) ? ' DEFAULT NULL' : ' NOT NULL';
+      const isNullable = nullable.has(col.name);
+      line += isNullable ? '' : ' NOT NULL';
+      const defaultText = _defaultText(col, session.timeZone);
+      if (defaultText !== null) {
+        const escaped = defaultText.replace(/\\/g, '\\\\').replace(/'/g, "''");
+        line += ` DEFAULT '${escaped}'`;
+      } else if (isNullable) {
+        line += ' DEFAULT NULL';
+      }
       lines.push(line);
     }
     const ordered = [
@@ -447,6 +443,23 @@ async function _tableInfo(
     table: target.table,
   });
   return { database, info };
+}
+
+function _defaultText(col: ColumnDef, timeZone: string): string | null {
+  if (col.defaultValue === undefined || col.defaultValue.value === null) {
+    return null;
+  }
+  return convertString({
+    value: col.defaultValue.value,
+    decimals:
+      col.type === 'number' ||
+      (col.type === 'double' && col.precision !== undefined)
+        ? (col.scale ?? undefined)
+        : col.type === 'time' || col.type === 'datetime'
+          ? (col.fsp ?? undefined)
+          : undefined,
+    timeZone,
+  });
 }
 
 function _columnType(col: ColumnDef): string {

@@ -99,6 +99,11 @@ describe('Expression', function () {
   runTests('null_handling.sql', path.join(__dirname, 'null_handling.sql'), {
     verify_field_types: true,
   });
+  runTests(
+    'literal_column_names.sql',
+    path.join(__dirname, 'literal_column_names.sql'),
+    { verify_field_types: true }
+  );
   runTests('timezone.sql', path.join(__dirname, 'timezone.sql'), {
     verify_field_types: true,
   });
@@ -132,6 +137,11 @@ describe('Expression', function () {
   runTests(
     'function_datetime_types.sql',
     path.join(__dirname, 'function_datetime_types.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'date_format_fraction.sql',
+    path.join(__dirname, 'date_format_fraction.sql'),
     { verify_field_types: true }
   );
   runTests(

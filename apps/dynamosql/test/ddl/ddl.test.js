@@ -116,6 +116,16 @@ describe('DDL', function () {
     verify_field_types: true,
   });
   runTests(
+    'drop_database_if_exists.sql',
+    path.join(__dirname, 'drop_database_if_exists.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'drop_database_error.sql',
+    path.join(__dirname, 'drop_database_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
+  runTests(
     'transaction_modes.sql',
     path.join(__dirname, 'transaction_modes.sql'),
     { verify_field_types: true }
