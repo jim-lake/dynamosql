@@ -633,19 +633,7 @@ export function lagLeadRule(
   if (!info || !INTEGER_RANK.includes(info.type)) {
     return info;
   }
-  if (!isWithDefault && (args[0] as { type?: string }).type === 'number') {
-    return { type: info.type, length: info.length, unsigned: info.unsigned };
-  }
-  const natural = widestIntegerType(
-    (isWithDefault ? [args[0], args[2]] : [args[0]]).map((arg) =>
-      getExprMysqlType(arg, state)
-    )
-  );
-  return {
-    type: INTEGER_RANK.indexOf(natural) < 3 ? 'INT' : 'BIGINT',
-    length: info.length,
-    unsigned: info.unsigned,
-  };
+  return { type: 'BIGINT', length: info.length, unsigned: info.unsigned };
 }
 
 export const functionRules: Record<string, FunctionRule> = {

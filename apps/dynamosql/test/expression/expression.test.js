@@ -162,6 +162,9 @@ describe('Expression', function () {
   runTests('function_abs.sql', path.join(__dirname, 'function_abs.sql'), {
     verify_field_types: true,
   });
+  runTests('function_names.sql', path.join(__dirname, 'function_names.sql'), {
+    verify_field_types: true,
+  });
   runTests(
     'function_hex_round.sql',
     path.join(__dirname, 'function_hex_round.sql'),

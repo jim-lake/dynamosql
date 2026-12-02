@@ -1,8 +1,12 @@
 import { getFunctionName } from '../../helpers/ast_helper';
 import { unescapeLiteral } from '../evaluate';
 
+import { functionRules } from './functions';
+
 import type { EvaluationState } from '../evaluate';
 import type { FunctionName } from 'node-sql-parser/build/mysql';
+
+export type FunctionRule = (args: unknown[], state: EvaluationState) => string;
 
 interface ValueNode {
   value?: unknown;
@@ -43,9 +47,16 @@ interface VarNode {
   prefix: string;
 }
 
+interface CastTarget {
+  dataType: string;
+  length?: number;
+  scale?: number;
+  parentheses?: boolean;
+}
+
 interface CastNode {
   expr: unknown;
-  target: { dataType: string }[] | { dataType: string };
+  target: CastTarget[] | CastTarget;
 }
 
 interface IntervalNode {
@@ -90,21 +101,36 @@ export function getExprName(
       return `${leftName} := ${getExprName(right, state, true)}`;
     }
     case 'binary_expr': {
-      const { operator, left, right } = expr as OperatorNode;
+      const { left, right } = expr as OperatorNode;
+      const operator = (expr as OperatorNode).operator.toUpperCase();
       const leftName = getExprName(left, state, true);
+      const rightNode = right as { type?: string; parentheses?: boolean };
+      if (operator === 'IN' || operator === 'NOT IN') {
+        return `${leftName} ${operator} (${getExprName(right, state, true)})`;
+      }
+      if (operator === 'MEMBER OF' && rightNode.parentheses) {
+        return `${leftName} ${operator}(${getExprName(right, state, true)})`;
+      }
       return `${leftName} ${operator} ${getExprName(right, state, true)}`;
     }
     case 'unary_expr': {
-      const { operator, expr: child } = expr as OperatorNode;
+      const { expr: child } = expr as OperatorNode;
+      const operator = (expr as OperatorNode).operator.toUpperCase();
       return `${operator} ${getExprName(child, state, true)}`;
     }
     case 'cast': {
       const { expr: child, target } = expr as CastNode;
-      const dataType = Array.isArray(target)
-        ? target[0]?.dataType
-        : target.dataType;
-      return `CAST(${getExprName(child, state, true)} AS ${dataType})`;
+      const castTarget = Array.isArray(target) ? target[0] : target;
+      const dataType = castTarget?.dataType;
+      const size = castTarget?.parentheses
+        ? `(${[castTarget.length, castTarget.scale]
+            .filter((n) => n !== undefined)
+            .join(', ')})`
+        : '';
+      return `CAST(${getExprName(child, state, true)} AS ${dataType}${size})`;
     }
+    case 'origin':
+      return String((expr as ValueNode).value);
     case 'interval': {
       const { expr: child, unit } = expr as IntervalNode;
       return `INTERVAL ${getExprName(child, state, true)} ${unit}`;
@@ -124,16 +150,18 @@ export function getExprName(
     case 'function':
     case 'aggr_func': {
       const call = expr as CallNode;
+      const name = getFunctionName(call.name).toUpperCase();
+      const rule = functionRules[name.toLowerCase()];
       const args = call.args;
-      const argNames = args
-        ? (args.value ?? [args.expr]).map((arg) =>
-            getExprName(arg, state, true)
-          )
-        : undefined;
+      const argNodes = args ? (args.value ?? [args.expr]) : undefined;
+      const overSuffix = call.over ? ' OVER ()' : '';
+      if (rule && argNodes) {
+        return `${rule(argNodes, state)}${overSuffix}`;
+      }
+      const argNames = argNodes?.map((arg) => getExprName(arg, state, true));
       const distinct = args?.distinct ? 'DISTINCT ' : '';
       const argList = argNames ? `(${distinct}${argNames.join(', ')})` : '';
-      const overSuffix = call.over ? ' OVER ()' : '';
-      return `${getFunctionName(call.name)}${argList}${overSuffix}`;
+      return `${name}${argList}${overSuffix}`;
     }
     default:
       return '';
