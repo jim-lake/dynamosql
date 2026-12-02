@@ -258,7 +258,11 @@ async function _evaluateReturn(
     const name = String(ref.column);
     const name_lc = name.toLowerCase();
     const owners = [...tableInfoMap].filter(([, tableInfo]) =>
-      tableInfo.columns.some((col) => col.name.toLowerCase() === name_lc)
+      tableInfo.columns.some(
+        (col) =>
+          col.name.toLowerCase() === name_lc &&
+          (!tableInfo.is_open || col.mysqlType !== undefined)
+      )
     );
     if (owners.length > 1) {
       throw new SQLError({

@@ -130,7 +130,12 @@ export async function loadFromSources(
   for (const item of from.filter(isDerivedFrom)) {
     tasks.push(
       runQuery({ ast: item.expr.ast, session, dynamodb }).then(
-        ({ resultIter, queryColumns, columnRefMap: innerColumnRefMap }) => {
+        ({
+          resultIter,
+          queryColumns,
+          columnRefMap: innerColumnRefMap,
+          state,
+        }) => {
           const specs = calcColumns(queryColumns, innerColumnRefMap).map(
             (column, index) => {
               const result: QueryColumn['result'] =
@@ -217,7 +222,16 @@ export async function loadFromSources(
           );
           tableInfoMap.set(item, {
             isCaseSensitive: false,
-            is_open: true,
+            is_open:
+              item.expr.ast.columns.some(
+                (column) =>
+                  'type' in column.expr &&
+                  column.expr.type === 'column_ref' &&
+                  column.expr.column === '*'
+              ) &&
+              [...(state.tableInfoMap?.values() ?? [])].some(
+                (info) => info.is_open
+              ),
             columns: specs,
           });
         }

@@ -308,7 +308,7 @@ function _resolveObject(
       if (from) {
         requestAll.set(from, true);
       } else {
-        throw new SQLError({ err: 'table_not_found', args: [obj.table] });
+        throw new SQLError({ err: 'ER_BAD_TABLE_ERROR', args: [obj.table] });
       }
     } else if (obj.table) {
       const astFrom = ast.type === 'update' ? ast.table : ast.from;
@@ -323,7 +323,7 @@ function _resolveObject(
       if (matchingFrom) {
         requestAll.set(matchingFrom, true);
       } else {
-        throw new SQLError({ err: 'table_not_found', args: [obj.table] });
+        throw new SQLError({ err: 'ER_BAD_TABLE_ERROR', args: [obj.table] });
       }
     } else {
       const astFrom = ast.type === 'update' ? ast.table : ast.from;
@@ -360,7 +360,11 @@ function _resolveObject(
                 item.using.includes(obj.column ?? '')
             )
           : false;
-        if (obj.column && baseFroms.length > 1 && !isUsingName) {
+        const sourceCount = Array.isArray(astFrom)
+          ? astFrom.filter((item) => isBaseFrom(item) || isDerivedFrom(item))
+              .length
+          : 0;
+        if (obj.column && sourceCount > 1 && !isUsingName) {
           for (const base of baseFroms) {
             requestSets.get(base)?.add(obj.column);
           }
@@ -383,13 +387,11 @@ function _resolveObject(
         name_cache[obj.column] = from;
       }
     } else if (!columnRefMap.has(object as ColumnRef)) {
-      if (obj.db && !db_map[obj.db]) {
-        throw new SQLError({ err: 'db_not_found', args: [obj.db] });
-      } else if (obj.table) {
-        throw new SQLError({ err: 'table_not_found', args: [obj.table] });
-      } else {
-        throw new SQLError({ err: 'column_not_found', args: [obj.column] });
-      }
+      const qualified = [obj.db, obj.table, obj.column].filter(Boolean);
+      throw new SQLError({
+        err: 'column_not_found',
+        args: [qualified.join('.')],
+      });
     }
   }
 }
