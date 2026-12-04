@@ -19,12 +19,9 @@ type RowFunc = (state: EvaluationState, row: SourceRow) => unknown;
 type AsyncFunc = (state: EvaluationState, row: SourceRow) => Promise<unknown>;
 
 type SyncGetValueResult =
-  | { kind: 'static'; value: unknown }
-  | { kind: 'row'; func: RowFunc };
+  { kind: 'static'; value: unknown } | { kind: 'row'; func: RowFunc };
 
-type GetValueResult =
-  | SyncGetValueResult
-  | { kind: 'async'; func: AsyncFunc };
+type GetValueResult = SyncGetValueResult | { kind: 'async'; func: AsyncFunc };
 ```
 
 A static value is stable for the statement. Deterministic scalar expressions with static arguments can be folded. SQL evaluation errors throw `SQLError`. An async evaluator rejects with the same error. If constant folding encounters a SQL evaluation error, the compiler returns a synchronous evaluator that throws it when invoked. Thus an unselected branch, or an argument over zero input rows, can go unused without raising the error. Structural errors such as invalid argument counts throw during compilation.
@@ -39,10 +36,10 @@ Each query block owns its column bindings, aggregate and window registrations, a
 
 Both operand accessors run synchronously during compilation. The accessor a handler calls determines who evaluates that operand.
 
-| Accessor | Returns | Evaluation contract |
-| --- | --- | --- |
-| `getValue(expr, state)` | `SyncGetValueResult` | The caller requests a synchronous operand. For an async child, the compiler records the child for evaluation before the caller runs and supplies a synchronous reader for its result. |
-| `getValueAsync(expr, state)` | `GetValueResult` | The caller receives the child's original kind. An async child is returned as a callable evaluator and stays out of the caller's eager operand list. The caller decides when to invoke and await it. |
+| Accessor                     | Returns              | Evaluation contract                                                                                                                                                                                 |
+| ---------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `getValue(expr, state)`      | `SyncGetValueResult` | The caller requests a synchronous operand. For an async child, the compiler records the child for evaluation before the caller runs and supplies a synchronous reader for its result.               |
+| `getValueAsync(expr, state)` | `GetValueResult`     | The caller receives the child's original kind. An async child is returned as a callable evaluator and stays out of the caller's eager operand list. The caller decides when to invoke and await it. |
 
 The `+` handler calls `getValue` for both operands. The `CASE` and `IF` handlers call `getValueAsync` for each condition and result arm. Clause runners also use `getValueAsync` to obtain the root evaluator.
 
@@ -60,13 +57,13 @@ The promise returned by `SLEEP(t)` resolves to zero when its timer completes. Fo
 
 **Short-circuiting expressions inspect all their children's kinds and return `async` if any child is async, even when a constant condition skips that child.** Their evaluator controls when each child is called. It awaits an async child only when SQL evaluation reaches it. An error in an evaluated child propagates in evaluation order. Skipped children produce no side effects and surface no evaluation errors.
 
-| Expression | Evaluation rule |
-| --- | --- |
-| `CASE` | Evaluate the optional case operand once. Evaluate `WHEN` conditions in order until the first match, then evaluate its result. If none match, use `ELSE` or `NULL`. |
-| `IF` | Evaluate the condition, then exactly one result arm. |
-| `IFNULL`, `COALESCE` | Evaluate arguments from left to right through the first non-`NULL` value. |
-| `AND`, `OR` | Stop when the left operand determines the result. For a `NULL` left operand, evaluate the right operand according to SQL three-valued logic. |
-| `ELT`, `FIELD`, `IN` | `ELT` evaluates the index and the selected argument. `FIELD` and `IN` stop searching once a match determines the result. |
+| Expression           | Evaluation rule                                                                                                                                                    |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `CASE`               | Evaluate the optional case operand once. Evaluate `WHEN` conditions in order until the first match, then evaluate its result. If none match, use `ELSE` or `NULL`. |
+| `IF`                 | Evaluate the condition, then exactly one result arm.                                                                                                               |
+| `IFNULL`, `COALESCE` | Evaluate arguments from left to right through the first non-`NULL` value.                                                                                          |
+| `AND`, `OR`          | Stop when the left operand determines the result. For a `NULL` left operand, evaluate the right operand according to SQL three-valued logic.                       |
+| `ELT`, `FIELD`, `IN` | `ELT` evaluates the index and the selected argument. `FIELD` and `IN` stop searching once a match determines the result.                                           |
 
 `NULLIF` also owns its evaluation order and propagates an async operand. Its comparison uses the operand values, and `getExprMysqlType` supplies its output type. For `IF(0, SLEEP(1), 7)`, the compiled `IF` is async and returns `7` without starting a timer. For `CASE WHEN SLEEP(1) = 0 THEN x ELSE y END`, the condition completes before either result arm runs.
 
@@ -77,7 +74,10 @@ Projection, predicates, join conditions, grouping keys, `HAVING`, and ordering k
 The compiler registers each aggregate in `state.aggregates` and gives the parent a row function that reads `row.aggValues[slot]`. Registration accounts for aggregates in every branch, including folded branches. An aggregate in an unselected arm still establishes implicit grouping for its query block.
 
 ```ts
-import type { AggrFunc, Function as FunctionExpr } from 'node-sql-parser/build/mysql';
+import type {
+  AggrFunc,
+  Function as FunctionExpr,
+} from 'node-sql-parser/build/mysql';
 
 interface Accumulator {
   add(state: EvaluationState, row: SourceRow): void;
@@ -86,7 +86,10 @@ interface Accumulator {
 }
 
 type AccumulatorFactory = (state: EvaluationState) => Accumulator;
-type AggregateFunction = (expr: AggrFunc, state: EvaluationState) => AccumulatorFactory;
+type AggregateFunction = (
+  expr: AggrFunc,
+  state: EvaluationState
+) => AccumulatorFactory;
 ```
 
 The aggregate compiles its operands through `getValue` just as an eager scalar does. Its factory creates independent accumulator state for each group or window partition. For example, `SUM(x)` captures the compiled reader for `x` and uses it in `add(state, row)`. For `SUM(SLEEP(t))`, the runner awaits the input before calling the same `add`. `COUNT(*)` counts the entering row directly.
@@ -95,14 +98,14 @@ All accumulator operations are synchronous. `add` incorporates the entering row'
 
 The group stage consumes and yields `AsyncIterable<SourceRow[]>`. It retains one representative row and one accumulator per registered aggregate for each group. At group completion it writes the results into the representative row's aggregate slots. Ordered input permits emission when the group key changes. An implicit group over empty input emits one row from fresh accumulators, without consuming argument values.
 
-| Aggregate | Accumulator state |
-| --- | --- |
-| `SUM`, `COUNT`, `AVG`, `BIT_*` | Running totals, counts, or bit values |
-| `MIN`, `MAX` | Current extremum |
-| `STDDEV`, `VARIANCE` | Count, running mean, and sum of squared deviations (Welford's algorithm) |
-| `DISTINCT` aggregates | Distinct argument keys plus the underlying accumulator |
-| `JSON_ARRAYAGG`, `JSON_OBJECTAGG` | The array or object being built |
-| `GROUP_CONCAT` | Output bounded by `group_concat_max_len`, with order keys and values when ordering is required |
+| Aggregate                         | Accumulator state                                                                              |
+| --------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `SUM`, `COUNT`, `AVG`, `BIT_*`    | Running totals, counts, or bit values                                                          |
+| `MIN`, `MAX`                      | Current extremum                                                                               |
+| `STDDEV`, `VARIANCE`              | Count, running mean, and sum of squared deviations (Welford's algorithm)                       |
+| `DISTINCT` aggregates             | Distinct argument keys plus the underlying accumulator                                         |
+| `JSON_ARRAYAGG`, `JSON_OBJECTAGG` | The array or object being built                                                                |
+| `GROUP_CONCAT`                    | Output bounded by `group_concat_max_len`, with order keys and values when ordering is required |
 
 ## Windows and frames
 
@@ -124,7 +127,10 @@ interface WindowFunction {
   create: AccumulatorFactory;
 }
 
-type WindowOnlyFunction = (expr: FunctionExpr, state: EvaluationState) => WindowFunction;
+type WindowOnlyFunction = (
+  expr: FunctionExpr,
+  state: EvaluationState
+) => WindowFunction;
 ```
 
 A window-only function supplies a fixed frame or uses `frame: null` to select the explicit or default frame of its `OVER` clause. A windowed aggregate uses `frame: null` with its aggregate factory. Numeric bounds are signed row offsets from the current row. For example, `LAG(x, 2)` supplies `{ start: -2, end: -2 }`. An unbounded start or end denotes the corresponding partition boundary.
@@ -135,13 +141,13 @@ The compiler registers each window expression in `state.windows` with its partit
 
 The window runner consumes and yields `AsyncIterable<SourceRow[]>`. Functions with the same partitioning and ordering share a pass. The runner evaluates keys once per input row and uses those values and their collations for sorting and peer comparisons. It sorts when the input order requires it. Without `ORDER BY`, the whole partition is one peer group, and interleaved partitions maintain independent state.
 
-| Function | Frame or result position |
-| --- | --- |
-| Windowed aggregates, `FIRST_VALUE`, `LAST_VALUE`, `NTH_VALUE` | The specified frame, or the default frame |
-| `ROW_NUMBER` | Partition start through the current row |
-| `RANK` | Number of rows before the current peer group, plus one |
-| `DENSE_RANK` | Number of peer groups through the current group |
-| `LAG(x, n)`, `LEAD(x, n)` | The single row at offset `-n` or `+n`. Evaluate the default on the current row only when the target row is absent. |
+| Function                                                      | Frame or result position                                                                                           |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Windowed aggregates, `FIRST_VALUE`, `LAST_VALUE`, `NTH_VALUE` | The specified frame, or the default frame                                                                          |
+| `ROW_NUMBER`                                                  | Partition start through the current row                                                                            |
+| `RANK`                                                        | Number of rows before the current peer group, plus one                                                             |
+| `DENSE_RANK`                                                  | Number of peer groups through the current group                                                                    |
+| `LAG(x, n)`, `LEAD(x, n)`                                     | The single row at offset `-n` or `+n`. Evaluate the default on the current row only when the target row is absent. |
 
 Frame bounds include partition boundaries, row offsets, and peer-group boundaries. The default frame is the entire partition without `ORDER BY`, or partition start through the end of the current peer group with `ORDER BY`. The runner clips frames at partition boundaries.
 

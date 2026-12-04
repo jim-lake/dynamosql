@@ -4,6 +4,7 @@ import { SQLError } from '../error';
 import GlobalSettings from '../global_settings';
 
 import * as Expression from './expression';
+import { toUserVariable } from './helpers/user_variable';
 import * as SelectHandler from './select_handler';
 
 import type { EvaluationResult } from './expression';
@@ -69,7 +70,12 @@ async function _handleAssignment(
       : left.name;
 
   if (prefix === '@') {
-    session.setVariable(left.name, result);
+    session.setVariable(
+      left.name,
+      toUserVariable(isSelectSubquery(right) ? undefined : right, result, {
+        session,
+      })
+    );
   } else if (prefix === '@@' || prefix === null) {
     if (scope === 'global') {
       GlobalSettings.setGlobalVariable(String(name), result.value);

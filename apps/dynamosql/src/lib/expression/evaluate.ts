@@ -5,6 +5,7 @@ import { toBigInt } from '@/tools/safe_convert';
 import GlobalSettings from '../../global_settings';
 import { getFunctionName } from '../helpers/ast_helper';
 import { getDecimalsForString } from '../helpers/decimals';
+import { toUserVariable } from '../helpers/user_variable';
 import { SQLJson } from '../types/sql_json';
 import { mysqlStringToValueType } from '../types/value_type';
 
@@ -371,18 +372,21 @@ export function getValue(
         result.type = 'string';
       } else {
         result.value = val.value;
-        // MySQL converts string/temporal user variable types to text, preserves numeric types
-        if (
-          val.type === 'string' ||
-          val.type === 'char' ||
-          val.type === 'datetime' ||
-          val.type === 'date' ||
-          val.type === 'time' ||
-          val.type === 'null'
-        ) {
-          result.type = 'text';
-        } else {
-          result.type = val.type;
+        switch (val.mysqlType) {
+          case 'BIGINT':
+            result.type = 'longlong';
+            break;
+          case 'DOUBLE':
+            result.type = 'double';
+            break;
+          case 'DECIMAL':
+            result.type = 'number';
+            break;
+          case 'LONGBLOB':
+            result.type = Buffer.isBuffer(val.value) ? 'buffer' : 'text';
+            break;
+          default:
+            result.type = 'text';
         }
       }
     } else {
@@ -405,10 +409,7 @@ export function getValue(
       const varExpr = expr.left;
       if (varExpr.prefix === '@') {
         const name = varExpr.name;
-        session.setVariable(name, {
-          value: rightResult.value,
-          type: rightResult.type,
-        });
+        session.setVariable(name, toUserVariable(right, rightResult, state));
         result.value = rightResult.value;
         result.type = rightResult.type;
       } else {

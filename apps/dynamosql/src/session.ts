@@ -16,6 +16,7 @@ import { Query } from './query';
 
 import type { DynamoDBWithCacheConstructorParams } from './lib/dynamodb';
 import type { EvaluationValue } from './lib/expression';
+import type { UserVariable } from './lib/helpers/user_variable';
 import type { HeldLease } from './lib/lock';
 import type { Transaction } from './lib/transaction_manager';
 import type {
@@ -75,7 +76,7 @@ export class Session extends SQLMode implements PoolConnection {
   public readonly transactionDomain: string;
 
   private _currentDatabase: string | null = null;
-  private readonly _localVariables = new Map<string, EvaluationValue>();
+  private readonly _localVariables = new Map<string, UserVariable>();
   private _transaction: Transaction | null = null;
   private _isReleased = false;
   private readonly _tempTableMap = new Map<string, Map<string, unknown>>();
@@ -165,10 +166,10 @@ export class Session extends SQLMode implements PoolConnection {
   getCurrentDatabase() {
     return this._currentDatabase;
   }
-  getVariable(name: string): EvaluationValue | undefined {
+  getVariable(name: string): UserVariable | undefined {
     return _cloneVar(this._localVariables.get(name));
   }
-  setVariable(name: string, value: EvaluationValue) {
+  setVariable(name: string, value: UserVariable) {
     this._localVariables.set(name, value);
   }
   public getSessionVariable(name: string): EvaluationValue | undefined {
@@ -345,9 +346,7 @@ export class Session extends SQLMode implements PoolConnection {
 export function createSession(args?: SessionConfig): PoolConnection {
   return new Session(args);
 }
-function _cloneVar(
-  value: EvaluationValue | undefined
-): EvaluationValue | undefined {
+function _cloneVar(value: UserVariable | undefined): UserVariable | undefined {
   if (value !== undefined) {
     return Object.assign({}, value);
   }

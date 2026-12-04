@@ -235,6 +235,16 @@ export function _getExprCollation(
       }
       return [state.session.collationConnection, COERCIBILITY.STRING];
     }
+    case 'var': {
+      if (expr.prefix !== '@' || expr.members.length > 0) {
+        return [null, COERCIBILITY.IGNORABLE];
+      }
+      const variable = state.session.getVariable(expr.name);
+      return [
+        variable?.collation ?? COLLATIONS.BINARY,
+        COERCIBILITY.COLUMN_TYPE,
+      ];
+    }
     case 'number':
     case 'unary_expr':
       return [COLLATIONS.BINARY, COERCIBILITY.NUMERIC];

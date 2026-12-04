@@ -87,6 +87,16 @@ describe('Expression', function () {
     allowedErrors: 'SAME_CODE',
     verify_field_types: true,
   });
+  runTests(
+    'user_variable_collation.sql',
+    path.join(__dirname, 'user_variable_collation.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'user_variable_collation_error.sql',
+    path.join(__dirname, 'user_variable_collation_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
   runTests('set_statements.sql', path.join(__dirname, 'set_statements.sql'), {
     verify_field_types: true,
   });

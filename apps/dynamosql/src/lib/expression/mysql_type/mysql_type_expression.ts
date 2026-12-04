@@ -11,11 +11,10 @@ import {
 import GlobalSettings from '../../../global_settings';
 import { getFunctionName } from '../../helpers/ast_helper';
 import { integerDigits, integerInfo } from '../../helpers/merge_types';
-import { valueTypeToMysqlType } from '../../types/value_type';
 
 import { aggregateRules, functionRules } from './functions';
 
-import type { MysqlType, ValueType } from '../../types/value_type';
+import type { MysqlType } from '../../types/value_type';
 import type { EvaluationState } from '../evaluate';
 import type {
   AggrFunc,
@@ -403,7 +402,24 @@ function _exprMysqlType(
         if (!value) {
           return { type: 'VARCHAR', length: 16383 * 4 };
         }
-        return _userVariableType(value.type);
+        switch (value.mysqlType) {
+          case 'BIGINT':
+            return { type: 'BIGINT', length: 21 };
+          case 'DECIMAL':
+            return { type: 'DECIMAL', precision: 65, scale: 30 };
+          case 'LONGBLOB':
+            return { type: 'LONGBLOB', length: 16777215 };
+          case 'MEDIUMTEXT':
+            return {
+              type: 'LONGTEXT',
+              length: 67108860,
+              wireType: 'MEDIUMTEXT',
+            };
+          case 'LONGTEXT':
+            return { type: 'LONGTEXT', length: 67108860 };
+          default:
+            return { type: value.mysqlType };
+        }
       }
       if (prefix !== '@@') {
         return null;
@@ -675,28 +691,6 @@ function _integerOperatorLength(
     return Math.max(left.length, right.length) + signed;
   }
   return Math.max(left.length, right.length);
-}
-
-function _userVariableType(valueType: ValueType): MysqlTypeInfo {
-  switch (valueType) {
-    case 'bool':
-    case 'long':
-    case 'longlong':
-      return { type: 'BIGINT', length: 21 };
-    case 'double':
-      return { type: valueTypeToMysqlType(valueType) };
-    case 'number':
-      return { type: 'DECIMAL', precision: 65, scale: 30 };
-    case 'null':
-      return { type: 'LONGBLOB', length: 16777215 };
-    case 'datetime':
-    case 'date':
-    case 'time':
-    case 'interval':
-      return { type: 'LONGTEXT', length: 67108860, wireType: 'MEDIUMTEXT' };
-    default:
-      return { type: 'LONGTEXT', length: 67108860 };
-  }
 }
 
 function isIntervalExpr(expr: unknown): expr is Interval {
