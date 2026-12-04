@@ -1,0 +1,154 @@
+# Expression evaluation
+
+The expression compiler compiles each bound expression once per statement. Row evaluation calls the compiled function with `(state, row)`. Function lookup, argument-count validation, column binding, output typing, and collation resolution happen during compilation, including for statements that produce zero rows.
+
+## Output types
+
+`getExprMysqlType(expr, state)` defines the output type of every expression. Its rules cover literals, column references, operators, scalar functions, aggregates, and windows. The evaluator and result-column metadata use the same resolution, including signedness, precision, and scale where applicable.
+
+Every evaluation path uses that resolved output type. Operators can coerce operands for arithmetic, comparison, or truth testing. They convert the result to the declared output type. All output-type inference, including type promotion and the combination of branch types, belongs exclusively to `getExprMysqlType`.
+
+Evaluators return the SQL value directly. SQL `NULL` is the JavaScript value `null`. A consumer that needs an operand's SQL type or decimal scale obtains it from the operand's resolved metadata at compile time. For example, `DECIMAL` and `DOUBLE` can both produce a JavaScript number. A comparison uses the compiled operand types to select the conversion. Assigning to a user variable stores the value with the assigned expression's resolved type so a subsequent statement can type the variable.
+
+For `CASE`, the resolver considers every `THEN` and `ELSE` expression before folding conditions. For `IF`, it considers both result arms. For example, `CASE WHEN 1 THEN 1 ELSE 'a' END` produces the string `'1'`. The `ELSE` expression contributes to the type even though only the `THEN` value is used. A selected `NULL` retains the expression's resolved output type. The same typing rules apply to static, row, and async results.
+
+## Compiled expressions
+
+```ts
+type RowFunc = (state: EvaluationState, row: SourceRow) => unknown;
+type AsyncFunc = (state: EvaluationState, row: SourceRow) => Promise<unknown>;
+
+type SyncGetValueResult =
+  | { kind: 'static'; value: unknown }
+  | { kind: 'row'; func: RowFunc };
+
+type GetValueResult =
+  | SyncGetValueResult
+  | { kind: 'async'; func: AsyncFunc };
+```
+
+A static value is stable for the statement. Deterministic scalar expressions with static arguments can be folded. SQL evaluation errors throw `SQLError`. An async evaluator rejects with the same error. If constant folding encounters a SQL evaluation error, the compiler returns a synchronous evaluator that throws it when invoked. Thus an unselected branch, or an argument over zero input rows, can go unused without raising the error. Structural errors such as invalid argument counts throw during compilation.
+
+A row function reads the current row or execution state synchronously. Column readers bind the source, column name or projected result index, and case sensitivity once. `RAND()`, `UUID()`, `@var`, `:=`, and `VALUES()` evaluate at their point of use. Statement constants such as `NOW()` use the statement's value. Consumers treat child results and values held in aggregate and window slots as read-only.
+
+Each query block owns its column bindings, aggregate and window registrations, and projected-column dependencies. Compiled functions read execution-specific values, including the session, inserted row, and abort signal, from the state passed to them. Each logical output row owns its result slots.
+
+## Async evaluation and short-circuiting
+
+`SLEEP` and the named-lock functions return `async`. With entirely synchronous inputs, an eager function receives static values or direct synchronous row readers.
+
+Both operand accessors run synchronously during compilation. The accessor a handler calls determines who evaluates that operand.
+
+| Accessor | Returns | Evaluation contract |
+| --- | --- | --- |
+| `getValue(expr, state)` | `SyncGetValueResult` | The caller requests a synchronous operand. For an async child, the compiler records the child for evaluation before the caller runs and supplies a synchronous reader for its result. |
+| `getValueAsync(expr, state)` | `GetValueResult` | The caller receives the child's original kind. An async child is returned as a callable evaluator and stays out of the caller's eager operand list. The caller decides when to invoke and await it. |
+
+The `+` handler calls `getValue` for both operands. The `CASE` and `IF` handlers call `getValueAsync` for each condition and result arm. Clause runners also use `getValueAsync` to obtain the root evaluator.
+
+This choice applies at each node. In `1 + CASE WHEN flag THEN SLEEP(t) ELSE 0 END`, the outer evaluator for `+` awaits its direct operand, the compiled `CASE`. On a row where `flag` is false, `CASE` returns zero without calling `SLEEP`, and the addition returns one. The clause runner simply invokes and awaits the compiled root because its kind is `async`.
+
+### Synchronous functions with async operands
+
+During compilation, `getValue` retains the async child's evaluator for the immediate parent. Its synchronous wrapper of kind `row` reads the resolved value from a previously filled slot for the current row. The parent compiles its ordinary synchronous evaluator using that reader. The compiler wraps the completed scalar parent in an outer evaluator of kind `async`.
+
+At execution, the outer evaluator evaluates the operands once in SQL argument order, including synchronous operands with side effects. It awaits each async child at its position and stores the resolved result for its reader. Once the operands are ready, it invokes the parent's synchronous evaluator with `(state, row)`. Reads within that call return the stored results. Each operand slot belongs to its compiled call site and is filled for the current invocation, so nested calls and different rows see their own values.
+
+The promise returned by `SLEEP(t)` resolves to zero when its timer completes. For `SLEEP(t) + 1`, the addition receives a synchronous left-operand reader and the static value `1`. On each row the outer evaluator awaits `SLEEP(t)`, stores its result, and then calls the addition. The addition reads that result synchronously. Group and window runners use the same handoff before invoking `add(state, row)`.
+
+### Short-circuiting expressions
+
+**Short-circuiting expressions inspect all their children's kinds and return `async` if any child is async, even when a constant condition skips that child.** Their evaluator controls when each child is called. It awaits an async child only when SQL evaluation reaches it. An error in an evaluated child propagates in evaluation order. Skipped children produce no side effects and surface no evaluation errors.
+
+| Expression | Evaluation rule |
+| --- | --- |
+| `CASE` | Evaluate the optional case operand once. Evaluate `WHEN` conditions in order until the first match, then evaluate its result. If none match, use `ELSE` or `NULL`. |
+| `IF` | Evaluate the condition, then exactly one result arm. |
+| `IFNULL`, `COALESCE` | Evaluate arguments from left to right through the first non-`NULL` value. |
+| `AND`, `OR` | Stop when the left operand determines the result. For a `NULL` left operand, evaluate the right operand according to SQL three-valued logic. |
+| `ELT`, `FIELD`, `IN` | `ELT` evaluates the index and the selected argument. `FIELD` and `IN` stop searching once a match determines the result. |
+
+`NULLIF` also owns its evaluation order and propagates an async operand. Its comparison uses the operand values, and `getExprMysqlType` supplies its output type. For `IF(0, SLEEP(1), 7)`, the compiled `IF` is async and returns `7` without starting a timer. For `CASE WHEN SLEEP(1) = 0 THEN x ELSE y END`, the condition completes before either result arm runs.
+
+Projection, predicates, join conditions, grouping keys, `HAVING`, and ordering keys consume the same three result kinds. A runner awaits an expression only on its async path. Side effects execute once at their position in the expression.
+
+## Aggregates and groups
+
+The compiler registers each aggregate in `state.aggregates` and gives the parent a row function that reads `row.aggValues[slot]`. Registration accounts for aggregates in every branch, including folded branches. An aggregate in an unselected arm still establishes implicit grouping for its query block.
+
+```ts
+import type { AggrFunc, Function as FunctionExpr } from 'node-sql-parser/build/mysql';
+
+interface Accumulator {
+  add(state: EvaluationState, row: SourceRow): void;
+  remove?(state: EvaluationState, row: SourceRow): void;
+  result(state: EvaluationState, row: SourceRow): unknown;
+}
+
+type AccumulatorFactory = (state: EvaluationState) => Accumulator;
+type AggregateFunction = (expr: AggrFunc, state: EvaluationState) => AccumulatorFactory;
+```
+
+The aggregate compiles its operands through `getValue` just as an eager scalar does. Its factory creates independent accumulator state for each group or window partition. For example, `SUM(x)` captures the compiled reader for `x` and uses it in `add(state, row)`. For `SUM(SLEEP(t))`, the runner awaits the input before calling the same `add`. `COUNT(*)` counts the entering row directly.
+
+All accumulator operations are synchronous. `add` incorporates the entering row's values, optional `remove` evicts the departing row's values, and `result` returns the value with the expression's resolved output type.
+
+The group stage consumes and yields `AsyncIterable<SourceRow[]>`. It retains one representative row and one accumulator per registered aggregate for each group. At group completion it writes the results into the representative row's aggregate slots. Ordered input permits emission when the group key changes. An implicit group over empty input emits one row from fresh accumulators, without consuming argument values.
+
+| Aggregate | Accumulator state |
+| --- | --- |
+| `SUM`, `COUNT`, `AVG`, `BIT_*` | Running totals, counts, or bit values |
+| `MIN`, `MAX` | Current extremum |
+| `STDDEV`, `VARIANCE` | Count, running mean, and sum of squared deviations (Welford's algorithm) |
+| `DISTINCT` aggregates | Distinct argument keys plus the underlying accumulator |
+| `JSON_ARRAYAGG`, `JSON_OBJECTAGG` | The array or object being built |
+| `GROUP_CONCAT` | Output bounded by `group_concat_max_len`, with order keys and values when ordering is required |
+
+## Windows and frames
+
+```ts
+type FrameBound =
+  | 'unbounded'
+  | 'peer_group_start'
+  | 'peer_group_end'
+  | 'before_peer_group'
+  | number;
+
+interface Frame {
+  start: FrameBound;
+  end: FrameBound;
+}
+
+interface WindowFunction {
+  frame: Frame | null;
+  create: AccumulatorFactory;
+}
+
+type WindowOnlyFunction = (expr: FunctionExpr, state: EvaluationState) => WindowFunction;
+```
+
+A window-only function supplies a fixed frame or uses `frame: null` to select the explicit or default frame of its `OVER` clause. A windowed aggregate uses `frame: null` with its aggregate factory. Numeric bounds are signed row offsets from the current row. For example, `LAG(x, 2)` supplies `{ start: -2, end: -2 }`. An unbounded start or end denotes the corresponding partition boundary.
+
+For `LAG` and `LEAD`, the frame determines when the default operand is needed. If the target row is absent, the runner evaluates the default on the current output row, awaiting it if needed, before calling `result(state, row)`. An omitted default yields `NULL`. A target row containing `NULL` supplies its own value and skips the default.
+
+The compiler registers each window expression in `state.windows` with its partition keys, order keys and directions, frame, and accumulator factory. The parent reads `row.windowValues[slot]`. A windowed aggregate uses the same factory as its grouped form. Group results are available to window arguments, as in `LAG(SUM(x)) OVER ()`. Within a query block, a nested group aggregate raises `ER_INVALID_GROUP_FUNC_USE`. A window inside an aggregate or another window raises `ER_WINDOW_INVALID_WINDOW_FUNC_USE`.
+
+The window runner consumes and yields `AsyncIterable<SourceRow[]>`. Functions with the same partitioning and ordering share a pass. The runner evaluates keys once per input row and uses those values and their collations for sorting and peer comparisons. It sorts when the input order requires it. Without `ORDER BY`, the whole partition is one peer group, and interleaved partitions maintain independent state.
+
+| Function | Frame or result position |
+| --- | --- |
+| Windowed aggregates, `FIRST_VALUE`, `LAST_VALUE`, `NTH_VALUE` | The specified frame, or the default frame |
+| `ROW_NUMBER` | Partition start through the current row |
+| `RANK` | Number of rows before the current peer group, plus one |
+| `DENSE_RANK` | Number of peer groups through the current group |
+| `LAG(x, n)`, `LEAD(x, n)` | The single row at offset `-n` or `+n`. Evaluate the default on the current row only when the target row is absent. |
+
+Frame bounds include partition boundaries, row offsets, and peer-group boundaries. The default frame is the entire partition without `ORDER BY`, or partition start through the end of the current peer group with `ORDER BY`. The runner clips frames at partition boundaries.
+
+A growing frame adds each entering input once. A sliding frame removes outgoing inputs when the accumulator supports removal. Otherwise the runner rebuilds it from retained argument values. Reusing those values preserves the evaluation count of volatile and async arguments. The runner emits a row when its window slots are ready and releases inputs once the remaining frames can no longer use them. For example, `LEAD(x, n)` needs at most `n` pending rows per partition. Scalar-only queries stream without a group or window buffer.
+
+## Cancellation
+
+Each running statement owns an `AbortController`. Its signal is available as `state.signal` throughout the statement and its subqueries. `SLEEP` timers, lock acquisition and polling, and DynamoDB requests observe that signal. Pipeline stages check it once per batch. The statement's abort reason is an `SQLError` with `ER_QUERY_INTERRUPTED`.
+
+Session `destroy()` and `end()` abort running statements before releasing session locks. Closing the client connection also aborts its running statement.
