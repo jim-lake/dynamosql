@@ -6,12 +6,7 @@ import * as Storage from './storage';
 import { ROW_ID_NAME } from './storage';
 
 import type { CellConvertFlags } from '../helpers/cell_convert';
-import type {
-  EvaluationResultRow,
-  InsertParams,
-  AffectedResult,
-  CellRow,
-} from '../index';
+import type { CellRow, InsertParams, AffectedResult } from '../index';
 import type { MemoryColumnDef } from './storage';
 
 let g_last_row_id = 0;
@@ -21,6 +16,7 @@ export async function insertRowList(
 ): Promise<AffectedResult> {
   const {
     session,
+    signal,
     database,
     table,
     list,
@@ -83,8 +79,9 @@ export async function insertRowList(
       if (!old_row) {
         continue;
       }
-      const sets = evaluateDuplicateUpdate({
+      const sets = await evaluateDuplicateUpdate({
         session,
+        signal,
         set: on_duplicate_update,
         existing: old_row,
         inserted: row,
@@ -125,7 +122,7 @@ export async function insertRowList(
   return { affectedRows };
 }
 function _transformRow(
-  row: EvaluationResultRow,
+  row: CellRow,
   column_list: readonly MemoryColumnDef[],
   flags: CellConvertFlags
 ): CellRow {

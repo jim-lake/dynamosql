@@ -4,7 +4,6 @@ import { logger } from '@dynamosql/shared';
 import * as SqlString from 'sql-escaper';
 
 import { COLLATIONS } from './constants/mysql';
-import { SYSTEM_VARIABLE_TYPES } from './constants/system_variables';
 import { SQLError } from './error';
 import GlobalSettings from './global_settings';
 import * as DynamoDB from './lib/dynamodb';
@@ -15,7 +14,6 @@ import * as Lock from './lib/lock';
 import { Query } from './query';
 
 import type { DynamoDBWithCacheConstructorParams } from './lib/dynamodb';
-import type { EvaluationValue } from './lib/expression';
 import type { UserVariable } from './lib/helpers/user_variable';
 import type { HeldLease } from './lib/lock';
 import type { Transaction } from './lib/transaction_manager';
@@ -148,6 +146,7 @@ export class Session extends SQLMode implements PoolConnection {
   }
   release(done?: () => void) {
     this._isReleased = true;
+    this.emit('release');
     void Lock.releaseAll(this).catch((err: unknown) => {
       logger.error('session.release: releaseAll err:', err);
     });
@@ -172,36 +171,31 @@ export class Session extends SQLMode implements PoolConnection {
   setVariable(name: string, value: UserVariable) {
     this._localVariables.set(name, value);
   }
-  public getSessionVariable(name: string): EvaluationValue | undefined {
+  public getSessionVariable(name: string): unknown {
     const name_uc = name.toUpperCase();
-    const type =
-      SYSTEM_VARIABLE_TYPES[name_uc as keyof typeof SYSTEM_VARIABLE_TYPES];
     switch (name_uc) {
       case 'COLLATION_CONNECTION':
-        return {
-          value: COLLATIONS[this.collationConnection].toLowerCase(),
-          type,
-        };
+        return COLLATIONS[this.collationConnection].toLowerCase();
       case 'DIV_PRECISION_INCREMENT':
-        return { value: this.divPrecisionIncrement, type };
+        return this.divPrecisionIncrement;
       case 'TIME_ZONE':
-        return { value: this.timeZone, type };
+        return this.timeZone;
       case 'SQL_MODE':
-        return { value: this.sqlMode, type };
+        return this.sqlMode;
       case 'TIMESTAMP':
-        return { value: this.timestamp, type };
+        return this.timestamp;
       case 'LAST_INSERT_ID':
-        return { value: this.lastInsertId, type };
+        return this.lastInsertId;
       case 'INSERT_ID':
-        return { value: this.insertId, type };
+        return this.insertId;
       case 'LC_MESSAGES':
-        return { value: this._lcMessages, type };
+        return this._lcMessages;
       case 'LOWER_CASE_TABLE_NAMES':
-        return { value: 0, type };
+        return 0;
       case 'DEFAULT_STORAGE_ENGINE':
-        return { value: this._defaultStorageEngine, type };
+        return this._defaultStorageEngine;
       case 'HAVE_PROFILING':
-        return { value: 'YES', type };
+        return 'YES';
     }
     return undefined;
   }

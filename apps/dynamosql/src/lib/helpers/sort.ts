@@ -1,45 +1,53 @@
-import { SQLError } from '../../error';
 import { Types } from '../../types';
-import { getValue } from '../expression';
-import { getExprCollation } from '../expression/collation';
-import { jsonCompare } from '../expression/compare';
 import { SQLJson } from '../types/sql_json';
 
 import { stringCompare } from './collation';
+import { jsonCompare } from './json_compare';
 
 import type { COLLATIONS } from '../../constants/mysql';
 import type { FieldInfo } from '../../types';
 import type { OrderBySpec } from '../engine';
-import type { EvaluationState } from '../expression';
 import type { SourceRow } from '../handler_types';
-import type { QueryColumn } from '../helpers/query_columns';
 import type { OrderBy } from 'node-sql-parser/build/mysql';
 
+export interface SortKey {
+  value: (row: SourceRow) => unknown;
+  type: FieldInfo | string | undefined;
+  collation: COLLATIONS | null;
+  descending: boolean;
+}
 export interface SortParams {
   iter: AsyncIterable<SourceRow[]>;
   orderby: OrderBy[];
-  queryColumns: QueryColumn[];
-  state: EvaluationState;
+  keys: SortKey[];
   iterOrder?: OrderBySpec;
 }
 export async function* sort(
   params: SortParams
 ): AsyncIterableIterator<SourceRow[]> {
-  const { iter, orderby, queryColumns, state, iterOrder } = params;
+  const { iter, orderby, keys, iterOrder } = params;
   if (iterOrder && _isSatisfiedBy(orderby, iterOrder)) {
     yield* iter;
     return;
   }
-  let result_list: SourceRow[] = [];
+  const rows: SourceRow[] = [];
   for await (const batch of iter) {
-    if (batch.length < 10_000) {
-      result_list.push(...batch);
-    } else {
-      result_list = result_list.concat(batch);
+    for (const row of batch) {
+      rows.push(row);
     }
   }
-  sortRows(result_list, orderby, queryColumns, state);
-  yield result_list;
+  rows.sort((a, b) => {
+    for (const key of keys) {
+      const result = key.descending
+        ? _asc(key.value(b), key.value(a), key.type, key.collation)
+        : _asc(key.value(a), key.value(b), key.type, key.collation);
+      if (result !== 0) {
+        return result;
+      }
+    }
+    return 0;
+  });
+  yield rows;
 }
 
 function _isSatisfiedBy(orderby: OrderBy[], iterOrder: OrderBySpec): boolean {
@@ -59,75 +67,6 @@ function _isSatisfiedBy(orderby: OrderBy[], iterOrder: OrderBySpec): boolean {
       direction === spec.direction
     );
   });
-}
-export function sortRows(
-  list: SourceRow[],
-  orderby: OrderBy[],
-  queryColumns: QueryColumn[],
-  state: EvaluationState
-): void {
-  const row = list[0];
-  if (row) {
-    const orders: OrderStep[] = [];
-    for (const order of orderby) {
-      const collation = _getCollationForOrderBy(order, queryColumns, {
-        ...state,
-        row,
-      });
-      orders.push({ order, collation });
-    }
-    list.sort(_sort.bind(null, orders, state));
-  }
-}
-interface OrderStep {
-  order: OrderBy;
-  collation: COLLATIONS | null;
-}
-function _sort(
-  orders: OrderStep[],
-  state: EvaluationState,
-  a: SourceRow,
-  b: SourceRow
-): number {
-  for (const step of orders) {
-    const { order, collation } = step;
-    const { expr } = order;
-    const func = order.type !== 'DESC' ? _asc : _desc;
-    if (
-      'type' in expr &&
-      expr.type === 'number' &&
-      'value' in expr &&
-      typeof expr.value === 'number'
-    ) {
-      const index = expr.value - 1;
-      const result = func(
-        a.result?.[index]?.value,
-        b.result?.[index]?.value,
-        a.result?.[index]?.type,
-        collation
-      );
-      if (result !== 0) {
-        return result;
-      }
-    } else {
-      const a_value = getValue(expr, { ...state, row: a });
-      const b_value = getValue(expr, { ...state, row: b });
-      const err = a_value.err ?? b_value.err;
-      if (err) {
-        throw new SQLError(err);
-      }
-      const result = func(
-        a_value.value,
-        b_value.value,
-        a_value.type,
-        collation
-      );
-      if (result !== 0) {
-        return result;
-      }
-    }
-  }
-  return 0;
 }
 function _asc(
   a: unknown,
@@ -163,14 +102,6 @@ function _asc(
     return stringCompare(s_a, s_b, collation);
   }
 }
-function _desc(
-  a: unknown,
-  b: unknown,
-  column: FieldInfo | string | undefined,
-  collation: COLLATIONS | null
-): number {
-  return _asc(b, a, column, collation);
-}
 function _convertNum(value: unknown): number {
   if (value === '') {
     return 0;
@@ -181,28 +112,4 @@ function _convertNum(value: unknown): number {
     return value;
   }
   return 0;
-}
-function _getCollationForOrderBy(
-  order: OrderBy,
-  queryColumns: QueryColumn[],
-  state: EvaluationState
-) {
-  const { expr } = order;
-  if (
-    'type' in expr &&
-    expr.type === 'number' &&
-    'value' in expr &&
-    typeof expr.value === 'number'
-  ) {
-    const index = expr.value - 1;
-    const column = queryColumns[index];
-    if (column && column.result.collation) {
-      return column.result.collation;
-    } else if (column) {
-      return getExprCollation(column.expr, state);
-    }
-    return null;
-  } else {
-    return getExprCollation(expr, state);
-  }
 }

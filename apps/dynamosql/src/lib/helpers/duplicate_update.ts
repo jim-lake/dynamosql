@@ -1,11 +1,8 @@
-import { SQLError } from '../../error';
-import { getValue } from '../expression/evaluate';
-
 import { walkColumnRefs } from './ast_helper';
+import { evaluateCell } from './run_value';
 
 import type { Session } from '../../session';
-import type { EngineValue, EvaluationResultRow, Row } from '../engine';
-import type { EvaluationResult } from '../expression/evaluate';
+import type { CellRow, CellValue, EngineValue, Row } from '../engine';
 import type { ColumnRefInfo } from './column_ref_helper';
 import type {
   BaseFrom,
@@ -16,7 +13,7 @@ import type {
 
 export interface DuplicateSetValue {
   column: string;
-  value: EvaluationResult;
+  value: CellValue;
 }
 
 export function lowerKeys<T>(record: Record<string, T>): Record<string, T> {
@@ -38,14 +35,15 @@ export function buildSetReferences(
   return columnRefMap;
 }
 
-export function evaluateDuplicateUpdate(params: {
+export async function evaluateDuplicateUpdate(params: {
   session: Session;
+  signal: AbortSignal;
   set: SetList[];
   existing: Row;
-  inserted: EvaluationResultRow;
+  inserted: CellRow;
   isIgnore?: boolean;
-}): DuplicateSetValue[] {
-  const { session, set, existing, inserted, isIgnore } = params;
+}): Promise<DuplicateSetValue[]> {
+  const { session, signal, set, existing, inserted, isIgnore } = params;
   const from = { db: null, table: null, as: null } as unknown as BaseFrom;
   const columnRefMap = buildSetReferences(set, from);
   const row = {
@@ -59,19 +57,21 @@ export function evaluateDuplicateUpdate(params: {
     [from, { isCaseSensitive: false, is_open: true, columns: [] }],
   ]);
   const insertRow = lowerKeys(inserted);
-  return set.map((item) => {
-    const value = getValue(item.value, {
-      session,
-      row,
-      columnRefMap,
-      tableInfoMap,
-      insertRow,
-      isWrite: true,
-      isIgnore,
+  const state = {
+    session,
+    signal,
+    columnRefMap,
+    tableInfoMap,
+    insertRow,
+    isWrite: true,
+    isIgnore,
+  };
+  const values: DuplicateSetValue[] = [];
+  for (const item of set) {
+    values.push({
+      column: item.column,
+      value: await evaluateCell(item.value, state, row),
     });
-    if (value.err) {
-      throw new SQLError(value.err);
-    }
-    return { column: item.column, value };
-  });
+  }
+  return values;
 }

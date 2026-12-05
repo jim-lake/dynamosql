@@ -1,37 +1,38 @@
 import { SQLError } from '../error';
 import { Types } from '../types';
 
-import * as Expression from './expression';
+import { isSelectSubquery } from './expression';
+import { getExprCollation } from './expression/collation';
 import { getExprMysqlType } from './expression/mysql_type';
 import { getExprName } from './expression/name';
-import { walkColumnRefs } from './helpers/ast_helper';
+import { compileAsync } from './expression/value';
+import {
+  isAggregateNode,
+  isWindowNode,
+  walkColumnRefs,
+} from './helpers/ast_helper';
 import { resolveReferences } from './helpers/column_ref_helper';
 import { createConvertKeyNullable } from './helpers/convert_key_nullable';
 import { loadFromSources } from './helpers/from_sources';
-import { formGroup, formImplicitGroup, hasAggregate } from './helpers/group';
+import { containsNode, groupStage } from './helpers/group';
 import { createHashDistinctMakeKey } from './helpers/hash_distinct_index';
 import { formJoin } from './helpers/join';
 import { getKeyTypes } from './helpers/key_type_convert';
 import { expandStarColumns, calcColumns } from './helpers/query_columns';
-import {
-  columnDefs,
-  dedupRows,
-  makeLimit,
-  projectColumns,
-  referencedResultIndexes,
-} from './helpers/row_pipeline';
+import { columnDefs, dedupRows, makeLimit } from './helpers/row_pipeline';
 import { sort } from './helpers/sort';
 import { convertNum, convertTruthValue } from './helpers/sql_conversion';
 import { iterUnion } from './helpers/union';
-import { applyWindows, hasWindow } from './helpers/window';
+import { windowStage } from './helpers/window';
 
 import type { Session } from '../session';
 import type { FieldInfo } from '../types';
 import type { ColumnDef, OrderBySpec, SourceMap, TableInfoMap } from './engine';
 import type {
-  EvaluationResult,
+  AggregateRegistration,
   EvaluationState,
   SubqueryValues,
+  WindowRegistration,
 } from './expression';
 import type { MysqlTypeInfo } from './expression/mysql_type';
 import type {
@@ -59,22 +60,8 @@ export async function query(
   params: HandlerParams<Select>
 ): Promise<SelectResult> {
   const { resultIter, queryColumns, columnRefMap } = await _iterQuery(params);
-  // we pull the first batch to get columns calced right
-  let first_batch: SourceRowResult[] | undefined;
-  while (first_batch === undefined) {
-    const iter_result = await resultIter.next();
-    if (iter_result.done) {
-      break;
-    }
-    if (iter_result.value.length > 0) {
-      first_batch = iter_result.value;
-    }
-  }
   const columns = calcColumns(queryColumns, columnRefMap);
   async function* _makeIter(): AsyncIterable<unknown[][]> {
-    if (first_batch) {
-      yield _transformBatch(first_batch);
-    }
     for await (const batch of resultIter) {
       yield _transformBatch(batch);
     }
@@ -82,17 +69,18 @@ export async function query(
   return { resultIter: _makeIter(), columns };
 }
 function _transformBatch(batch: SourceRowResult[]): unknown[][] {
-  return batch.map((row) => row.result.map((cell) => cell.value));
+  return batch.map((row) => row.result);
 }
 export interface InternalQueryParams {
   ast: SelectModifyAST;
   session: Session;
   dynamodb: DynamoDBClient;
+  signal: AbortSignal;
   skip_resolve?: boolean;
   columnRefMap?: Map<ColumnRef, ColumnRefInfo>;
 }
 export interface InternalQueryResult {
-  rows: EvaluationResult[][];
+  rows: unknown[][];
   columns: FieldInfo[];
   queryColumns: QueryColumn[];
   row_list: SourceRowResult[] | SourceRowResultGroup[];
@@ -130,10 +118,11 @@ async function _collectScalarSubqueries(
   }
   for (const side of ['left', 'right']) {
     const operand = expr[side];
-    if (Expression.isSelectSubquery(operand)) {
+    if (isSelectSubquery(operand)) {
       const { rows, columns } = await internalQuery({
         dynamodb: params.dynamodb,
         session: params.session,
+        signal: params.signal,
         ast: operand.ast,
       });
       if (columns.length !== 1) {
@@ -148,11 +137,7 @@ async function _collectScalarSubqueries(
           sqlMessage: 'Subquery returns more than 1 row',
         });
       }
-      const cell = rows[0]?.[0];
-      values.set(operand, {
-        type: cell?.type ?? 'null',
-        value: cell?.value ?? null,
-      });
+      values.set(operand, rows[0]?.[0] ?? null);
     } else {
       await _collectScalarSubqueries(operand, params, values);
     }
@@ -160,7 +145,7 @@ async function _collectScalarSubqueries(
 }
 
 export interface IterQueryResults {
-  resultIter: AsyncIterableIterator<SourceRowResult[]>;
+  resultIter: AsyncIterable<SourceRowResult[]>;
   queryColumns: QueryColumn[];
   columnRefMap: Map<ColumnRef, ColumnRefInfo>;
   state: EvaluationState;
@@ -168,7 +153,7 @@ export interface IterQueryResults {
 async function _iterQuery(
   params: InternalQueryParams
 ): Promise<IterQueryResults> {
-  const { ast, session, dynamodb } = params;
+  const { ast, session, signal, dynamodb } = params;
   if (ast.type === 'select' && ast._next) {
     return iterUnion({ ...params, ast }, _iterQuery);
   }
@@ -199,6 +184,7 @@ async function _iterQuery(
   const { sourceMap, tableInfoMap, iterOrder } = await loadFromSources({
     ast,
     session,
+    signal,
     dynamodb,
     requestSets,
     requestAll,
@@ -217,6 +203,7 @@ async function _iterQuery(
   });
 }
 interface EvaluateReturnParams {
+  signal: AbortSignal;
   ast: SelectModifyAST;
   session: Session;
   dynamodb: DynamoDBClient;
@@ -241,6 +228,7 @@ async function _evaluateReturn(
   const {
     ast,
     session,
+    signal,
     sourceMap,
     columnRefMap,
     tableInfoMap,
@@ -298,59 +286,101 @@ async function _evaluateReturn(
     : [];
 
   const where = ast.where;
-  const groupby = ast.type === 'select' ? ast.groupby : undefined;
   const having = ast.type === 'select' ? ast.having : null;
   const from = ast.type === 'update' ? ast.table : ast.from;
 
-  const state = { session, columnRefMap, tableInfoMap, subqueryValues };
+  const aggregates: AggregateRegistration[] = [];
+  const windows: WindowRegistration[] = [];
+  const state: EvaluationState = {
+    session,
+    columnRefMap,
+    tableInfoMap,
+    subqueryValues,
+    signal,
+  };
+  const blockState: EvaluationState = { ...state, aggregates, windows };
   const rowIter =
     from && Array.isArray(from)
       ? formJoin({ sourceMap, from, where, state })
       : (async function* () {
           const row = { source: new Map(), result: null, group: null };
           if (where) {
-            const result = Expression.getValue(where, { ...state, row });
-            if (result.err) {
-              throw new SQLError(result.err);
-            }
-            if (!convertTruthValue(result.value)) {
+            const filter = compileAsync(where, state);
+            const matched =
+              filter.kind === 'static'
+                ? filter.value
+                : filter.kind === 'row'
+                  ? filter.func(state, row)
+                  : await filter.func(state, row);
+            if (convertTruthValue(matched) !== 1) {
               return;
             }
           }
           yield [row];
         })();
 
-  let group_iter: AsyncIterable<SourceRow[]>;
+  const compiledColumns = queryColumns.map((column) =>
+    compileAsync(column.expr, blockState)
+  );
+  const selectColumns = ast.type === 'select' ? ast.columns : [];
+  const groupKeys = (
+    ast.type === 'select' ? (ast.groupby?.columns ?? []) : []
+  ).map((column) => {
+    const position =
+      'type' in column && column.type === 'number' ? Number(column.value) : 0;
+    const expr = position > 0 ? selectColumns[position - 1]?.expr : column;
+    return {
+      result: compileAsync(expr, state),
+      collation: getExprCollation(expr, state),
+    };
+  });
+  const havingFilter = having ? compileAsync(having, blockState) : null;
+  const orderKeys = (ast.orderby ?? []).map((order) => {
+    const { expr } = order;
+    const position =
+      'type' in expr && expr.type === 'number' && typeof expr.value === 'number'
+        ? expr.value - 1
+        : null;
+    const column = position === null ? undefined : queryColumns[position];
+    const info = getExprMysqlType(column?.expr ?? expr, state);
+    return {
+      position,
+      result: position === null ? compileAsync(expr, blockState) : null,
+      type: info?.type === 'DECIMAL' ? 'number' : undefined,
+      collation:
+        column?.result.collation ??
+        getExprCollation(column?.expr ?? expr, state),
+      descending: order.type === 'DESC',
+    };
+  });
 
-  if (groupby?.columns && ast.type === 'select') {
-    group_iter = formGroup({ groupby, ast, rowIter, state });
-  } else if (ast.type === 'select' && hasAggregate(ast)) {
-    group_iter = formImplicitGroup({ ast, rowIter, state });
-  } else {
-    group_iter = rowIter;
-  }
-
-  if (having) {
-    const indexes = referencedResultIndexes(
-      having,
-      state.columnRefMap,
-      new Set()
-    );
-    const projected = projectColumns({
+  let group_iter: AsyncIterable<SourceRow[]> = rowIter;
+  if (
+    groupKeys.length > 0 ||
+    (ast.type === 'select' &&
+      (containsNode(ast.columns, isAggregateNode) ||
+        containsNode(ast.having, isAggregateNode)))
+  ) {
+    group_iter = groupStage({
       iter: group_iter,
-      queryColumns,
-      indexes,
+      aggregates,
+      keys: groupKeys,
       state,
     });
+  }
+  if (havingFilter) {
+    const filtered = group_iter;
     group_iter = (async function* () {
-      for await (const batch of projected) {
+      for await (const batch of filtered) {
         const kept: SourceRow[] = [];
         for (const row of batch) {
-          const having_result = Expression.getValue(having, { ...state, row });
-          if (having_result.err) {
-            throw new SQLError(having_result.err);
-          }
-          if (convertNum(having_result.value)) {
+          const kept_value =
+            havingFilter.kind === 'static'
+              ? havingFilter.value
+              : havingFilter.kind === 'row'
+                ? havingFilter.func(state, row)
+                : await havingFilter.func(state, row);
+          if (convertNum(kept_value)) {
             kept.push(row);
           }
         }
@@ -358,56 +388,72 @@ async function _evaluateReturn(
       }
     })();
   }
-
-  if (ast.type === 'select' && hasWindow(ast.columns)) {
-    group_iter = applyWindows({ iter: group_iter, ast, queryColumns, state });
+  if (windows.length > 0) {
+    group_iter = windowStage({ iter: group_iter, windows, state });
   }
+
+  const orderValues = new WeakMap<SourceRow, unknown[]>();
+  const projected = group_iter;
+  group_iter = (async function* () {
+    for await (const batch of projected) {
+      if (state.signal.aborted) {
+        throw new SQLError({ err: 'ER_QUERY_INTERRUPTED' });
+      }
+      for (const row of batch) {
+        const output: unknown[] = [];
+        for (const compiled of compiledColumns) {
+          output.push(
+            (compiled.kind === 'static'
+              ? compiled.value
+              : compiled.kind === 'row'
+                ? compiled.func(state, row)
+                : await compiled.func(state, row)) ?? null
+          );
+        }
+        row.result = output;
+        const values: unknown[] = [];
+        for (const key of orderKeys) {
+          const { result } = key;
+          values.push(
+            !result
+              ? null
+              : result.kind === 'static'
+                ? result.value
+                : result.kind === 'row'
+                  ? result.func(state, row)
+                  : await result.func(state, row)
+          );
+        }
+        orderValues.set(row, values);
+      }
+      yield batch;
+    }
+  })();
 
   if (ast.type === 'select' && ast.distinct === 'DISTINCT') {
     const distinctColumns: ColumnDef[] = columnDefs(queryColumns, state);
     const keyTypes = getKeyTypes(distinctColumns);
     const convertKey = createConvertKeyNullable(distinctColumns, keyTypes);
     const makeKey = createHashDistinctMakeKey(keyTypes);
-    const indexes = new Set(queryColumns.keys());
-    const projected = projectColumns({
-      iter: group_iter,
-      queryColumns,
-      indexes,
-      state,
-    });
-    group_iter = dedupRows(projected, (row) =>
+    group_iter = dedupRows(group_iter, (row) =>
       makeKey(convertKey(row.result ?? []))
     );
   }
 
   let resultIter: AsyncIterable<SourceRow[]> = group_iter;
   if (ast.orderby) {
-    const indexes = referencedResultIndexes(
-      ast.orderby,
-      state.columnRefMap,
-      new Set()
-    );
-    for (const order of ast.orderby) {
-      const expr = order.expr;
-      if (
-        'value' in expr &&
-        expr.type === 'number' &&
-        typeof expr.value === 'number'
-      ) {
-        indexes.add(expr.value - 1);
-      }
-    }
-    resultIter = projectColumns({
-      iter: resultIter,
-      queryColumns,
-      indexes,
-      state,
-    });
     resultIter = sort({
       iter: resultIter,
       orderby: ast.orderby,
-      queryColumns,
-      state,
+      keys: orderKeys.map((key, index) => ({
+        value: (row: SourceRow) =>
+          key.position === null
+            ? orderValues.get(row)?.[index]
+            : row.result?.[key.position],
+        type: key.type,
+        collation: key.collation,
+        descending: key.descending,
+      })),
       iterOrder,
     });
   }
@@ -420,7 +466,7 @@ async function _evaluateReturn(
     Array.isArray(ast.from) &&
     (ast.distinct === 'DISTINCT' ||
       Boolean(ast.groupby?.columns) ||
-      hasWindow(ast.columns));
+      containsNode(ast.columns, isWindowNode));
   const assignedVars = new Map<string, MysqlTypeInfo>();
   for (const column of queryColumns) {
     const expr = column.expr as {
@@ -470,7 +516,7 @@ async function _evaluateReturn(
             : undefined;
       const nullTestFrom =
         nullTestArg === computedRefs[0]
-          ? state.columnRefMap.get(nullTestArg as ColumnRef)?.from
+          ? columnRefMap.get(nullTestArg as ColumnRef)?.from
           : undefined;
       const fromList: From[] =
         ast.type === 'select' && Array.isArray(ast.from) ? ast.from : [];
@@ -488,7 +534,7 @@ async function _evaluateReturn(
       const isFoldedNullTest =
         nullTestFrom !== undefined &&
         !isOuterSide &&
-        state.tableInfoMap
+        tableInfoMap
           .get(nullTestFrom)
           ?.columns.find((c) => c.name === (nullTestArg as ColumnRef).column)
           ?.nullable === false;
@@ -525,27 +571,10 @@ async function _evaluateReturn(
     }
   }
 
-  const finalIter = (async function* () {
-    const projected = projectColumns({
-      iter: resultIter,
-      queryColumns,
-      indexes: new Set(queryColumns.keys()),
-      state,
-    });
-    for await (const batch of projected) {
-      for (const row of batch) {
-        for (const [index, column] of queryColumns.entries()) {
-          const result = row.result?.[index];
-          if (!result) {
-            continue;
-          }
-          if (result.value === null) {
-            column.result.nullable = true;
-          }
-        }
-      }
-      yield batch as SourceRowResult[];
-    }
-  })();
-  return { resultIter: finalIter, queryColumns, columnRefMap, state };
+  return {
+    resultIter: resultIter as AsyncIterable<SourceRowResult[]>,
+    queryColumns,
+    columnRefMap,
+    state,
+  };
 }

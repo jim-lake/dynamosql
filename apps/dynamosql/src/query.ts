@@ -109,10 +109,19 @@ export class Query extends EventEmitter {
 
     const result_list: unknown[] = [];
     const schema_list: (FieldInfo[] | undefined)[] = [];
+    let controller = new AbortController();
+    function abort() {
+      controller.abort(new SQLError({ err: 'ER_QUERY_INTERRUPTED' }));
+    }
+    this._session.on('release', abort);
     try {
       for (const ast of list) {
         this._session.startStatement();
-        const { result, resultIter, columns } = await this._singleQuery(ast);
+        controller = new AbortController();
+        const { result, resultIter, columns } = await this._singleQuery(
+          ast,
+          controller.signal
+        );
         schema_list.push(columns);
         if (columns) {
           this.emit('fields', columns);
@@ -173,11 +182,20 @@ export class Query extends EventEmitter {
       sql_err.sql = this.sql;
       sql_err.index = result_list.length;
       throw sql_err;
+    } finally {
+      this._session.off('release', abort);
     }
   }
 
-  private async _singleQuery(ast: AST): Promise<SingleQueryResult> {
-    const params = { dynamodb: this._session.dynamodb, session: this._session };
+  private async _singleQuery(
+    ast: AST,
+    signal: AbortSignal
+  ): Promise<SingleQueryResult> {
+    const params = {
+      dynamodb: this._session.dynamodb,
+      session: this._session,
+      signal,
+    };
 
     const type = ast.type;
     switch (type) {

@@ -1,30 +1,6 @@
-import { logger } from '@dynamosql/shared';
-
-import { toBigInt } from '@/tools/safe_convert';
-
-import GlobalSettings from '../../global_settings';
-import { getFunctionName } from '../helpers/ast_helper';
-import { getDecimalsForString } from '../helpers/decimals';
-import { toUserVariable } from '../helpers/user_variable';
-import { SQLJson } from '../types/sql_json';
-import { mysqlStringToValueType } from '../types/value_type';
-
-import {
-  methods as AggregateFunctions,
-  functionAsAggregate,
-  isAggregateNode,
-  isWindowNode,
-} from './aggregate_functions';
-import { methods as BinaryExpression } from './binary_expression';
-import { caseExpr } from './case';
-import { methods as Cast } from './cast';
-import { methods as Functions } from './functions';
-import { methods as Interval } from './interval';
-import { methods as UnaryExpression } from './unary_expression';
-
-import type { SQLError } from '../../error';
+import type { COLLATIONS } from '../../constants/mysql';
 import type { Session } from '../../session';
-import type { CellValue, EvaluationResultRow, TableInfoMap } from '../engine';
+import type { TableInfoMap } from '../engine';
 import type {
   SourceRow,
   SourceRowResult,
@@ -32,24 +8,10 @@ import type {
   SourceRowResultGroup,
 } from '../handler_types';
 import type { ColumnRefInfo } from '../helpers/column_ref_helper';
-import type { ValueType } from '../types/value_type';
 import type {
-  ExpressionValue,
-  ConvertDataType,
-  ExprList,
-  ExtractFunc,
-  FulltextSearch,
-  Function as FunctionExpr,
   AggrFunc,
-  Binary,
-  Unary,
-  Cast as CastExpr,
-  Var,
-  Assign,
-  ColumnRefItem,
-  ValueExpr,
-  Interval as IntervalType,
   ColumnRef,
+  Function as FunctionExpr,
   Select,
 } from 'node-sql-parser/build/mysql';
 
@@ -58,23 +20,78 @@ export interface EvaluationState {
   row?: SourceRow | SourceRowResult | SourceRowGroup | SourceRowResultGroup;
   columnRefMap?: Map<ColumnRef, ColumnRefInfo>;
   tableInfoMap?: TableInfoMap;
-  insertRow?: EvaluationResultRow;
+  insertRow?: Record<string, unknown>;
   subqueryValues?: SubqueryValues;
-  windowValues?: WindowValues;
-  rowWindowValues?: RowWindowValues;
-  lockValues?: LockValues;
   isWrite?: boolean;
   isIgnore?: boolean;
   isImplicitGroup?: boolean;
+  signal: AbortSignal;
+  aggregates?: AggregateRegistration[];
+  windows?: WindowRegistration[];
 }
-export interface EvaluationValue {
-  type: ValueType;
-  value: unknown;
+
+export type RowFunc = (state: EvaluationState, row: SourceRow) => unknown;
+export type AsyncFunc = (
+  state: EvaluationState,
+  row: SourceRow
+) => Promise<unknown>;
+export type GetValueResult =
+  | { kind: 'static'; value: unknown }
+  | { kind: 'row'; func: RowFunc }
+  | { kind: 'async'; func: AsyncFunc };
+
+export interface Accumulator {
+  add(state: EvaluationState, row: SourceRow): void;
+  result(state: EvaluationState, row: SourceRow): unknown;
 }
-export interface EvaluationResult extends EvaluationValue {
-  err: ConstructorParameters<typeof SQLError>[0] | null;
-  decimals?: number;
-  sleep_ms?: number;
+export type AccumulatorFactory = (state: EvaluationState) => Accumulator;
+
+export interface WindowAccumulator {
+  add(state: EvaluationState, row: SourceRow): void;
+  remove(state: EvaluationState, row: SourceRow): void;
+  result(state: EvaluationState, row: SourceRow): unknown;
+}
+export type WindowAccumulatorFactory = (
+  state: EvaluationState
+) => WindowAccumulator;
+
+export type FrameBound =
+  | 'unbounded'
+  | 'peer_group_start'
+  | 'peer_group_end'
+  | 'before_peer_group'
+  | number;
+export interface Frame {
+  start: FrameBound;
+  end: FrameBound;
+}
+export interface WindowKey {
+  result: GetValueResult;
+  collation: COLLATIONS | null;
+  descending: boolean;
+}
+export interface AggregateRegistration {
+  node: AggrFunc;
+  create: AccumulatorFactory;
+  add: (
+    accumulator: Accumulator,
+    state: EvaluationState,
+    row: SourceRow
+  ) => void | Promise<void>;
+}
+export interface WindowRegistration {
+  node: AggrFunc | FunctionExpr;
+  slot: number;
+  passKey: string;
+  partitionKeys: WindowKey[];
+  orderKeys: WindowKey[];
+  frame: Frame;
+  create: WindowAccumulatorFactory;
+  add: (
+    accumulator: WindowAccumulator,
+    state: EvaluationState,
+    row: SourceRow
+  ) => void | Promise<void>;
 }
 export interface SelectSubquery {
   ast: Select;
@@ -82,413 +99,8 @@ export interface SelectSubquery {
 export function isSelectSubquery(expr: unknown): expr is SelectSubquery {
   return typeof expr === 'object' && expr !== null && 'ast' in expr;
 }
-export type SubqueryValues = Map<SelectSubquery, EvaluationValue>;
-export type WindowValues = Map<unknown, EvaluationResult>;
-export type RowWindowValues = WeakMap<object, WindowValues>;
-export type LockValues = Map<unknown, EvaluationValue>;
+export type SubqueryValues = Map<SelectSubquery, unknown>;
 
-// Type guards
-function isValueExpr(expr: unknown): expr is ValueExpr {
-  return (
-    typeof expr === 'object' &&
-    expr !== null &&
-    'type' in expr &&
-    (expr.type === 'number' ||
-      expr.type === 'bigint' ||
-      expr.type === 'double_quote_string' ||
-      expr.type === 'single_quote_string' ||
-      expr.type === 'null' ||
-      expr.type === 'bool' ||
-      expr.type === 'hex_string' ||
-      expr.type === 'full_hex_string')
-  );
-}
-
-function isFunction(expr: unknown): expr is FunctionExpr {
-  return (
-    typeof expr === 'object' &&
-    expr !== null &&
-    'type' in expr &&
-    expr.type === 'function'
-  );
-}
-
-function isAggrFunc(expr: unknown): expr is AggrFunc {
-  return (
-    typeof expr === 'object' &&
-    expr !== null &&
-    'type' in expr &&
-    expr.type === 'aggr_func'
-  );
-}
-
-function _windowValue(expr: unknown, state: EvaluationState): EvaluationResult {
-  const stored =
-    (state.row && state.rowWindowValues?.get(state.row)?.get(expr)) ??
-    state.windowValues?.get(expr);
-  if (!stored) {
-    return {
-      err: { err: 'ER_NOT_SUPPORTED_YET' },
-      type: 'null',
-      value: undefined,
-    };
-  }
-  return { ...stored };
-}
-
-function isBinary(expr: unknown): expr is Binary {
-  return (
-    typeof expr === 'object' &&
-    expr !== null &&
-    'type' in expr &&
-    expr.type === 'binary_expr'
-  );
-}
-
-function isUnary(expr: unknown): expr is Unary {
-  return (
-    typeof expr === 'object' &&
-    expr !== null &&
-    'type' in expr &&
-    expr.type === 'unary_expr'
-  );
-}
-
-function isCast(expr: unknown): expr is CastExpr {
-  return (
-    typeof expr === 'object' &&
-    expr !== null &&
-    'type' in expr &&
-    expr.type === 'cast'
-  );
-}
-
-function isVar(expr: unknown): expr is Var {
-  return (
-    typeof expr === 'object' &&
-    expr !== null &&
-    'type' in expr &&
-    expr.type === 'var'
-  );
-}
-
-function isAssign(expr: unknown): expr is Assign {
-  return (
-    typeof expr === 'object' &&
-    expr !== null &&
-    'type' in expr &&
-    expr.type === 'assign'
-  );
-}
-
-function isColumnRef(expr: unknown): expr is ColumnRefItem {
-  return (
-    typeof expr === 'object' &&
-    expr !== null &&
-    'type' in expr &&
-    expr.type === 'column_ref'
-  );
-}
-
-function isInterval(expr: unknown): expr is IntervalType {
-  return (
-    typeof expr === 'object' &&
-    expr !== null &&
-    'type' in expr &&
-    expr.type === 'interval'
-  );
-}
-
-export function getValue(
-  expr:
-    | ExpressionValue
-    | ConvertDataType
-    | ExprList
-    | ExtractFunc
-    | FulltextSearch
-    | undefined,
-  state: EvaluationState
-): EvaluationResult {
-  const { session, row, tableInfoMap } = state;
-  let result: EvaluationResult = { err: null, type: 'null', value: undefined };
-
-  if (!expr) {
-    // no expression results in undefined
-  } else if ('dataType' in expr) {
-    // DataType - shouldn't be evaluated as a value
-    result.err = { err: 'ER_PARSE_ERROR' };
-  } else if ('type' in expr && expr.type === 'expr_list') {
-    // ExprList - shouldn't be evaluated as a single value
-    result.err = { err: 'ER_PARSE_ERROR' };
-  } else if ('type' in expr && expr.type === 'extract') {
-    // Extract - EXTRACT(field FROM source) - not yet implemented
-    result.err = { err: 'ER_NOT_SUPPORTED_YET' };
-  } else if ('type' in expr && expr.type === 'fulltext_search') {
-    // FulltextSearch - MATCH(...) AGAINST(...) - not yet implemented
-    result.err = { err: 'ER_NOT_SUPPORTED_YET' };
-  } else if ('type' in expr && expr.type === 'case') {
-    result = caseExpr(expr, state);
-  } else if (isSelectSubquery(expr) && state.subqueryValues?.has(expr)) {
-    const resolved = state.subqueryValues.get(expr);
-    result.type = resolved?.type ?? 'null';
-    result.value = resolved?.value ?? null;
-  } else if (isValueExpr(expr)) {
-    const type = expr.type;
-    if (type === 'number') {
-      const value = expr.value;
-      if (typeof value === 'number') {
-        result.value = value;
-        result.type = Number.isInteger(result.value) ? 'longlong' : 'number';
-      } else if (value !== null) {
-        result.value = Number(value);
-        if (typeof value === 'string') {
-          if (value.toLowerCase().includes('e')) {
-            result.type = 'double';
-            result.decimals = 31;
-          } else if (value.includes('.')) {
-            result.type = 'number';
-            result.decimals = getDecimalsForString(value);
-          }
-        } else {
-          result.type = Number.isInteger(result.value) ? 'longlong' : 'number';
-        }
-      }
-    } else if (type === 'bigint') {
-      const val = toBigInt(expr.value);
-      if (val === null) {
-        result.err = { err: 'ER_ILLEGAL_VALUE_FOR_TYPE', args: [expr.value] };
-      } else {
-        result.value = val;
-        result.type = 'longlong';
-      }
-    } else if (type === 'double_quote_string') {
-      result.value = unescapeLiteral(String(expr.value), '"');
-    } else if (type === 'single_quote_string') {
-      result.value = unescapeLiteral(String(expr.value), "'");
-    } else if (type === 'null') {
-      result.value = null;
-    } else if (type === 'bool') {
-      result.value = expr.value ? 1 : 0;
-      result.type = 'bool';
-    } else if (type === 'hex_string' || type === 'full_hex_string') {
-      const value = expr.value;
-      if (typeof value === 'string') {
-        result.value = Buffer.from(value, 'hex');
-      }
-      result.type = 'buffer';
-    }
-  } else if (isInterval(expr)) {
-    const intervalFunc = Interval.interval;
-    if (typeof intervalFunc === 'function') {
-      result = intervalFunc(expr, state);
-    }
-  } else if (isFunction(expr)) {
-    const funcName = getFunctionName(expr.name);
-    const aggregate = AggregateFunctions[funcName.toLowerCase()];
-    const func = Functions[funcName.toLowerCase()];
-    if (isWindowNode(expr)) {
-      result = _windowValue(expr, state);
-    } else if (isAggregateNode(expr) && aggregate) {
-      result = aggregate(functionAsAggregate(expr), state);
-    } else if (typeof func === 'function') {
-      result = func(expr, state);
-    } else {
-      logger.trace('expression.getValue: unknown function:', funcName);
-      result.err = { err: 'ER_SP_DOES_NOT_EXIST', args: [funcName] };
-    }
-  } else if (isAggrFunc(expr)) {
-    const funcName = getFunctionName(expr.name);
-    const func = AggregateFunctions[funcName.toLowerCase()];
-    if (isWindowNode(expr)) {
-      result = _windowValue(expr, state);
-    } else if (func) {
-      result = func(expr, state);
-    } else {
-      logger.trace('expression.getValue: unknown aggregate:', funcName);
-      result.err = { err: 'ER_SP_DOES_NOT_EXIST', args: [funcName] };
-    }
-  } else if (isBinary(expr)) {
-    const func = BinaryExpression[expr.operator.toLowerCase()];
-    if (func) {
-      result = func(expr, state);
-    } else {
-      logger.trace(
-        'expression.getValue: unknown binary operator:',
-        expr.operator
-      );
-      result.err = { err: 'ER_SP_DOES_NOT_EXIST', args: [expr.operator] };
-    }
-  } else if (isUnary(expr)) {
-    const func = UnaryExpression[expr.operator.toLowerCase()];
-    if (func) {
-      result = func(expr, state);
-    } else {
-      logger.trace(
-        'expression.getValue: unknown unanary operator:',
-        expr.operator
-      );
-      result.err = { err: 'ER_SP_DOES_NOT_EXIST', args: [expr.operator] };
-    }
-  } else if (isCast(expr)) {
-    const target = Array.isArray(expr.target) ? expr.target[0] : expr.target;
-    const dataType = target?.dataType ?? '';
-    const func = Cast[dataType.toLowerCase()];
-    if (func) {
-      result = func(expr, state);
-    } else {
-      logger.trace('expression.getValue: unknown cast type:', dataType);
-      result.err = { err: 'ER_SP_DOES_NOT_EXIST', args: [dataType] };
-    }
-  } else if (isVar(expr)) {
-    const { prefix, members } = expr;
-    const scope = members.length > 0 ? expr.name.toLowerCase() : '';
-    const name = members[0] ?? expr.name;
-    if (prefix === '@@') {
-      let val: EvaluationValue | undefined;
-      if (scope === 'session') {
-        val = session.getSessionVariable(name);
-      } else if (scope === 'global') {
-        val = GlobalSettings.getGlobalVariable(name);
-      } else if (scope === '') {
-        val =
-          session.getSessionVariable(name) ??
-          GlobalSettings.getGlobalVariable(name);
-      }
-      if (val !== undefined) {
-        result.value = val.value;
-        result.type = val.type;
-      } else {
-        logger.trace(
-          'expression.getValue: unknown system variable:',
-          expr.name,
-          expr.members
-        );
-        result.err = { err: 'ER_UNKNOWN_SYSTEM_VARIABLE', args: [name] };
-      }
-    } else if (prefix === '@') {
-      const val = session.getVariable(name);
-      if (val === undefined) {
-        result.value = null;
-        result.type = 'string';
-      } else {
-        result.value = val.value;
-        switch (val.mysqlType) {
-          case 'BIGINT':
-            result.type = 'longlong';
-            break;
-          case 'DOUBLE':
-            result.type = 'double';
-            break;
-          case 'DECIMAL':
-            result.type = 'number';
-            break;
-          case 'LONGBLOB':
-            result.type = Buffer.isBuffer(val.value) ? 'buffer' : 'text';
-            break;
-          default:
-            result.type = 'text';
-        }
-      }
-    } else {
-      result.err = 'unsupported';
-    }
-  } else if (isAssign(expr)) {
-    // Handle := assignment operator
-    const right = expr.right;
-    const rightResult =
-      'ast' in right
-        ? {
-            err: { err: 'ER_OPERAND_COLUMNS', args: ['1'] },
-            value: undefined,
-            type: 'null' as const,
-          }
-        : getValue(right, state);
-    if (rightResult.err) {
-      result = rightResult;
-    } else {
-      const varExpr = expr.left;
-      if (varExpr.prefix === '@') {
-        const name = varExpr.name;
-        session.setVariable(name, toUserVariable(right, rightResult, state));
-        result.value = rightResult.value;
-        result.type = rightResult.type;
-      } else {
-        result.err = { err: 'syntax_err', args: [':='] };
-      }
-    }
-  } else if (isColumnRef(expr)) {
-    const col_name = String(expr.column);
-    const refInfo = state.columnRefMap?.get(expr);
-    if (row && refInfo?.resultIndex !== undefined && refInfo.resultIndex >= 0) {
-      const output_result = row.result
-        ? row.result[refInfo.resultIndex]
-        : undefined;
-      if (output_result) {
-        result.value = output_result.value;
-        result.type = output_result.type;
-      }
-    } else if (row) {
-      const from = refInfo?.from;
-      let cell: CellValue | null | undefined;
-      if (from) {
-        const from_row = row.source.get(from);
-        if (from_row) {
-          const info = tableInfoMap?.get(from);
-          if (info?.isCaseSensitive === false) {
-            cell = from_row[col_name.toLowerCase()];
-          } else {
-            cell = from_row[col_name];
-          }
-        }
-      }
-      const decode = _decodeCell(cell);
-      result.type = decode.type;
-      result.value = decode.value;
-      const info = from ? tableInfoMap?.get(from) : undefined;
-      const lookup_name = info?.isCaseSensitive
-        ? col_name
-        : col_name.toLowerCase();
-      const column = info?.columns.find((c) =>
-        info.isCaseSensitive
-          ? c.name === lookup_name
-          : c.name_lc === lookup_name
-      );
-      if (decode.type === 'null' && column?.mysqlType) {
-        result.type = mysqlStringToValueType(column.mysqlType);
-      }
-    } else {
-      result.err = 'no_row_list';
-      result.value = col_name;
-    }
-    if (expr.collate && result.value instanceof SQLJson) {
-      result.type = 'string';
-      result.value = result.value.toString();
-    }
-  } else {
-    logger.error('unsupported expr:', expr);
-    result.err = 'unsupported';
-  }
-
-  if (
-    result.type === 'null' &&
-    result.value !== null &&
-    result.value !== undefined
-  ) {
-    // Infer type from value if type is still null but value exists
-    if (typeof result.value === 'number') {
-      result.type = 'double';
-    } else if (typeof result.value === 'string') {
-      result.type = 'string';
-    } else if (typeof result.value === 'boolean') {
-      result.type = 'bool';
-    } else if (Buffer.isBuffer(result.value)) {
-      result.type = 'buffer';
-    } else {
-      result.type = 'string';
-    }
-  }
-  return result;
-}
 const LITERAL_ESCAPES: Record<string, string> = {
   '0': '\0',
   b: '\b',
@@ -508,10 +120,4 @@ export function unescapeLiteral(raw: string, quote: string): string {
       return LITERAL_ESCAPES[char] ?? char;
     }
   });
-}
-function _decodeCell(cell: CellValue | null | undefined): {
-  type: ValueType;
-  value: unknown;
-} {
-  return cell ?? { type: 'null', value: null };
 }

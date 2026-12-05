@@ -26,7 +26,7 @@ export type SelectModifyAST = Select | Update | Delete;
 export async function runSelect(
   params: HandlerParams<SelectModifyAST> & RequestInfo
 ): Promise<SelectResultItem[]> {
-  const { dynamodb, session, ast, requestSets, columnRefMap } = params;
+  const { dynamodb, session, signal, ast, requestSets, columnRefMap } = params;
   const result_list: SelectResultItem[] = [];
 
   const from_list = ast.type === 'update' ? ast.table : ast.from;
@@ -64,7 +64,14 @@ export async function runSelect(
   }
 
   // Run the select query
-  const opts = { dynamodb, session, ast, skip_resolve: true, columnRefMap };
+  const opts = {
+    dynamodb,
+    session,
+    signal,
+    ast,
+    skip_resolve: true,
+    columnRefMap,
+  };
 
   const { row_list } = await internalQuery(opts);
 

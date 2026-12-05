@@ -5,8 +5,6 @@ import { SYSTEM_VARIABLE_TYPES } from './constants/system_variables';
 import { SQLError } from './error';
 import { getCollation } from './lib/helpers/collation';
 
-import type { EvaluationValue } from './lib/expression';
-
 const SYSTEM_TIME_ZONE = _getSystemTimezone();
 const SERVER_UUID = randomUUID();
 export const SERVER_VERSION = '8.4.11-dynamosql';
@@ -37,31 +35,26 @@ class GlobalSettings {
     return SERVER_UUID;
   }
 
-  public getGlobalVariable(name: string): EvaluationValue | undefined {
+  public getGlobalVariable(name: string): unknown {
     const name_uc = name.toUpperCase();
     if (!(name_uc in SYSTEM_VARIABLE_TYPES)) {
       return undefined;
     }
-    const type =
-      SYSTEM_VARIABLE_TYPES[name_uc as keyof typeof SYSTEM_VARIABLE_TYPES];
     switch (name_uc) {
       case 'COLLATION_CONNECTION':
-        return {
-          value: COLLATIONS[this.collationConnection].toLowerCase(),
-          type,
-        };
+        return COLLATIONS[this.collationConnection].toLowerCase();
       case 'DIV_PRECISION_INCREMENT':
-        return { value: this.divPrecisionIncrement, type };
+        return this.divPrecisionIncrement;
       case 'TIME_ZONE':
-        return { value: this.timeZone, type };
+        return this.timeZone;
       case 'SQL_MODE':
-        return { value: this.sqlMode, type };
+        return this.sqlMode;
       case 'SYSTEM_TIME_ZONE':
-        return { value: this.systemTimeZone, type };
+        return this.systemTimeZone;
       case 'VERSION':
-        return { value: SERVER_VERSION, type };
+        return SERVER_VERSION;
       case 'VERSION_COMMENT':
-        return { value: SERVER_VERSION_COMMENT, type };
+        return SERVER_VERSION_COMMENT;
     }
     return undefined;
   }

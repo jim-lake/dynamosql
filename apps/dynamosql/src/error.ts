@@ -56,6 +56,18 @@ const ERROR_MAP: Record<string, ErrorMapEntry> = {
     code: 'ER_NO_BINARY_LOGGING',
     sqlMessage: 'You are not using binary logging',
   },
+  ER_INVALID_GROUP_FUNC_USE: {
+    code: 'ER_INVALID_GROUP_FUNC_USE',
+    sqlMessage: 'Invalid use of group function',
+  },
+  ER_WINDOW_INVALID_WINDOW_FUNC_USE: {
+    code: 'ER_WINDOW_INVALID_WINDOW_FUNC_USE',
+    sqlMessage: errStr`You cannot use the window function '${0}' in this context.`,
+  },
+  ER_QUERY_INTERRUPTED: {
+    code: 'ER_QUERY_INTERRUPTED',
+    sqlMessage: 'Query execution was interrupted',
+  },
   ER_NOT_SUPPORTED_YET: {
     code: 'ER_NOT_SUPPORTED_YET',
     sqlMessage: "This version of MySQL doesn't yet support this feature",

@@ -1,7 +1,6 @@
 import { COLLATIONS, FIELD_FLAGS } from '../../constants/mysql';
 import { MAX_LONGBLOB_BYTES } from '../../constants/mysql_type';
 import { Types } from '../../types';
-import { mysqlStringToValueType } from '../types/value_type';
 
 const BLOB_WIRE_TYPES = new Set<Types>([
   Types.BLOB,
@@ -16,16 +15,19 @@ export function precisionFields(
   dataType: string,
   definition: { length?: number | null; scale?: number | null }
 ): { precision: number | null; scale: number | null; fsp: number | null } {
-  const type = mysqlStringToValueType(dataType);
   const fields = { precision: null, scale: null, fsp: null };
-  if (type === 'number') {
+  if (dataType === 'DECIMAL' || dataType === 'NUMERIC') {
     return {
       ...fields,
       precision: definition.length ?? null,
       scale: definition.scale ?? 0,
     };
   }
-  if (type === 'datetime' || type === 'time') {
+  if (
+    dataType === 'DATETIME' ||
+    dataType === 'TIMESTAMP' ||
+    dataType === 'TIME'
+  ) {
     return { ...fields, fsp: definition.length ?? null };
   }
   return fields;
@@ -36,7 +38,7 @@ export function convertType(
 ): FieldInfo {
   let charsetNr = COLLATIONS.BINARY;
   let length = 0;
-  let type: Types = Types.VAR_STRING;
+  let type: Types;
   let flags = 0;
   let decimals = 0;
   if (def.mysqlType ?? def.wireType) {
@@ -165,81 +167,10 @@ export function convertType(
         type = Types.VAR_STRING;
         break;
     }
-  } else if (def.type) {
-    switch (def.type) {
-      case 'double':
-        type = Types.DOUBLE;
-        flags |= FIELD_FLAGS.BINARY;
-        decimals = 31;
-        break;
-      case 'number':
-        type = Types.NEWDECIMAL;
-        length = 66;
-        flags |= FIELD_FLAGS.BINARY;
-        decimals = 31;
-        break;
-      case 'longlong':
-        type = Types.LONGLONG;
-        length = 66;
-        flags |= FIELD_FLAGS.BINARY;
-        break;
-      case 'bool':
-        type = Types.LONGLONG;
-        length = 1;
-        flags |= FIELD_FLAGS.BINARY;
-        break;
-      case 'year':
-        type = Types.YEAR;
-        length = 4;
-        flags |= FIELD_FLAGS.BINARY;
-        break;
-      case 'null':
-        type = Types.NULL;
-        flags |= FIELD_FLAGS.BINARY;
-        break;
-      case 'json':
-        type = Types.JSON;
-        charsetNr = COLLATIONS.UTF8MB4_GENERAL_CI;
-        length = 4294967295;
-        break;
-      case 'datetime':
-        type = Types.DATETIME;
-        length = 26;
-        flags |= FIELD_FLAGS.BINARY;
-        break;
-      case 'date':
-        type = Types.DATE;
-        length = 10;
-        flags |= FIELD_FLAGS.BINARY;
-        break;
-      case 'time':
-        type = Types.TIME;
-        length = 15;
-        flags |= FIELD_FLAGS.BINARY;
-        break;
-      case 'buffer':
-        type = Types.VAR_STRING;
-        length = 65535;
-        flags |= FIELD_FLAGS.BINARY;
-        break;
-      case 'text':
-        type = Types.BLOB;
-        charsetNr = COLLATIONS.UTF8MB4_GENERAL_CI;
-        length = 150994944;
-        decimals = 31;
-        break;
-      case 'char':
-        type = Types.STRING;
-        charsetNr = COLLATIONS.UTF8MB4_GENERAL_CI;
-        length = 255;
-        break;
-      case 'string':
-      default:
-        type = Types.VAR_STRING;
-        charsetNr = COLLATIONS.UTF8MB4_GENERAL_CI;
-        length = 255;
-        break;
-    }
+  } else {
+    type = Types.VAR_STRING;
+    charsetNr = COLLATIONS.UTF8MB4_GENERAL_CI;
+    length = 255;
   }
 
   if (def.length !== undefined) {

@@ -1,18 +1,18 @@
-import type { ValueType } from '../lib/types/value_type';
+import type { MysqlType } from '../lib/types/value_type';
 
 export const SYSTEM_VARIABLE_TYPES = {
-  COLLATION_CONNECTION: 'string',
-  DIV_PRECISION_INCREMENT: 'longlong',
-  SQL_MODE: 'string',
-  SYSTEM_TIME_ZONE: 'string',
-  TIME_ZONE: 'string',
-  LAST_INSERT_ID: 'longlong',
-  INSERT_ID: 'longlong',
-  LC_MESSAGES: 'string',
-  LOWER_CASE_TABLE_NAMES: 'longlong',
-  DEFAULT_STORAGE_ENGINE: 'string',
-  HAVE_PROFILING: 'string',
-  VERSION: 'string',
-  VERSION_COMMENT: 'string',
-  TIMESTAMP: 'double',
-} as const satisfies Record<string, ValueType>;
+  COLLATION_CONNECTION: 'VARCHAR',
+  DIV_PRECISION_INCREMENT: 'BIGINT',
+  SQL_MODE: 'VARCHAR',
+  SYSTEM_TIME_ZONE: 'VARCHAR',
+  TIME_ZONE: 'VARCHAR',
+  LAST_INSERT_ID: 'BIGINT',
+  INSERT_ID: 'BIGINT',
+  LC_MESSAGES: 'VARCHAR',
+  LOWER_CASE_TABLE_NAMES: 'BIGINT',
+  DEFAULT_STORAGE_ENGINE: 'VARCHAR',
+  HAVE_PROFILING: 'VARCHAR',
+  VERSION: 'VARCHAR',
+  VERSION_COMMENT: 'VARCHAR',
+  TIMESTAMP: 'DOUBLE',
+} as const satisfies Record<string, MysqlType>;

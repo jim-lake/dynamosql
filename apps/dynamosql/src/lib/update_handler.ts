@@ -1,22 +1,21 @@
 import { SQLError, NoSingleOperationError } from '../error';
 
-import * as Expression from './expression';
 import { getDatabaseFromUpdate } from './helpers/ast_helper';
 import { resolveReferences } from './helpers/column_ref_helper';
 import { makeEngineGroups } from './helpers/engine_groups';
+import { evaluateCell } from './helpers/run_value';
 import { runSelect } from './helpers/select_modify';
 import * as SchemaManager from './schema_manager';
 import * as TransactionManager from './transaction_manager';
 
-import type { UpdateChange, EngineValue } from './engine';
-import type { EvaluationResult } from './expression';
+import type { CellValue, UpdateChange, EngineValue } from './engine';
 import type { HandlerParams, ChangedResult } from './handler_types';
 import type { RequestInfo } from './helpers/column_ref_helper';
 import type { From, BaseFrom, Update } from 'node-sql-parser/build/mysql';
 
 export interface SetListWithValue {
   column: string;
-  value: EvaluationResult;
+  value: CellValue;
 }
 
 function isBaseFrom(from: From): from is BaseFrom {
@@ -42,7 +41,7 @@ export async function query(
 async function _runUpdate(
   params: HandlerParams<Update> & RequestInfo
 ): Promise<ChangedResult> {
-  const { ast, session, dynamodb, columnRefMap } = params;
+  const { ast, session, signal, dynamodb, columnRefMap } = params;
   if (!ast.table || !ast.table[0]) {
     throw new SQLError('no_current_database');
   }
@@ -56,6 +55,7 @@ async function _runUpdate(
     const opts = {
       dynamodb,
       session,
+      signal,
       from: firstFrom,
       set: ast.set,
       where: ast.where,
@@ -76,7 +76,7 @@ async function _runUpdate(
 async function _multipleUpdate(
   params: HandlerParams<Update> & RequestInfo
 ): Promise<ChangedResult> {
-  const { dynamodb, session, ast, columnRefMap, setListMap } = params;
+  const { dynamodb, session, signal, ast, columnRefMap, setListMap } = params;
   let affectedRows = 0;
   let changedRows = 0;
 
@@ -88,33 +88,34 @@ async function _multipleUpdate(
     { key: EngineValue[]; set_list: SetListWithValue[] }[]
   >();
 
-  ast.table?.forEach((object) => {
+  for (const object of ast.table ?? []) {
     const found = result_list.find((result) => result.from === object);
-    const list = found?.list;
     const updateList: { key: EngineValue[]; set_list: SetListWithValue[] }[] =
       [];
-    list?.forEach(({ key, row }) => {
-      const set_list = ast.set
-        .filter((item) => setListMap.get(item) === object)
-        .map((item) => {
-          const expr_result = Expression.getValue(item.value, {
+    for (const { key, row } of found?.list ?? []) {
+      const set_list: SetListWithValue[] = [];
+      for (const item of ast.set.filter(
+        (entry) => setListMap.get(entry) === object
+      )) {
+        const value = await evaluateCell(
+          item.value,
+          {
             session,
-            row,
+            signal,
             columnRefMap,
             isWrite: true,
             isIgnore: Boolean(ast.ignore),
-          });
-          if (expr_result.err) {
-            throw new SQLError(expr_result.err);
-          }
-          return { column: item.column, value: expr_result };
-        });
+          },
+          row
+        );
+        set_list.push({ column: item.column, value });
+      }
       if (set_list.length > 0) {
         updateList.push({ key, set_list });
       }
-    });
+    }
     updateListMap.set(object, updateList);
-  });
+  }
 
   // Update rows
   const from_list = (ast.table ?? [])

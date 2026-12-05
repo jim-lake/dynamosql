@@ -5,14 +5,13 @@ import { precisionFields } from './helpers/column_type_helper';
 import { isUniqueConstraint, uniqueIndexName } from './helpers/unique_index';
 import * as SchemaManager from './schema_manager';
 import * as TransactionManager from './transaction_manager';
-import { mysqlStringToValueType } from './types/value_type';
 
 import type { Engine, ColumnDefParam, IndexParams, KeyDef } from './engine';
 import type { HandlerParams } from './handler_types';
 import type { Alter, ColumnRef } from 'node-sql-parser/build/mysql';
 
 export async function query(params: HandlerParams<Alter>): Promise<void> {
-  const { ast, dynamodb, session } = params;
+  const { ast, dynamodb, session, signal } = params;
   const firstTable = ast.table[0];
   const dbRaw = firstTable && 'db' in firstTable ? firstTable.db : null;
   const database = dbRaw ?? session.getCurrentDatabase();
@@ -21,7 +20,7 @@ export async function query(params: HandlerParams<Alter>): Promise<void> {
   const engine = SchemaManager.getEngine(database ?? undefined, table, session);
 
   if (database) {
-    const opts = { dynamodb, ast, engine, session, database };
+    const opts = { dynamodb, ast, engine, session, signal, database };
     await TransactionManager.run(_runAlterTable, opts);
   } else {
     throw new SQLError('no_current_database');
@@ -54,10 +53,8 @@ async function _runAlterTable(
       const addDef = def;
       const column_name = addDef.column.column;
       const mysqlType = addDef.definition.dataType;
-      const type = mysqlStringToValueType(mysqlType);
       const column = {
         name: column_name,
-        type,
         mysqlType,
         length: def.definition.length ?? null,
         ...precisionFields(mysqlType, def.definition),
@@ -137,11 +134,11 @@ async function _runAlterTable(
 
 function _keyList(
   columns: string[],
-  known: readonly { name: string; type: KeyDef['type'] }[]
+  known: readonly { name: string; mysqlType: KeyDef['mysqlType'] }[]
 ): KeyDef[] {
   return columns.map((name) => ({
     name,
-    type: known.find((col) => col.name === name)?.type ?? 'string',
+    mysqlType: known.find((col) => col.name === name)?.mysqlType ?? 'VARCHAR',
   }));
 }
 async function _addIndex(engine: Engine, params: IndexParams): Promise<void> {

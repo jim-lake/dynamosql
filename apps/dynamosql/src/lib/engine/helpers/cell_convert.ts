@@ -5,8 +5,8 @@ import {
   convertTime,
 } from '../../helpers/sql_conversion';
 import { SQLJson } from '../../types/sql_json';
+import { mysqlStringToValueType } from '../../types/value_type';
 
-import type { EvaluationResult } from '../../expression';
 import type { CellValue, ColumnDef } from '../index';
 
 export interface CellConvertFlags {
@@ -49,18 +49,20 @@ export function cellValueEqual(
 }
 
 export function cellConvert(
-  result: EvaluationResult,
+  result: CellValue,
   column: ColumnDef,
   flags: CellConvertFlags
 ): CellValue {
   let { value } = result;
   const strict = flags.strict && !flags.ignore;
+  const { mysqlType } = column;
+  const type = mysqlStringToValueType(mysqlType);
   if (value === null && !column.nullable) {
     if (flags.ignore || (!flags.strict && !flags.singleRow)) {
       value =
-        column.type === 'string' || column.type === 'char'
+        type === 'string' || type === 'char'
           ? ''
-          : column.type === 'json'
+          : mysqlType === 'JSON'
             ? 'null'
             : 0;
     } else {
@@ -70,11 +72,16 @@ export function cellConvert(
   if (value === null) {
     return { type: result.type, value: null };
   }
-  switch (column.type) {
-    case 'long':
-    case 'longlong': {
-      const [signedMin, signedMax] =
-        INT_RANGE[column.mysqlType as keyof typeof INT_RANGE];
+  switch (mysqlType) {
+    case 'TINYINT':
+    case 'BOOL':
+    case 'BOOLEAN':
+    case 'SMALLINT':
+    case 'MEDIUMINT':
+    case 'INT':
+    case 'INTEGER':
+    case 'BIGINT': {
+      const [signedMin, signedMax] = INT_RANGE[mysqlType];
       const min = column.unsigned ? 0n : signedMin;
       const max = column.unsigned ? signedMax * 2n + 1n : signedMax;
       if (
@@ -83,7 +90,7 @@ export function cellConvert(
         value >= Number(min) &&
         value <= Number(max)
       ) {
-        return { type: column.type, value: value || 0 };
+        return { type, value: value || 0 };
       }
       const n = _clampInteger(
         _scaledInteger(value, 0, strict, 'WARN_DATA_TRUNCATED'),
@@ -92,18 +99,16 @@ export function cellConvert(
         strict
       );
       const small = n >= -MAX_SAFE_BIG && n <= MAX_SAFE_BIG;
-      return { type: column.type, value: small ? Number(n) : n };
+      return { type, value: small ? Number(n) : n };
     }
-    case 'date': {
-      return {
-        type: column.type,
-        value: convertDate({ value, timeZone: flags.timeZone }),
-      };
+    case 'DATE': {
+      return { type, value: convertDate({ value, timeZone: flags.timeZone }) };
     }
-    case 'datetime': {
+    case 'DATETIME':
+    case 'TIMESTAMP': {
       const fsp = column.fsp ?? 0;
       return {
-        type: column.type,
+        type,
         value: convertDateTime({
           value,
           decimals: fsp,
@@ -111,14 +116,15 @@ export function cellConvert(
         }),
       };
     }
-    case 'time': {
+    case 'TIME': {
       const fsp = column.fsp ?? 0;
       return {
-        type: column.type,
+        type,
         value: convertTime({ value, decimals: fsp, timeZone: flags.timeZone }),
       };
     }
-    case 'number': {
+    case 'DECIMAL':
+    case 'NUMERIC': {
       const precision = column.precision ?? 10;
       const scale = column.scale ?? 0;
       if (
@@ -131,7 +137,7 @@ export function cellConvert(
           !text.includes('e') &&
           (dot < 0 || text.length - dot - 1 <= scale)
         ) {
-          return { type: column.type, value: value || 0 };
+          return { type, value: value || 0 };
         }
       }
       const max = 10n ** BigInt(precision) - 1n;
@@ -146,11 +152,13 @@ export function cellConvert(
         max,
         strict
       );
-      return { type: column.type, value: Number(`${n}e-${scale}`) };
+      return { type, value: Number(`${n}e-${scale}`) };
     }
-    case 'double': {
+    case 'DOUBLE':
+    case 'FLOAT':
+    case 'REAL': {
       if (typeof value === 'number') {
-        return { type: column.type, value };
+        return { type, value };
       }
       const jsonText =
         value instanceof SQLJson && typeof value.node === 'string'
@@ -165,7 +173,7 @@ export function cellConvert(
         if (strict) {
           throw new SQLError({ err: truncatedErr });
         }
-        return { type: column.type, value: column.nullable ? null : 0 };
+        return { type, value: column.nullable ? null : 0 };
       }
       if (!parts.complete && strict) {
         throw new SQLError({ err: truncatedErr });
@@ -174,54 +182,49 @@ export function cellConvert(
       const text = `${negative ? '-' : ''}${digits || '0'}e${exponent}`;
       const double = Number(text);
       if (Number.isFinite(double)) {
-        return { type: column.type, value: double };
+        return { type, value: double };
       }
       if (strict) {
         throw new SQLError({ err: 'ER_WARN_DATA_OUT_OF_RANGE' });
       }
-      return {
-        type: column.type,
-        value: negative ? -Number.MAX_VALUE : Number.MAX_VALUE,
-      };
+      return { type, value: negative ? -Number.MAX_VALUE : Number.MAX_VALUE };
     }
-    case 'string':
-    case 'char': {
-      const { length } = column;
-      if (typeof length !== 'number') {
-        return { type: result.type, value };
-      }
-      let text = String(value);
-      if (text.length <= length) {
-        if (column.type === 'string' || !text.endsWith(' ')) {
-          return { type: result.type, value };
-        }
-        return { type: column.type, value: text.trimEnd() };
-      }
-      if (strict && text.slice(length).trimEnd() !== '') {
-        throw new SQLError({ err: 'ER_DATA_TOO_LONG' });
-      }
-      text = text.slice(0, length);
-      return {
-        type: column.type,
-        value: column.type === 'char' ? text.trimEnd() : text,
-      };
-    }
-    case 'json': {
+    case 'JSON': {
       if (value instanceof SQLJson) {
-        return { type: column.type, value };
+        return { type, value };
       }
       if (typeof value !== 'string' && !Buffer.isBuffer(value)) {
         throw new SQLError({ err: 'ER_INVALID_JSON_TEXT' });
       }
       try {
         const text = Buffer.isBuffer(value) ? value.toString('utf8') : value;
-        return { type: column.type, value: new SQLJson(JSON.parse(text)) };
+        return { type, value: new SQLJson(JSON.parse(text)) };
       } catch {
         throw new SQLError({ err: 'ER_INVALID_JSON_TEXT' });
       }
     }
-    default:
+    case 'YEAR':
+    case 'NULL':
       return { type: result.type, value };
+    default: {
+      const { length } = column;
+      if (typeof length !== 'number') {
+        return { type: result.type, value };
+      }
+      const isChar = mysqlType === 'CHAR';
+      let text = String(value);
+      if (text.length <= length) {
+        if (!isChar || !text.endsWith(' ')) {
+          return { type: result.type, value };
+        }
+        return { type, value: text.trimEnd() };
+      }
+      if (strict && text.slice(length).trimEnd() !== '') {
+        throw new SQLError({ err: 'ER_DATA_TOO_LONG' });
+      }
+      text = text.slice(0, length);
+      return { type, value: isChar ? text.trimEnd() : text };
+    }
   }
 }
 

@@ -11,9 +11,9 @@ import type { DeleteParams, MultiDeleteParams, AffectedResult } from '../index';
 export async function singleDelete(
   params: DeleteParams
 ): Promise<AffectedResult> {
-  const { dynamodb, session, from, where, columnRefMap } = params;
+  const { dynamodb, session, signal, from, where, columnRefMap } = params;
 
-  const result = convertWhere(where, { session, from, columnRefMap });
+  const result = convertWhere(where, { session, signal, from, columnRefMap });
   if (result.err || !result.value) {
     throw new NoSingleOperationError();
   }

@@ -1,12 +1,8 @@
 import { MAX_LONGBLOB_BYTES } from '../../constants/mysql_type';
 import { SQLError } from '../../error';
 import { Types } from '../../types';
-import { unionType, unionValue } from '../expression/func_comp';
 import { getExprMysqlType } from '../expression/mysql_type';
-import {
-  mysqlStringToValueType,
-  valueTypeToMysqlType,
-} from '../types/value_type';
+import { mysqlStringToValueType } from '../types/value_type';
 
 import { isColumnRef } from './ast_helper';
 import { createConvertKeyNullable } from './convert_key_nullable';
@@ -20,7 +16,7 @@ import { convertDateTime } from './sql_conversion';
 import type { ColumnDef } from '../engine';
 import type { SourceRow, SourceRowResult } from '../handler_types';
 import type { InternalQueryParams, IterQueryResults } from '../select_handler';
-import type { MysqlType, ValueType } from '../types/value_type';
+import type { MysqlType } from '../types/value_type';
 import type { OrderBy, Select } from 'node-sql-parser/build/mysql';
 
 const MAX_UNION_VARCHAR_BYTES = 2048;
@@ -31,11 +27,6 @@ const BLOB_TEXT_TYPES: ReadonlySet<MysqlType> = new Set<MysqlType>([
   'LONGTEXT',
   'JSON',
 ]);
-
-const RUNTIME_UNION_TYPE: Partial<Record<ValueType, ValueType>> = {
-  long: 'longlong',
-  char: 'string',
-};
 
 export async function iterUnion(
   params: InternalQueryParams & { ast: Select },
@@ -80,6 +71,24 @@ export async function iterUnion(
     }
   }
 
+  const mergedTypes = first.queryColumns.map((_column, index) => {
+    const branchInfos = results.map((result) => {
+      const branchColumn = result.queryColumns[index];
+      const info = branchColumn
+        ? getExprMysqlType(branchColumn.expr, result.state)
+        : null;
+      return info
+        ? { ...info, type: info.wireType ?? info.type, wireType: undefined }
+        : null;
+    });
+    const merged = mergeTypes(branchInfos, true);
+    return merged
+      ? {
+          ...merged,
+          nullable: branchInfos.some((info) => info?.nullable !== false),
+        }
+      : null;
+  });
   const unionColumns: ColumnDef[] = first.queryColumns.map((column, index) => {
     const defs = results.flatMap((result) => {
       const branchColumn = result.queryColumns[index];
@@ -116,13 +125,8 @@ export async function iterUnion(
           : (def.length ?? 0);
       })
     );
-    const type = unionType(
-      defs.map((def) => ({
-        type: RUNTIME_UNION_TYPE[def.type] ?? def.type,
-        value: null,
-        err: null,
-      }))
-    ).type;
+    const merged = mergedTypes[index];
+    const type = mysqlStringToValueType(merged?.type ?? 'NULL');
     const textBytes = defs.map((def) =>
       BLOB_TEXT_TYPES.has(def.mysqlType)
         ? (def.length ?? MAX_LONGBLOB_BYTES)
@@ -140,12 +144,7 @@ export async function iterUnion(
     }
     return {
       name: column.result.name ?? '',
-      type,
-      mysqlType:
-        type === 'longlong' &&
-        defs.some((def) => (def.wireType ?? def.mysqlType) === 'BIGINT')
-          ? 'BIGINT'
-          : (defs[0]?.mysqlType ?? 'VARCHAR'),
+      mysqlType: merged?.type === 'NULL' || !merged ? 'VARCHAR' : merged.type,
       precision: hasDecimal ? intDigits + maxScale : undefined,
       length: type === 'string' || !hasDecimal ? textWidth : undefined,
       scale: defs.some((def) => def.scale !== undefined) ? maxScale : undefined,
@@ -154,23 +153,8 @@ export async function iterUnion(
     };
   });
   for (const [index, column] of first.queryColumns.entries()) {
-    const branchInfos = results.map((result) => {
-      const branchColumn = result.queryColumns[index];
-      const info = branchColumn
-        ? getExprMysqlType(branchColumn.expr, result.state)
-        : null;
-      return info
-        ? { ...info, type: info.wireType ?? info.type, wireType: undefined }
-        : null;
-    });
-    const merged = mergeTypes(branchInfos, true);
     column.result.wireType = undefined;
-    column.result.unionType = merged
-      ? {
-          ...merged,
-          nullable: branchInfos.some((info) => info?.nullable !== false),
-        }
-      : undefined;
+    column.result.unionType = mergedTypes[index] ?? undefined;
     if (unionColumns[index]?.mysqlType === 'BIGINT') {
       column.result.mysqlType = 'BIGINT';
     }
@@ -183,27 +167,26 @@ export async function iterUnion(
     (async function* () {
       for await (const batch of result.resultIter) {
         for (const row of batch) {
-          for (const [index, cell] of row.result.entries()) {
-            const type = unionColumns[index]?.type;
-            if (
-              type &&
-              type !== 'null' &&
-              type !== 'json' &&
-              cell.type !== type
+          for (const [index, value] of row.result.entries()) {
+            const mysqlType = unionColumns[index]?.mysqlType;
+            if (value === null || value === undefined) {
+              continue;
+            }
+            if (mysqlType === 'DATETIME') {
+              row.result[index] = convertDateTime({
+                value,
+                decimals: unionColumns[index]?.fsp,
+                timeZone: result.state.session.timeZone,
+              });
+            } else if (
+              (mysqlType === 'VARCHAR' ||
+                mysqlType === 'TEXT' ||
+                mysqlType === 'LONGTEXT') &&
+              typeof value !== 'string'
             ) {
-              const value =
-                type === 'datetime'
-                  ? convertDateTime({
-                      value: cell.value,
-                      decimals: unionColumns[index]?.fsp,
-                      timeZone: result.state.session.timeZone,
-                    })
-                  : cell.value;
-              row.result[index] = {
-                ...cell,
-                type,
-                value: unionValue(value, type),
-              };
+              row.result[index] = String(value);
+            } else if (mysqlType === 'DECIMAL' && typeof value === 'bigint') {
+              row.result[index] = Number(value);
             }
           }
         }
@@ -271,56 +254,44 @@ export async function iterUnion(
     resultIter = sort({
       iter: resultIter,
       orderby: positional,
-      queryColumns: first.queryColumns,
-      state: first.state,
+      keys: positional.map((order) => {
+        const index = Number((order.expr as { value: unknown }).value) - 1;
+        return {
+          value: (row) => row.result?.[index] ?? null,
+          type:
+            first.queryColumns[index]?.result.mysqlType === 'DECIMAL'
+              ? 'number'
+              : undefined,
+          collation: first.queryColumns[index]?.result.collation ?? null,
+          descending: order.type === 'DESC',
+        };
+      }),
     });
   }
   if (limit) {
     resultIter = makeLimit(resultIter, limit);
   }
-  const outIter = (async function* () {
-    for await (const batch of resultIter) {
-      for (const [index, column] of first.queryColumns.entries()) {
-        const type = unionColumns[index]?.type ?? 'null';
-        column.result.type = type === 'null' ? 'string' : type;
-        const merged = unionColumns[index];
-        if (
-          merged?.length !== undefined &&
-          column.result.computedTextWire !== Types.BLOB
-        ) {
-          column.result.length = merged.length;
-        }
-        if (merged?.fsp !== undefined) {
-          column.result.fsp = merged.fsp;
-        }
-        if (merged?.precision !== undefined) {
-          column.result.precision = merged.precision;
-          column.result.scale = merged.scale;
-          column.result.mysqlType = 'DECIMAL';
-        }
-        if (merged?.mysqlType === 'BIGINT') {
-          column.result.mysqlType = 'BIGINT';
-        }
-        const declared = column.result.mysqlType;
-        const declaredType = declared
-          ? mysqlStringToValueType(declared)
-          : undefined;
-        if (
-          declaredType &&
-          (RUNTIME_UNION_TYPE[declaredType] ?? declaredType) !==
-            column.result.type
-        ) {
-          column.result.mysqlType = valueTypeToMysqlType(column.result.type);
-        }
-        if (batch.some((row) => row.result?.[index]?.value === null)) {
-          column.result.nullable = true;
-        }
-      }
-      yield batch as SourceRowResult[];
+  for (const [index, column] of first.queryColumns.entries()) {
+    const merged = unionColumns[index];
+    column.result.mysqlType = merged?.mysqlType ?? 'VARCHAR';
+    column.result.nullable = mergedTypes[index]?.nullable ?? true;
+    if (
+      merged?.length !== undefined &&
+      column.result.computedTextWire !== Types.BLOB
+    ) {
+      column.result.length = merged.length;
     }
-  })();
+    if (merged?.fsp !== undefined) {
+      column.result.fsp = merged.fsp;
+    }
+    if (merged?.precision !== undefined) {
+      column.result.precision = merged.precision;
+      column.result.scale = merged.scale;
+      column.result.mysqlType = 'DECIMAL';
+    }
+  }
   return {
-    resultIter: outIter,
+    resultIter: resultIter as AsyncIterable<SourceRowResult[]>,
     queryColumns: first.queryColumns,
     columnRefMap: first.columnRefMap,
     state: first.state,

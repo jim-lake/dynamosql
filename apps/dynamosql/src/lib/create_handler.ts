@@ -7,6 +7,7 @@ import { getExprCollation } from './expression/collation/collation_expression';
 import { unescapeLiteral } from './expression/evaluate';
 import { getExprMysqlType } from './expression/mysql_type';
 import {
+  isAggregateNode,
   getDatabaseName,
   getDatabaseFromTable,
   getTableFromTable,
@@ -15,23 +16,15 @@ import {
 import { CHARSET_DEFAULT_COLLATION_MAP, getCharset } from './helpers/charset';
 import { makeCollation, getCollation } from './helpers/collation';
 import { precisionFields } from './helpers/column_type_helper';
-import { hasAggregate } from './helpers/group';
+import { containsNode } from './helpers/group';
 import { isUniqueConstraint, uniqueIndexName } from './helpers/unique_index';
 import * as SchemaManager from './schema_manager';
 import * as SelectHandler from './select_handler';
 import * as TransactionManager from './transaction_manager';
-import {
-  mysqlStringToValueType,
-  valueTypeToMysqlType,
-} from './types/value_type';
+import { mysqlStringToValueType } from './types/value_type';
 
 import type { CHARSETS } from '../constants/mysql';
-import type {
-  ColumnDefParam,
-  EvaluationResultRow,
-  UniqueDefParam,
-} from './engine';
-import type { EvaluationResult } from './expression';
+import type { ColumnDefParam, CellRow, UniqueDefParam } from './engine';
 import type { HandlerParams, AffectedResult } from './handler_types';
 import type {
   Create,
@@ -123,7 +116,9 @@ async function _createIndex(
     const name = sub.column;
     return {
       name,
-      type: info.column_list.find((col) => col.name === name)?.type ?? 'string',
+      mysqlType:
+        info.column_list.find((col) => col.name === name)?.mysqlType ??
+        'VARCHAR',
     };
   });
   return await engine.createIndex({
@@ -174,7 +169,7 @@ async function _createDatabase(
 async function _createTable(
   params: HandlerParams<CreateTable>
 ): Promise<AffectedResult> {
-  const { ast, session, dynamodb } = params;
+  const { ast, session, signal, dynamodb } = params;
   const database = getDatabaseFromTable(ast) ?? session.getCurrentDatabase();
   if (!database) {
     throw new SQLError('no_current_database');
@@ -230,7 +225,6 @@ async function _createTable(
         { type: string; value: unknown } | undefined;
       const col = {
         name: def.column.column,
-        type: mysqlStringToValueType(def.definition.dataType),
         mysqlType: def.definition.dataType,
         length:
           def.definition.length ??
@@ -278,7 +272,7 @@ async function _createTable(
         );
         unique_list.push({
           name,
-          key_list: [{ name: col.name, type: col.type }],
+          key_list: [{ name: col.name, mysqlType: col.mysqlType }],
           type: null,
         });
       }
@@ -304,7 +298,9 @@ async function _createTable(
       );
       const key_list = columns.map((column) => ({
         name: column,
-        type: column_list.find((col) => col.name === column)?.type ?? 'string',
+        mysqlType:
+          column_list.find((col) => col.name === column)?.mysqlType ??
+          'VARCHAR',
       }));
       const type = _indexType(
         'index_options' in def ? def.index_options : null
@@ -314,7 +310,9 @@ async function _createTable(
       const columns = def.definition.map((sub) => String(sub.column));
       const key_list = columns.map((column) => ({
         name: column,
-        type: column_list.find((col) => col.name === column)?.type ?? 'string',
+        mysqlType:
+          column_list.find((col) => col.name === column)?.mysqlType ??
+          'VARCHAR',
       }));
       const name = uniqueIndexName(
         def.index ?? null,
@@ -324,14 +322,16 @@ async function _createTable(
       index_list.push({ name, key_list, type: _indexType(def.index_options) });
     }
   }
-  let list: EvaluationResultRow[] | undefined;
+  let list: CellRow[] | undefined;
   if (ast.query_expr) {
-    const opts = { ast: ast.query_expr, session, dynamodb };
+    const opts = { ast: ast.query_expr, session, signal, dynamodb };
     const { rows, columns, queryColumns, state } =
       await SelectHandler.internalQuery(opts);
 
     state.isImplicitGroup =
-      !ast.query_expr.groupby && hasAggregate(ast.query_expr);
+      !ast.query_expr.groupby &&
+      (containsNode(ast.query_expr.columns, isAggregateNode) ||
+        containsNode(ast.query_expr.having, isAggregateNode));
     const isSetOperation = Boolean(ast.query_expr._next);
     const defined = column_list.splice(0);
     const row_keys = columns.map((field, i) => {
@@ -391,8 +391,7 @@ async function _createTable(
             ? byteLength > MAX_TEXT_CHARS * 4
               ? 'LONGTEXT'
               : 'TEXT'
-            : (baseType ??
-              (result.type ? valueTypeToMysqlType(result.type) : 'VARCHAR'));
+            : (baseType ?? 'VARCHAR');
       const type = mysqlStringToValueType(mysqlType);
       const is_text = type === 'string' || type === 'char';
       const isCharType = mysqlType === 'CHAR' || mysqlType === 'VARCHAR';
@@ -410,13 +409,13 @@ async function _createTable(
       let scale = info ? (info.scale ?? null) : (result.scale ?? null);
       if (!info && length === null && is_text) {
         const strings = rows
-          .map((row) => row[i]?.value)
+          .map((row) => row[i])
           .filter((v) => v !== null && v !== undefined)
           .map(String);
         length = Math.max(1, ...strings.map((v) => v.length));
       } else if (!info && precision === null && type === 'number') {
         const parts = rows
-          .map((row) => row[i]?.value)
+          .map((row) => row[i])
           .filter((v) => v !== null && v !== undefined)
           .map((v) => String(v).replace('-', '').split('.'));
         scale ??= Math.max(0, ...parts.map((p) => p[1]?.length ?? 0));
@@ -426,7 +425,6 @@ async function _createTable(
       const nullable = info?.nullable ?? true;
       column_list.push({
         name: field.name,
-        type,
         mysqlType,
         length,
         precision,
@@ -463,12 +461,15 @@ async function _createTable(
     });
     column_list.unshift(...defined.filter((col) => !column_list.includes(col)));
 
-    list = rows.map((row: EvaluationResult[]) => {
-      const obj: EvaluationResultRow = {};
+    list = rows.map((row) => {
+      const obj: CellRow = {};
       row_keys.forEach((name, i) => {
-        const value = row[i];
-        if (value !== undefined) {
-          obj[name.toLowerCase()] = value;
+        const column = column_list.find((col) => col.name === name);
+        if (column && i < row.length) {
+          obj[name.toLowerCase()] = {
+            type: mysqlStringToValueType(column.mysqlType),
+            value: row[i],
+          };
         }
       });
       return obj;
@@ -527,6 +528,7 @@ async function _createTable(
       database,
       table,
       list,
+      signal,
       duplicate_mode: duplicate_mode ?? undefined,
       is_ignore: duplicate_mode === 'ignore',
       single_row: false,

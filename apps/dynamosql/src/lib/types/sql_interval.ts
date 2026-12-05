@@ -1,11 +1,5 @@
 import { getDecimals, convertNum } from '../helpers/sql_conversion';
 
-import { createSQLDate, SQLDate } from './sql_date';
-import { createSQLDateTime, SQLDateTime } from './sql_datetime';
-import { createSQLTime, SQLTime } from './sql_time';
-
-import type { EvaluationValue } from '../expression';
-
 const SINGLE_TIME: Record<string, number> = {
   microsecond: 0.000001,
   second: 1,
@@ -91,67 +85,6 @@ export class SQLInterval {
   }
   toString(): null {
     return null;
-  }
-
-  private _add(
-    datetime: SQLDateTime | SQLDate | SQLTime,
-    mult: number,
-    timeZone: string
-  ): EvaluationValue {
-    let old_time = datetime.getTime();
-    let fraction = datetime.getFraction();
-    let type: 'datetime' | 'date' | 'time';
-    if (datetime instanceof SQLDateTime) {
-      type = 'datetime';
-    } else if (datetime instanceof SQLDate && !this._forceDate) {
-      type = 'datetime';
-    } else if (datetime instanceof SQLDate) {
-      type = 'date';
-    } else if (this._forceDate) {
-      type = 'datetime';
-    } else {
-      type = 'time';
-    }
-    const decimals = Math.max(datetime.getDecimals(), this._decimals);
-    const number = this._number * mult;
-    let value: SQLTime | SQLDate | SQLDateTime | null;
-    if (type === 'time') {
-      value = createSQLTime({ time: old_time + number, decimals });
-    } else {
-      let time;
-      if (datetime instanceof SQLTime) {
-        const now = Date.now() / 1000;
-        old_time += now - (now % (24 * 60 * 60));
-      }
-      if (this._isMonth) {
-        time = _addMonth(old_time, number);
-      } else {
-        const add_time = Math.floor(number);
-        time = old_time + add_time;
-        fraction += number - add_time;
-        const overflow = Math.floor(fraction);
-        time += overflow;
-        fraction -= overflow;
-      }
-      if (type === 'date') {
-        value = createSQLDate({ time, timeZone });
-      } else {
-        value = createSQLDateTime({ time, fraction, decimals });
-      }
-    }
-    return { type, value };
-  }
-  add(
-    datetime: SQLDateTime | SQLDate | SQLTime,
-    timeZone: string
-  ): EvaluationValue {
-    return this._add(datetime, 1, timeZone);
-  }
-  sub(
-    datetime: SQLDateTime | SQLDate | SQLTime,
-    timeZone: string
-  ): EvaluationValue {
-    return this._add(datetime, -1, timeZone);
   }
 }
 

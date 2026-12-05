@@ -4,17 +4,16 @@ import { SQLJson } from '../types/sql_json';
 import { foldString } from './collation';
 
 import type { COLLATIONS } from '../../constants/mysql';
-import type { CellValue, ColumnDef } from '../engine';
+import type { ColumnDef } from '../engine';
 import type { SQLDate } from '../types/sql_date';
 import type { SQLDateTime } from '../types/sql_datetime';
-import type { SQLInterval } from '../types/sql_interval';
 import type { SQLTime } from '../types/sql_time';
 import type { HashUniqueKeyType } from './hash_unique_index';
 import type { OrderedNullableKeyValue } from './ordered_nullable_index';
 
 type Converter = (value: unknown) => OrderedNullableKeyValue;
 export type ConvertKeyNullableFunction = (
-  cells: CellValue[]
+  values: unknown[]
 ) => OrderedNullableKeyValue[];
 
 export function createConvertKeyNullable(
@@ -28,1236 +27,1781 @@ export function createConvertKeyNullable(
   if (types.length > 2) {
     const kinds = types.slice();
     const converters = columns.map((column, i): Converter => {
-      switch (`${column.type}:${kinds[i]}`) {
-        case 'null:string':
+      switch (`${column.mysqlType}:${kinds[i]}`) {
+        case 'NULL:string':
           return () => null;
-        case 'string:string':
-        case 'char:string':
-        case 'text:string':
+        case 'CHAR:string':
+        case 'VARCHAR:string':
+        case 'TINYTEXT:string':
+        case 'TEXT:string':
+        case 'MEDIUMTEXT:string':
+        case 'LONGTEXT:string':
           return (value: unknown) =>
             value === null
               ? null
               : foldString(value as string, collations[i] ?? null);
-        case 'json:string':
+        case 'JSON:string':
           return (value: unknown) =>
             value === null ? null : SQLJson.canonicalKey(value);
-        case 'bool:number':
+        case 'BOOL:number':
+        case 'BOOLEAN:number':
           return (value: unknown) => (value === null ? null : Number(value));
-        case 'long:number':
-        case 'year:number':
-        case 'double:number':
+        case 'TINYINT:number':
+        case 'SMALLINT:number':
+        case 'MEDIUMINT:number':
+        case 'INT:number':
+        case 'INTEGER:number':
+        case 'YEAR:number':
+        case 'DOUBLE:number':
+        case 'FLOAT:number':
+        case 'REAL:number':
           return (value: unknown) =>
             value === null ? null : (value as number);
-        case 'number:number':
+        case 'DECIMAL:number':
+        case 'NUMERIC:number':
           return (value: unknown) =>
             value === null
               ? null
               : scales[i] === null
                 ? (value as number)
                 : Number((value as number).toFixed(scales[i]));
-        case 'longlong:bigint':
+        case 'BIGINT:bigint':
           return (value: unknown) =>
             value === null ? null : BigInt(value as number | bigint);
-        case 'interval:number':
-          return (value: unknown) =>
-            value === null ? null : (value as SQLInterval).getNumber();
-        case 'datetime:number':
+        case 'DATETIME:number':
+        case 'TIMESTAMP:number':
           return (value: unknown) =>
             value === null ? null : (value as SQLDateTime).toNumber();
-        case 'date:number':
+        case 'DATE:number':
           return (value: unknown) =>
             value === null ? null : (value as SQLDate).toNumber();
-        case 'time:number':
+        case 'TIME:number':
           return (value: unknown) =>
             value === null ? null : (value as SQLTime).toNumber();
-        case 'buffer:buffer':
+        case 'BINARY:buffer':
+        case 'VARBINARY:buffer':
+        case 'TINYBLOB:buffer':
+        case 'BLOB:buffer':
+        case 'MEDIUMBLOB:buffer':
+        case 'LONGBLOB:buffer':
           return (value: unknown) =>
             value === null ? null : (value as Buffer);
       }
-      throw new Error(`Unsupported key conversion: ${column.type}:${kinds[i]}`);
+      throw new Error(
+        `Unsupported key conversion: ${column.mysqlType}:${kinds[i]}`
+      );
     });
-    return (cells) =>
-      cells.map((cell, i) => (converters[i] as Converter)(cell.value));
+    return (values) =>
+      values.map((value, i) => (converters[i] as Converter)(value));
   }
-  switch (columns.map((column, i) => `${column.type}:${types[i]}`).join(',')) {
-    case 'null:string':
+  switch (
+    columns.map((column, i) => `${column.mysqlType}:${types[i]}`).join(',')
+  ) {
+    case 'NULL:string':
       return () => [null];
-    case 'string:string':
-    case 'char:string':
-    case 'text:string':
-      return ((cells: [CellValue]) => [
-        cells[0].value === null
+    case 'CHAR:string':
+    case 'VARCHAR:string':
+    case 'TINYTEXT:string':
+    case 'TEXT:string':
+    case 'MEDIUMTEXT:string':
+    case 'LONGTEXT:string':
+      return ((values: [unknown]) => [
+        values[0] === null
           ? null
-          : foldString(cells[0].value as string, collations[0] ?? null),
+          : foldString(values[0] as string, collations[0] ?? null),
       ]) as ConvertKeyNullableFunction;
-    case 'json:string':
-      return ((cells: [CellValue]) => [
-        cells[0].value === null ? null : SQLJson.canonicalKey(cells[0].value),
+    case 'JSON:string':
+      return ((values: [unknown]) => [
+        values[0] === null ? null : SQLJson.canonicalKey(values[0]),
       ]) as ConvertKeyNullableFunction;
-    case 'bool:number':
-      return ((cells: [CellValue]) => [
-        cells[0].value === null ? null : Number(cells[0].value),
+    case 'BOOL:number':
+    case 'BOOLEAN:number':
+      return ((values: [unknown]) => [
+        values[0] === null ? null : Number(values[0]),
       ]) as ConvertKeyNullableFunction;
-    case 'long:number':
-    case 'year:number':
-    case 'double:number':
-      return ((cells: [CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as number),
+    case 'TINYINT:number':
+    case 'SMALLINT:number':
+    case 'MEDIUMINT:number':
+    case 'INT:number':
+    case 'INTEGER:number':
+    case 'YEAR:number':
+    case 'DOUBLE:number':
+    case 'FLOAT:number':
+    case 'REAL:number':
+      return ((values: [unknown]) => [
+        values[0] === null ? null : (values[0] as number),
       ]) as ConvertKeyNullableFunction;
-    case 'number:number':
-      return ((cells: [CellValue]) => [
-        cells[0].value === null
+    case 'DECIMAL:number':
+    case 'NUMERIC:number':
+      return ((values: [unknown]) => [
+        values[0] === null
           ? null
           : scales[0] === null
-            ? (cells[0].value as number)
-            : Number((cells[0].value as number).toFixed(scales[0])),
+            ? (values[0] as number)
+            : Number((values[0] as number).toFixed(scales[0])),
       ]) as ConvertKeyNullableFunction;
-    case 'longlong:bigint':
-      return ((cells: [CellValue]) => [
-        cells[0].value === null
-          ? null
-          : BigInt(cells[0].value as number | bigint),
+    case 'BIGINT:bigint':
+      return ((values: [unknown]) => [
+        values[0] === null ? null : BigInt(values[0] as number | bigint),
       ]) as ConvertKeyNullableFunction;
-    case 'interval:number':
-      return ((cells: [CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLInterval).getNumber(),
+    case 'DATETIME:number':
+    case 'TIMESTAMP:number':
+      return ((values: [unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDateTime).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'datetime:number':
-      return ((cells: [CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLDateTime).toNumber(),
+    case 'DATE:number':
+      return ((values: [unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDate).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'date:number':
-      return ((cells: [CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLDate).toNumber(),
+    case 'TIME:number':
+      return ((values: [unknown]) => [
+        values[0] === null ? null : (values[0] as SQLTime).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'time:number':
-      return ((cells: [CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLTime).toNumber(),
+    case 'BINARY:buffer':
+    case 'VARBINARY:buffer':
+    case 'TINYBLOB:buffer':
+    case 'BLOB:buffer':
+    case 'MEDIUMBLOB:buffer':
+    case 'LONGBLOB:buffer':
+      return ((values: [unknown]) => [
+        values[0] === null ? null : (values[0] as Buffer),
       ]) as ConvertKeyNullableFunction;
-    case 'buffer:buffer':
-      return ((cells: [CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as Buffer),
-      ]) as ConvertKeyNullableFunction;
-    case 'null:string,null:string':
+    case 'NULL:string,NULL:string':
       return () => [null, null];
-    case 'null:string,string:string':
-    case 'null:string,char:string':
-    case 'null:string,text:string':
-      return ((cells: [CellValue, CellValue]) => [
+    case 'NULL:string,CHAR:string':
+    case 'NULL:string,VARCHAR:string':
+    case 'NULL:string,TINYTEXT:string':
+    case 'NULL:string,TEXT:string':
+    case 'NULL:string,MEDIUMTEXT:string':
+    case 'NULL:string,LONGTEXT:string':
+      return ((values: [unknown, unknown]) => [
         null,
-        cells[1].value === null
+        values[1] === null
           ? null
-          : foldString(cells[1].value as string, collations[1] ?? null),
+          : foldString(values[1] as string, collations[1] ?? null),
       ]) as ConvertKeyNullableFunction;
-    case 'null:string,json:string':
-      return ((cells: [CellValue, CellValue]) => [
+    case 'NULL:string,JSON:string':
+      return ((values: [unknown, unknown]) => [
         null,
-        cells[1].value === null ? null : SQLJson.canonicalKey(cells[1].value),
+        values[1] === null ? null : SQLJson.canonicalKey(values[1]),
       ]) as ConvertKeyNullableFunction;
-    case 'null:string,bool:number':
-      return ((cells: [CellValue, CellValue]) => [
+    case 'NULL:string,BOOL:number':
+    case 'NULL:string,BOOLEAN:number':
+      return ((values: [unknown, unknown]) => [
         null,
-        cells[1].value === null ? null : Number(cells[1].value),
+        values[1] === null ? null : Number(values[1]),
       ]) as ConvertKeyNullableFunction;
-    case 'null:string,long:number':
-    case 'null:string,year:number':
-    case 'null:string,double:number':
-      return ((cells: [CellValue, CellValue]) => [
+    case 'NULL:string,TINYINT:number':
+    case 'NULL:string,SMALLINT:number':
+    case 'NULL:string,MEDIUMINT:number':
+    case 'NULL:string,INT:number':
+    case 'NULL:string,INTEGER:number':
+    case 'NULL:string,YEAR:number':
+    case 'NULL:string,DOUBLE:number':
+    case 'NULL:string,FLOAT:number':
+    case 'NULL:string,REAL:number':
+      return ((values: [unknown, unknown]) => [
         null,
-        cells[1].value === null ? null : (cells[1].value as number),
+        values[1] === null ? null : (values[1] as number),
       ]) as ConvertKeyNullableFunction;
-    case 'null:string,number:number':
-      return ((cells: [CellValue, CellValue]) => [
+    case 'NULL:string,DECIMAL:number':
+    case 'NULL:string,NUMERIC:number':
+      return ((values: [unknown, unknown]) => [
         null,
-        cells[1].value === null
+        values[1] === null
           ? null
           : scales[1] === null
-            ? (cells[1].value as number)
-            : Number((cells[1].value as number).toFixed(scales[1])),
+            ? (values[1] as number)
+            : Number((values[1] as number).toFixed(scales[1])),
       ]) as ConvertKeyNullableFunction;
-    case 'null:string,longlong:bigint':
-      return ((cells: [CellValue, CellValue]) => [
+    case 'NULL:string,BIGINT:bigint':
+      return ((values: [unknown, unknown]) => [
         null,
-        cells[1].value === null
+        values[1] === null ? null : BigInt(values[1] as number | bigint),
+      ]) as ConvertKeyNullableFunction;
+    case 'NULL:string,DATETIME:number':
+    case 'NULL:string,TIMESTAMP:number':
+      return ((values: [unknown, unknown]) => [
+        null,
+        values[1] === null ? null : (values[1] as SQLDateTime).toNumber(),
+      ]) as ConvertKeyNullableFunction;
+    case 'NULL:string,DATE:number':
+      return ((values: [unknown, unknown]) => [
+        null,
+        values[1] === null ? null : (values[1] as SQLDate).toNumber(),
+      ]) as ConvertKeyNullableFunction;
+    case 'NULL:string,TIME:number':
+      return ((values: [unknown, unknown]) => [
+        null,
+        values[1] === null ? null : (values[1] as SQLTime).toNumber(),
+      ]) as ConvertKeyNullableFunction;
+    case 'NULL:string,BINARY:buffer':
+    case 'NULL:string,VARBINARY:buffer':
+    case 'NULL:string,TINYBLOB:buffer':
+    case 'NULL:string,BLOB:buffer':
+    case 'NULL:string,MEDIUMBLOB:buffer':
+    case 'NULL:string,LONGBLOB:buffer':
+      return ((values: [unknown, unknown]) => [
+        null,
+        values[1] === null ? null : (values[1] as Buffer),
+      ]) as ConvertKeyNullableFunction;
+    case 'CHAR:string,NULL:string':
+    case 'VARCHAR:string,NULL:string':
+    case 'TINYTEXT:string,NULL:string':
+    case 'TEXT:string,NULL:string':
+    case 'MEDIUMTEXT:string,NULL:string':
+    case 'LONGTEXT:string,NULL:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null
           ? null
-          : BigInt(cells[1].value as number | bigint),
-      ]) as ConvertKeyNullableFunction;
-    case 'null:string,interval:number':
-      return ((cells: [CellValue, CellValue]) => [
-        null,
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLInterval).getNumber(),
-      ]) as ConvertKeyNullableFunction;
-    case 'null:string,datetime:number':
-      return ((cells: [CellValue, CellValue]) => [
-        null,
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLDateTime).toNumber(),
-      ]) as ConvertKeyNullableFunction;
-    case 'null:string,date:number':
-      return ((cells: [CellValue, CellValue]) => [
-        null,
-        cells[1].value === null ? null : (cells[1].value as SQLDate).toNumber(),
-      ]) as ConvertKeyNullableFunction;
-    case 'null:string,time:number':
-      return ((cells: [CellValue, CellValue]) => [
-        null,
-        cells[1].value === null ? null : (cells[1].value as SQLTime).toNumber(),
-      ]) as ConvertKeyNullableFunction;
-    case 'null:string,buffer:buffer':
-      return ((cells: [CellValue, CellValue]) => [
-        null,
-        cells[1].value === null ? null : (cells[1].value as Buffer),
-      ]) as ConvertKeyNullableFunction;
-    case 'string:string,null:string':
-    case 'char:string,null:string':
-    case 'text:string,null:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : foldString(cells[0].value as string, collations[0] ?? null),
+          : foldString(values[0] as string, collations[0] ?? null),
         null,
       ]) as ConvertKeyNullableFunction;
-    case 'string:string,string:string':
-    case 'string:string,char:string':
-    case 'string:string,text:string':
-    case 'char:string,string:string':
-    case 'char:string,char:string':
-    case 'char:string,text:string':
-    case 'text:string,string:string':
-    case 'text:string,char:string':
-    case 'text:string,text:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'CHAR:string,CHAR:string':
+    case 'CHAR:string,VARCHAR:string':
+    case 'CHAR:string,TINYTEXT:string':
+    case 'CHAR:string,TEXT:string':
+    case 'CHAR:string,MEDIUMTEXT:string':
+    case 'CHAR:string,LONGTEXT:string':
+    case 'VARCHAR:string,CHAR:string':
+    case 'VARCHAR:string,VARCHAR:string':
+    case 'VARCHAR:string,TINYTEXT:string':
+    case 'VARCHAR:string,TEXT:string':
+    case 'VARCHAR:string,MEDIUMTEXT:string':
+    case 'VARCHAR:string,LONGTEXT:string':
+    case 'TINYTEXT:string,CHAR:string':
+    case 'TINYTEXT:string,VARCHAR:string':
+    case 'TINYTEXT:string,TINYTEXT:string':
+    case 'TINYTEXT:string,TEXT:string':
+    case 'TINYTEXT:string,MEDIUMTEXT:string':
+    case 'TINYTEXT:string,LONGTEXT:string':
+    case 'TEXT:string,CHAR:string':
+    case 'TEXT:string,VARCHAR:string':
+    case 'TEXT:string,TINYTEXT:string':
+    case 'TEXT:string,TEXT:string':
+    case 'TEXT:string,MEDIUMTEXT:string':
+    case 'TEXT:string,LONGTEXT:string':
+    case 'MEDIUMTEXT:string,CHAR:string':
+    case 'MEDIUMTEXT:string,VARCHAR:string':
+    case 'MEDIUMTEXT:string,TINYTEXT:string':
+    case 'MEDIUMTEXT:string,TEXT:string':
+    case 'MEDIUMTEXT:string,MEDIUMTEXT:string':
+    case 'MEDIUMTEXT:string,LONGTEXT:string':
+    case 'LONGTEXT:string,CHAR:string':
+    case 'LONGTEXT:string,VARCHAR:string':
+    case 'LONGTEXT:string,TINYTEXT:string':
+    case 'LONGTEXT:string,TEXT:string':
+    case 'LONGTEXT:string,MEDIUMTEXT:string':
+    case 'LONGTEXT:string,LONGTEXT:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null
           ? null
-          : foldString(cells[0].value as string, collations[0] ?? null),
-        cells[1].value === null
+          : foldString(values[0] as string, collations[0] ?? null),
+        values[1] === null
           ? null
-          : foldString(cells[1].value as string, collations[1] ?? null),
+          : foldString(values[1] as string, collations[1] ?? null),
       ]) as ConvertKeyNullableFunction;
-    case 'string:string,json:string':
-    case 'char:string,json:string':
-    case 'text:string,json:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'CHAR:string,JSON:string':
+    case 'VARCHAR:string,JSON:string':
+    case 'TINYTEXT:string,JSON:string':
+    case 'TEXT:string,JSON:string':
+    case 'MEDIUMTEXT:string,JSON:string':
+    case 'LONGTEXT:string,JSON:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null
           ? null
-          : foldString(cells[0].value as string, collations[0] ?? null),
-        cells[1].value === null ? null : SQLJson.canonicalKey(cells[1].value),
+          : foldString(values[0] as string, collations[0] ?? null),
+        values[1] === null ? null : SQLJson.canonicalKey(values[1]),
       ]) as ConvertKeyNullableFunction;
-    case 'string:string,bool:number':
-    case 'char:string,bool:number':
-    case 'text:string,bool:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'CHAR:string,BOOL:number':
+    case 'CHAR:string,BOOLEAN:number':
+    case 'VARCHAR:string,BOOL:number':
+    case 'VARCHAR:string,BOOLEAN:number':
+    case 'TINYTEXT:string,BOOL:number':
+    case 'TINYTEXT:string,BOOLEAN:number':
+    case 'TEXT:string,BOOL:number':
+    case 'TEXT:string,BOOLEAN:number':
+    case 'MEDIUMTEXT:string,BOOL:number':
+    case 'MEDIUMTEXT:string,BOOLEAN:number':
+    case 'LONGTEXT:string,BOOL:number':
+    case 'LONGTEXT:string,BOOLEAN:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null
           ? null
-          : foldString(cells[0].value as string, collations[0] ?? null),
-        cells[1].value === null ? null : Number(cells[1].value),
+          : foldString(values[0] as string, collations[0] ?? null),
+        values[1] === null ? null : Number(values[1]),
       ]) as ConvertKeyNullableFunction;
-    case 'string:string,long:number':
-    case 'string:string,year:number':
-    case 'string:string,double:number':
-    case 'char:string,long:number':
-    case 'char:string,year:number':
-    case 'char:string,double:number':
-    case 'text:string,long:number':
-    case 'text:string,year:number':
-    case 'text:string,double:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'CHAR:string,TINYINT:number':
+    case 'CHAR:string,SMALLINT:number':
+    case 'CHAR:string,MEDIUMINT:number':
+    case 'CHAR:string,INT:number':
+    case 'CHAR:string,INTEGER:number':
+    case 'CHAR:string,YEAR:number':
+    case 'CHAR:string,DOUBLE:number':
+    case 'CHAR:string,FLOAT:number':
+    case 'CHAR:string,REAL:number':
+    case 'VARCHAR:string,TINYINT:number':
+    case 'VARCHAR:string,SMALLINT:number':
+    case 'VARCHAR:string,MEDIUMINT:number':
+    case 'VARCHAR:string,INT:number':
+    case 'VARCHAR:string,INTEGER:number':
+    case 'VARCHAR:string,YEAR:number':
+    case 'VARCHAR:string,DOUBLE:number':
+    case 'VARCHAR:string,FLOAT:number':
+    case 'VARCHAR:string,REAL:number':
+    case 'TINYTEXT:string,TINYINT:number':
+    case 'TINYTEXT:string,SMALLINT:number':
+    case 'TINYTEXT:string,MEDIUMINT:number':
+    case 'TINYTEXT:string,INT:number':
+    case 'TINYTEXT:string,INTEGER:number':
+    case 'TINYTEXT:string,YEAR:number':
+    case 'TINYTEXT:string,DOUBLE:number':
+    case 'TINYTEXT:string,FLOAT:number':
+    case 'TINYTEXT:string,REAL:number':
+    case 'TEXT:string,TINYINT:number':
+    case 'TEXT:string,SMALLINT:number':
+    case 'TEXT:string,MEDIUMINT:number':
+    case 'TEXT:string,INT:number':
+    case 'TEXT:string,INTEGER:number':
+    case 'TEXT:string,YEAR:number':
+    case 'TEXT:string,DOUBLE:number':
+    case 'TEXT:string,FLOAT:number':
+    case 'TEXT:string,REAL:number':
+    case 'MEDIUMTEXT:string,TINYINT:number':
+    case 'MEDIUMTEXT:string,SMALLINT:number':
+    case 'MEDIUMTEXT:string,MEDIUMINT:number':
+    case 'MEDIUMTEXT:string,INT:number':
+    case 'MEDIUMTEXT:string,INTEGER:number':
+    case 'MEDIUMTEXT:string,YEAR:number':
+    case 'MEDIUMTEXT:string,DOUBLE:number':
+    case 'MEDIUMTEXT:string,FLOAT:number':
+    case 'MEDIUMTEXT:string,REAL:number':
+    case 'LONGTEXT:string,TINYINT:number':
+    case 'LONGTEXT:string,SMALLINT:number':
+    case 'LONGTEXT:string,MEDIUMINT:number':
+    case 'LONGTEXT:string,INT:number':
+    case 'LONGTEXT:string,INTEGER:number':
+    case 'LONGTEXT:string,YEAR:number':
+    case 'LONGTEXT:string,DOUBLE:number':
+    case 'LONGTEXT:string,FLOAT:number':
+    case 'LONGTEXT:string,REAL:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null
           ? null
-          : foldString(cells[0].value as string, collations[0] ?? null),
-        cells[1].value === null ? null : (cells[1].value as number),
+          : foldString(values[0] as string, collations[0] ?? null),
+        values[1] === null ? null : (values[1] as number),
       ]) as ConvertKeyNullableFunction;
-    case 'string:string,number:number':
-    case 'char:string,number:number':
-    case 'text:string,number:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'CHAR:string,DECIMAL:number':
+    case 'CHAR:string,NUMERIC:number':
+    case 'VARCHAR:string,DECIMAL:number':
+    case 'VARCHAR:string,NUMERIC:number':
+    case 'TINYTEXT:string,DECIMAL:number':
+    case 'TINYTEXT:string,NUMERIC:number':
+    case 'TEXT:string,DECIMAL:number':
+    case 'TEXT:string,NUMERIC:number':
+    case 'MEDIUMTEXT:string,DECIMAL:number':
+    case 'MEDIUMTEXT:string,NUMERIC:number':
+    case 'LONGTEXT:string,DECIMAL:number':
+    case 'LONGTEXT:string,NUMERIC:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null
           ? null
-          : foldString(cells[0].value as string, collations[0] ?? null),
-        cells[1].value === null
+          : foldString(values[0] as string, collations[0] ?? null),
+        values[1] === null
           ? null
           : scales[1] === null
-            ? (cells[1].value as number)
-            : Number((cells[1].value as number).toFixed(scales[1])),
+            ? (values[1] as number)
+            : Number((values[1] as number).toFixed(scales[1])),
       ]) as ConvertKeyNullableFunction;
-    case 'string:string,longlong:bigint':
-    case 'char:string,longlong:bigint':
-    case 'text:string,longlong:bigint':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'CHAR:string,BIGINT:bigint':
+    case 'VARCHAR:string,BIGINT:bigint':
+    case 'TINYTEXT:string,BIGINT:bigint':
+    case 'TEXT:string,BIGINT:bigint':
+    case 'MEDIUMTEXT:string,BIGINT:bigint':
+    case 'LONGTEXT:string,BIGINT:bigint':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null
           ? null
-          : foldString(cells[0].value as string, collations[0] ?? null),
-        cells[1].value === null
-          ? null
-          : BigInt(cells[1].value as number | bigint),
+          : foldString(values[0] as string, collations[0] ?? null),
+        values[1] === null ? null : BigInt(values[1] as number | bigint),
       ]) as ConvertKeyNullableFunction;
-    case 'string:string,interval:number':
-    case 'char:string,interval:number':
-    case 'text:string,interval:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'CHAR:string,DATETIME:number':
+    case 'CHAR:string,TIMESTAMP:number':
+    case 'VARCHAR:string,DATETIME:number':
+    case 'VARCHAR:string,TIMESTAMP:number':
+    case 'TINYTEXT:string,DATETIME:number':
+    case 'TINYTEXT:string,TIMESTAMP:number':
+    case 'TEXT:string,DATETIME:number':
+    case 'TEXT:string,TIMESTAMP:number':
+    case 'MEDIUMTEXT:string,DATETIME:number':
+    case 'MEDIUMTEXT:string,TIMESTAMP:number':
+    case 'LONGTEXT:string,DATETIME:number':
+    case 'LONGTEXT:string,TIMESTAMP:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null
           ? null
-          : foldString(cells[0].value as string, collations[0] ?? null),
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLInterval).getNumber(),
+          : foldString(values[0] as string, collations[0] ?? null),
+        values[1] === null ? null : (values[1] as SQLDateTime).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'string:string,datetime:number':
-    case 'char:string,datetime:number':
-    case 'text:string,datetime:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'CHAR:string,DATE:number':
+    case 'VARCHAR:string,DATE:number':
+    case 'TINYTEXT:string,DATE:number':
+    case 'TEXT:string,DATE:number':
+    case 'MEDIUMTEXT:string,DATE:number':
+    case 'LONGTEXT:string,DATE:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null
           ? null
-          : foldString(cells[0].value as string, collations[0] ?? null),
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLDateTime).toNumber(),
+          : foldString(values[0] as string, collations[0] ?? null),
+        values[1] === null ? null : (values[1] as SQLDate).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'string:string,date:number':
-    case 'char:string,date:number':
-    case 'text:string,date:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'CHAR:string,TIME:number':
+    case 'VARCHAR:string,TIME:number':
+    case 'TINYTEXT:string,TIME:number':
+    case 'TEXT:string,TIME:number':
+    case 'MEDIUMTEXT:string,TIME:number':
+    case 'LONGTEXT:string,TIME:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null
           ? null
-          : foldString(cells[0].value as string, collations[0] ?? null),
-        cells[1].value === null ? null : (cells[1].value as SQLDate).toNumber(),
+          : foldString(values[0] as string, collations[0] ?? null),
+        values[1] === null ? null : (values[1] as SQLTime).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'string:string,time:number':
-    case 'char:string,time:number':
-    case 'text:string,time:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'CHAR:string,BINARY:buffer':
+    case 'CHAR:string,VARBINARY:buffer':
+    case 'CHAR:string,TINYBLOB:buffer':
+    case 'CHAR:string,BLOB:buffer':
+    case 'CHAR:string,MEDIUMBLOB:buffer':
+    case 'CHAR:string,LONGBLOB:buffer':
+    case 'VARCHAR:string,BINARY:buffer':
+    case 'VARCHAR:string,VARBINARY:buffer':
+    case 'VARCHAR:string,TINYBLOB:buffer':
+    case 'VARCHAR:string,BLOB:buffer':
+    case 'VARCHAR:string,MEDIUMBLOB:buffer':
+    case 'VARCHAR:string,LONGBLOB:buffer':
+    case 'TINYTEXT:string,BINARY:buffer':
+    case 'TINYTEXT:string,VARBINARY:buffer':
+    case 'TINYTEXT:string,TINYBLOB:buffer':
+    case 'TINYTEXT:string,BLOB:buffer':
+    case 'TINYTEXT:string,MEDIUMBLOB:buffer':
+    case 'TINYTEXT:string,LONGBLOB:buffer':
+    case 'TEXT:string,BINARY:buffer':
+    case 'TEXT:string,VARBINARY:buffer':
+    case 'TEXT:string,TINYBLOB:buffer':
+    case 'TEXT:string,BLOB:buffer':
+    case 'TEXT:string,MEDIUMBLOB:buffer':
+    case 'TEXT:string,LONGBLOB:buffer':
+    case 'MEDIUMTEXT:string,BINARY:buffer':
+    case 'MEDIUMTEXT:string,VARBINARY:buffer':
+    case 'MEDIUMTEXT:string,TINYBLOB:buffer':
+    case 'MEDIUMTEXT:string,BLOB:buffer':
+    case 'MEDIUMTEXT:string,MEDIUMBLOB:buffer':
+    case 'MEDIUMTEXT:string,LONGBLOB:buffer':
+    case 'LONGTEXT:string,BINARY:buffer':
+    case 'LONGTEXT:string,VARBINARY:buffer':
+    case 'LONGTEXT:string,TINYBLOB:buffer':
+    case 'LONGTEXT:string,BLOB:buffer':
+    case 'LONGTEXT:string,MEDIUMBLOB:buffer':
+    case 'LONGTEXT:string,LONGBLOB:buffer':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null
           ? null
-          : foldString(cells[0].value as string, collations[0] ?? null),
-        cells[1].value === null ? null : (cells[1].value as SQLTime).toNumber(),
+          : foldString(values[0] as string, collations[0] ?? null),
+        values[1] === null ? null : (values[1] as Buffer),
       ]) as ConvertKeyNullableFunction;
-    case 'string:string,buffer:buffer':
-    case 'char:string,buffer:buffer':
-    case 'text:string,buffer:buffer':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : foldString(cells[0].value as string, collations[0] ?? null),
-        cells[1].value === null ? null : (cells[1].value as Buffer),
-      ]) as ConvertKeyNullableFunction;
-    case 'json:string,null:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : SQLJson.canonicalKey(cells[0].value),
+    case 'JSON:string,NULL:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : SQLJson.canonicalKey(values[0]),
         null,
       ]) as ConvertKeyNullableFunction;
-    case 'json:string,string:string':
-    case 'json:string,char:string':
-    case 'json:string,text:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : SQLJson.canonicalKey(cells[0].value),
-        cells[1].value === null
+    case 'JSON:string,CHAR:string':
+    case 'JSON:string,VARCHAR:string':
+    case 'JSON:string,TINYTEXT:string':
+    case 'JSON:string,TEXT:string':
+    case 'JSON:string,MEDIUMTEXT:string':
+    case 'JSON:string,LONGTEXT:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : SQLJson.canonicalKey(values[0]),
+        values[1] === null
           ? null
-          : foldString(cells[1].value as string, collations[1] ?? null),
+          : foldString(values[1] as string, collations[1] ?? null),
       ]) as ConvertKeyNullableFunction;
-    case 'json:string,json:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : SQLJson.canonicalKey(cells[0].value),
-        cells[1].value === null ? null : SQLJson.canonicalKey(cells[1].value),
+    case 'JSON:string,JSON:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : SQLJson.canonicalKey(values[0]),
+        values[1] === null ? null : SQLJson.canonicalKey(values[1]),
       ]) as ConvertKeyNullableFunction;
-    case 'json:string,bool:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : SQLJson.canonicalKey(cells[0].value),
-        cells[1].value === null ? null : Number(cells[1].value),
+    case 'JSON:string,BOOL:number':
+    case 'JSON:string,BOOLEAN:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : SQLJson.canonicalKey(values[0]),
+        values[1] === null ? null : Number(values[1]),
       ]) as ConvertKeyNullableFunction;
-    case 'json:string,long:number':
-    case 'json:string,year:number':
-    case 'json:string,double:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : SQLJson.canonicalKey(cells[0].value),
-        cells[1].value === null ? null : (cells[1].value as number),
+    case 'JSON:string,TINYINT:number':
+    case 'JSON:string,SMALLINT:number':
+    case 'JSON:string,MEDIUMINT:number':
+    case 'JSON:string,INT:number':
+    case 'JSON:string,INTEGER:number':
+    case 'JSON:string,YEAR:number':
+    case 'JSON:string,DOUBLE:number':
+    case 'JSON:string,FLOAT:number':
+    case 'JSON:string,REAL:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : SQLJson.canonicalKey(values[0]),
+        values[1] === null ? null : (values[1] as number),
       ]) as ConvertKeyNullableFunction;
-    case 'json:string,number:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : SQLJson.canonicalKey(cells[0].value),
-        cells[1].value === null
+    case 'JSON:string,DECIMAL:number':
+    case 'JSON:string,NUMERIC:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : SQLJson.canonicalKey(values[0]),
+        values[1] === null
           ? null
           : scales[1] === null
-            ? (cells[1].value as number)
-            : Number((cells[1].value as number).toFixed(scales[1])),
+            ? (values[1] as number)
+            : Number((values[1] as number).toFixed(scales[1])),
       ]) as ConvertKeyNullableFunction;
-    case 'json:string,longlong:bigint':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : SQLJson.canonicalKey(cells[0].value),
-        cells[1].value === null
-          ? null
-          : BigInt(cells[1].value as number | bigint),
+    case 'JSON:string,BIGINT:bigint':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : SQLJson.canonicalKey(values[0]),
+        values[1] === null ? null : BigInt(values[1] as number | bigint),
       ]) as ConvertKeyNullableFunction;
-    case 'json:string,interval:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : SQLJson.canonicalKey(cells[0].value),
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLInterval).getNumber(),
+    case 'JSON:string,DATETIME:number':
+    case 'JSON:string,TIMESTAMP:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : SQLJson.canonicalKey(values[0]),
+        values[1] === null ? null : (values[1] as SQLDateTime).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'json:string,datetime:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : SQLJson.canonicalKey(cells[0].value),
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLDateTime).toNumber(),
+    case 'JSON:string,DATE:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : SQLJson.canonicalKey(values[0]),
+        values[1] === null ? null : (values[1] as SQLDate).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'json:string,date:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : SQLJson.canonicalKey(cells[0].value),
-        cells[1].value === null ? null : (cells[1].value as SQLDate).toNumber(),
+    case 'JSON:string,TIME:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : SQLJson.canonicalKey(values[0]),
+        values[1] === null ? null : (values[1] as SQLTime).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'json:string,time:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : SQLJson.canonicalKey(cells[0].value),
-        cells[1].value === null ? null : (cells[1].value as SQLTime).toNumber(),
+    case 'JSON:string,BINARY:buffer':
+    case 'JSON:string,VARBINARY:buffer':
+    case 'JSON:string,TINYBLOB:buffer':
+    case 'JSON:string,BLOB:buffer':
+    case 'JSON:string,MEDIUMBLOB:buffer':
+    case 'JSON:string,LONGBLOB:buffer':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : SQLJson.canonicalKey(values[0]),
+        values[1] === null ? null : (values[1] as Buffer),
       ]) as ConvertKeyNullableFunction;
-    case 'json:string,buffer:buffer':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : SQLJson.canonicalKey(cells[0].value),
-        cells[1].value === null ? null : (cells[1].value as Buffer),
-      ]) as ConvertKeyNullableFunction;
-    case 'bool:number,null:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : Number(cells[0].value),
+    case 'BOOL:number,NULL:string':
+    case 'BOOLEAN:number,NULL:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : Number(values[0]),
         null,
       ]) as ConvertKeyNullableFunction;
-    case 'bool:number,string:string':
-    case 'bool:number,char:string':
-    case 'bool:number,text:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : Number(cells[0].value),
-        cells[1].value === null
+    case 'BOOL:number,CHAR:string':
+    case 'BOOL:number,VARCHAR:string':
+    case 'BOOL:number,TINYTEXT:string':
+    case 'BOOL:number,TEXT:string':
+    case 'BOOL:number,MEDIUMTEXT:string':
+    case 'BOOL:number,LONGTEXT:string':
+    case 'BOOLEAN:number,CHAR:string':
+    case 'BOOLEAN:number,VARCHAR:string':
+    case 'BOOLEAN:number,TINYTEXT:string':
+    case 'BOOLEAN:number,TEXT:string':
+    case 'BOOLEAN:number,MEDIUMTEXT:string':
+    case 'BOOLEAN:number,LONGTEXT:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : Number(values[0]),
+        values[1] === null
           ? null
-          : foldString(cells[1].value as string, collations[1] ?? null),
+          : foldString(values[1] as string, collations[1] ?? null),
       ]) as ConvertKeyNullableFunction;
-    case 'bool:number,json:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : Number(cells[0].value),
-        cells[1].value === null ? null : SQLJson.canonicalKey(cells[1].value),
+    case 'BOOL:number,JSON:string':
+    case 'BOOLEAN:number,JSON:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : Number(values[0]),
+        values[1] === null ? null : SQLJson.canonicalKey(values[1]),
       ]) as ConvertKeyNullableFunction;
-    case 'bool:number,bool:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : Number(cells[0].value),
-        cells[1].value === null ? null : Number(cells[1].value),
+    case 'BOOL:number,BOOL:number':
+    case 'BOOL:number,BOOLEAN:number':
+    case 'BOOLEAN:number,BOOL:number':
+    case 'BOOLEAN:number,BOOLEAN:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : Number(values[0]),
+        values[1] === null ? null : Number(values[1]),
       ]) as ConvertKeyNullableFunction;
-    case 'bool:number,long:number':
-    case 'bool:number,year:number':
-    case 'bool:number,double:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : Number(cells[0].value),
-        cells[1].value === null ? null : (cells[1].value as number),
+    case 'BOOL:number,TINYINT:number':
+    case 'BOOL:number,SMALLINT:number':
+    case 'BOOL:number,MEDIUMINT:number':
+    case 'BOOL:number,INT:number':
+    case 'BOOL:number,INTEGER:number':
+    case 'BOOL:number,YEAR:number':
+    case 'BOOL:number,DOUBLE:number':
+    case 'BOOL:number,FLOAT:number':
+    case 'BOOL:number,REAL:number':
+    case 'BOOLEAN:number,TINYINT:number':
+    case 'BOOLEAN:number,SMALLINT:number':
+    case 'BOOLEAN:number,MEDIUMINT:number':
+    case 'BOOLEAN:number,INT:number':
+    case 'BOOLEAN:number,INTEGER:number':
+    case 'BOOLEAN:number,YEAR:number':
+    case 'BOOLEAN:number,DOUBLE:number':
+    case 'BOOLEAN:number,FLOAT:number':
+    case 'BOOLEAN:number,REAL:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : Number(values[0]),
+        values[1] === null ? null : (values[1] as number),
       ]) as ConvertKeyNullableFunction;
-    case 'bool:number,number:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : Number(cells[0].value),
-        cells[1].value === null
+    case 'BOOL:number,DECIMAL:number':
+    case 'BOOL:number,NUMERIC:number':
+    case 'BOOLEAN:number,DECIMAL:number':
+    case 'BOOLEAN:number,NUMERIC:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : Number(values[0]),
+        values[1] === null
           ? null
           : scales[1] === null
-            ? (cells[1].value as number)
-            : Number((cells[1].value as number).toFixed(scales[1])),
+            ? (values[1] as number)
+            : Number((values[1] as number).toFixed(scales[1])),
       ]) as ConvertKeyNullableFunction;
-    case 'bool:number,longlong:bigint':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : Number(cells[0].value),
-        cells[1].value === null
-          ? null
-          : BigInt(cells[1].value as number | bigint),
+    case 'BOOL:number,BIGINT:bigint':
+    case 'BOOLEAN:number,BIGINT:bigint':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : Number(values[0]),
+        values[1] === null ? null : BigInt(values[1] as number | bigint),
       ]) as ConvertKeyNullableFunction;
-    case 'bool:number,interval:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : Number(cells[0].value),
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLInterval).getNumber(),
+    case 'BOOL:number,DATETIME:number':
+    case 'BOOL:number,TIMESTAMP:number':
+    case 'BOOLEAN:number,DATETIME:number':
+    case 'BOOLEAN:number,TIMESTAMP:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : Number(values[0]),
+        values[1] === null ? null : (values[1] as SQLDateTime).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'bool:number,datetime:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : Number(cells[0].value),
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLDateTime).toNumber(),
+    case 'BOOL:number,DATE:number':
+    case 'BOOLEAN:number,DATE:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : Number(values[0]),
+        values[1] === null ? null : (values[1] as SQLDate).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'bool:number,date:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : Number(cells[0].value),
-        cells[1].value === null ? null : (cells[1].value as SQLDate).toNumber(),
+    case 'BOOL:number,TIME:number':
+    case 'BOOLEAN:number,TIME:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : Number(values[0]),
+        values[1] === null ? null : (values[1] as SQLTime).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'bool:number,time:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : Number(cells[0].value),
-        cells[1].value === null ? null : (cells[1].value as SQLTime).toNumber(),
+    case 'BOOL:number,BINARY:buffer':
+    case 'BOOL:number,VARBINARY:buffer':
+    case 'BOOL:number,TINYBLOB:buffer':
+    case 'BOOL:number,BLOB:buffer':
+    case 'BOOL:number,MEDIUMBLOB:buffer':
+    case 'BOOL:number,LONGBLOB:buffer':
+    case 'BOOLEAN:number,BINARY:buffer':
+    case 'BOOLEAN:number,VARBINARY:buffer':
+    case 'BOOLEAN:number,TINYBLOB:buffer':
+    case 'BOOLEAN:number,BLOB:buffer':
+    case 'BOOLEAN:number,MEDIUMBLOB:buffer':
+    case 'BOOLEAN:number,LONGBLOB:buffer':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : Number(values[0]),
+        values[1] === null ? null : (values[1] as Buffer),
       ]) as ConvertKeyNullableFunction;
-    case 'bool:number,buffer:buffer':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : Number(cells[0].value),
-        cells[1].value === null ? null : (cells[1].value as Buffer),
-      ]) as ConvertKeyNullableFunction;
-    case 'long:number,null:string':
-    case 'year:number,null:string':
-    case 'double:number,null:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as number),
+    case 'TINYINT:number,NULL:string':
+    case 'SMALLINT:number,NULL:string':
+    case 'MEDIUMINT:number,NULL:string':
+    case 'INT:number,NULL:string':
+    case 'INTEGER:number,NULL:string':
+    case 'YEAR:number,NULL:string':
+    case 'DOUBLE:number,NULL:string':
+    case 'FLOAT:number,NULL:string':
+    case 'REAL:number,NULL:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as number),
         null,
       ]) as ConvertKeyNullableFunction;
-    case 'long:number,string:string':
-    case 'long:number,char:string':
-    case 'long:number,text:string':
-    case 'year:number,string:string':
-    case 'year:number,char:string':
-    case 'year:number,text:string':
-    case 'double:number,string:string':
-    case 'double:number,char:string':
-    case 'double:number,text:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as number),
-        cells[1].value === null
+    case 'TINYINT:number,CHAR:string':
+    case 'TINYINT:number,VARCHAR:string':
+    case 'TINYINT:number,TINYTEXT:string':
+    case 'TINYINT:number,TEXT:string':
+    case 'TINYINT:number,MEDIUMTEXT:string':
+    case 'TINYINT:number,LONGTEXT:string':
+    case 'SMALLINT:number,CHAR:string':
+    case 'SMALLINT:number,VARCHAR:string':
+    case 'SMALLINT:number,TINYTEXT:string':
+    case 'SMALLINT:number,TEXT:string':
+    case 'SMALLINT:number,MEDIUMTEXT:string':
+    case 'SMALLINT:number,LONGTEXT:string':
+    case 'MEDIUMINT:number,CHAR:string':
+    case 'MEDIUMINT:number,VARCHAR:string':
+    case 'MEDIUMINT:number,TINYTEXT:string':
+    case 'MEDIUMINT:number,TEXT:string':
+    case 'MEDIUMINT:number,MEDIUMTEXT:string':
+    case 'MEDIUMINT:number,LONGTEXT:string':
+    case 'INT:number,CHAR:string':
+    case 'INT:number,VARCHAR:string':
+    case 'INT:number,TINYTEXT:string':
+    case 'INT:number,TEXT:string':
+    case 'INT:number,MEDIUMTEXT:string':
+    case 'INT:number,LONGTEXT:string':
+    case 'INTEGER:number,CHAR:string':
+    case 'INTEGER:number,VARCHAR:string':
+    case 'INTEGER:number,TINYTEXT:string':
+    case 'INTEGER:number,TEXT:string':
+    case 'INTEGER:number,MEDIUMTEXT:string':
+    case 'INTEGER:number,LONGTEXT:string':
+    case 'YEAR:number,CHAR:string':
+    case 'YEAR:number,VARCHAR:string':
+    case 'YEAR:number,TINYTEXT:string':
+    case 'YEAR:number,TEXT:string':
+    case 'YEAR:number,MEDIUMTEXT:string':
+    case 'YEAR:number,LONGTEXT:string':
+    case 'DOUBLE:number,CHAR:string':
+    case 'DOUBLE:number,VARCHAR:string':
+    case 'DOUBLE:number,TINYTEXT:string':
+    case 'DOUBLE:number,TEXT:string':
+    case 'DOUBLE:number,MEDIUMTEXT:string':
+    case 'DOUBLE:number,LONGTEXT:string':
+    case 'FLOAT:number,CHAR:string':
+    case 'FLOAT:number,VARCHAR:string':
+    case 'FLOAT:number,TINYTEXT:string':
+    case 'FLOAT:number,TEXT:string':
+    case 'FLOAT:number,MEDIUMTEXT:string':
+    case 'FLOAT:number,LONGTEXT:string':
+    case 'REAL:number,CHAR:string':
+    case 'REAL:number,VARCHAR:string':
+    case 'REAL:number,TINYTEXT:string':
+    case 'REAL:number,TEXT:string':
+    case 'REAL:number,MEDIUMTEXT:string':
+    case 'REAL:number,LONGTEXT:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as number),
+        values[1] === null
           ? null
-          : foldString(cells[1].value as string, collations[1] ?? null),
+          : foldString(values[1] as string, collations[1] ?? null),
       ]) as ConvertKeyNullableFunction;
-    case 'long:number,json:string':
-    case 'year:number,json:string':
-    case 'double:number,json:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as number),
-        cells[1].value === null ? null : SQLJson.canonicalKey(cells[1].value),
+    case 'TINYINT:number,JSON:string':
+    case 'SMALLINT:number,JSON:string':
+    case 'MEDIUMINT:number,JSON:string':
+    case 'INT:number,JSON:string':
+    case 'INTEGER:number,JSON:string':
+    case 'YEAR:number,JSON:string':
+    case 'DOUBLE:number,JSON:string':
+    case 'FLOAT:number,JSON:string':
+    case 'REAL:number,JSON:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as number),
+        values[1] === null ? null : SQLJson.canonicalKey(values[1]),
       ]) as ConvertKeyNullableFunction;
-    case 'long:number,bool:number':
-    case 'year:number,bool:number':
-    case 'double:number,bool:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as number),
-        cells[1].value === null ? null : Number(cells[1].value),
+    case 'TINYINT:number,BOOL:number':
+    case 'TINYINT:number,BOOLEAN:number':
+    case 'SMALLINT:number,BOOL:number':
+    case 'SMALLINT:number,BOOLEAN:number':
+    case 'MEDIUMINT:number,BOOL:number':
+    case 'MEDIUMINT:number,BOOLEAN:number':
+    case 'INT:number,BOOL:number':
+    case 'INT:number,BOOLEAN:number':
+    case 'INTEGER:number,BOOL:number':
+    case 'INTEGER:number,BOOLEAN:number':
+    case 'YEAR:number,BOOL:number':
+    case 'YEAR:number,BOOLEAN:number':
+    case 'DOUBLE:number,BOOL:number':
+    case 'DOUBLE:number,BOOLEAN:number':
+    case 'FLOAT:number,BOOL:number':
+    case 'FLOAT:number,BOOLEAN:number':
+    case 'REAL:number,BOOL:number':
+    case 'REAL:number,BOOLEAN:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as number),
+        values[1] === null ? null : Number(values[1]),
       ]) as ConvertKeyNullableFunction;
-    case 'long:number,long:number':
-    case 'long:number,year:number':
-    case 'long:number,double:number':
-    case 'year:number,long:number':
-    case 'year:number,year:number':
-    case 'year:number,double:number':
-    case 'double:number,long:number':
-    case 'double:number,year:number':
-    case 'double:number,double:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as number),
-        cells[1].value === null ? null : (cells[1].value as number),
+    case 'TINYINT:number,TINYINT:number':
+    case 'TINYINT:number,SMALLINT:number':
+    case 'TINYINT:number,MEDIUMINT:number':
+    case 'TINYINT:number,INT:number':
+    case 'TINYINT:number,INTEGER:number':
+    case 'TINYINT:number,YEAR:number':
+    case 'TINYINT:number,DOUBLE:number':
+    case 'TINYINT:number,FLOAT:number':
+    case 'TINYINT:number,REAL:number':
+    case 'SMALLINT:number,TINYINT:number':
+    case 'SMALLINT:number,SMALLINT:number':
+    case 'SMALLINT:number,MEDIUMINT:number':
+    case 'SMALLINT:number,INT:number':
+    case 'SMALLINT:number,INTEGER:number':
+    case 'SMALLINT:number,YEAR:number':
+    case 'SMALLINT:number,DOUBLE:number':
+    case 'SMALLINT:number,FLOAT:number':
+    case 'SMALLINT:number,REAL:number':
+    case 'MEDIUMINT:number,TINYINT:number':
+    case 'MEDIUMINT:number,SMALLINT:number':
+    case 'MEDIUMINT:number,MEDIUMINT:number':
+    case 'MEDIUMINT:number,INT:number':
+    case 'MEDIUMINT:number,INTEGER:number':
+    case 'MEDIUMINT:number,YEAR:number':
+    case 'MEDIUMINT:number,DOUBLE:number':
+    case 'MEDIUMINT:number,FLOAT:number':
+    case 'MEDIUMINT:number,REAL:number':
+    case 'INT:number,TINYINT:number':
+    case 'INT:number,SMALLINT:number':
+    case 'INT:number,MEDIUMINT:number':
+    case 'INT:number,INT:number':
+    case 'INT:number,INTEGER:number':
+    case 'INT:number,YEAR:number':
+    case 'INT:number,DOUBLE:number':
+    case 'INT:number,FLOAT:number':
+    case 'INT:number,REAL:number':
+    case 'INTEGER:number,TINYINT:number':
+    case 'INTEGER:number,SMALLINT:number':
+    case 'INTEGER:number,MEDIUMINT:number':
+    case 'INTEGER:number,INT:number':
+    case 'INTEGER:number,INTEGER:number':
+    case 'INTEGER:number,YEAR:number':
+    case 'INTEGER:number,DOUBLE:number':
+    case 'INTEGER:number,FLOAT:number':
+    case 'INTEGER:number,REAL:number':
+    case 'YEAR:number,TINYINT:number':
+    case 'YEAR:number,SMALLINT:number':
+    case 'YEAR:number,MEDIUMINT:number':
+    case 'YEAR:number,INT:number':
+    case 'YEAR:number,INTEGER:number':
+    case 'YEAR:number,YEAR:number':
+    case 'YEAR:number,DOUBLE:number':
+    case 'YEAR:number,FLOAT:number':
+    case 'YEAR:number,REAL:number':
+    case 'DOUBLE:number,TINYINT:number':
+    case 'DOUBLE:number,SMALLINT:number':
+    case 'DOUBLE:number,MEDIUMINT:number':
+    case 'DOUBLE:number,INT:number':
+    case 'DOUBLE:number,INTEGER:number':
+    case 'DOUBLE:number,YEAR:number':
+    case 'DOUBLE:number,DOUBLE:number':
+    case 'DOUBLE:number,FLOAT:number':
+    case 'DOUBLE:number,REAL:number':
+    case 'FLOAT:number,TINYINT:number':
+    case 'FLOAT:number,SMALLINT:number':
+    case 'FLOAT:number,MEDIUMINT:number':
+    case 'FLOAT:number,INT:number':
+    case 'FLOAT:number,INTEGER:number':
+    case 'FLOAT:number,YEAR:number':
+    case 'FLOAT:number,DOUBLE:number':
+    case 'FLOAT:number,FLOAT:number':
+    case 'FLOAT:number,REAL:number':
+    case 'REAL:number,TINYINT:number':
+    case 'REAL:number,SMALLINT:number':
+    case 'REAL:number,MEDIUMINT:number':
+    case 'REAL:number,INT:number':
+    case 'REAL:number,INTEGER:number':
+    case 'REAL:number,YEAR:number':
+    case 'REAL:number,DOUBLE:number':
+    case 'REAL:number,FLOAT:number':
+    case 'REAL:number,REAL:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as number),
+        values[1] === null ? null : (values[1] as number),
       ]) as ConvertKeyNullableFunction;
-    case 'long:number,number:number':
-    case 'year:number,number:number':
-    case 'double:number,number:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as number),
-        cells[1].value === null
+    case 'TINYINT:number,DECIMAL:number':
+    case 'TINYINT:number,NUMERIC:number':
+    case 'SMALLINT:number,DECIMAL:number':
+    case 'SMALLINT:number,NUMERIC:number':
+    case 'MEDIUMINT:number,DECIMAL:number':
+    case 'MEDIUMINT:number,NUMERIC:number':
+    case 'INT:number,DECIMAL:number':
+    case 'INT:number,NUMERIC:number':
+    case 'INTEGER:number,DECIMAL:number':
+    case 'INTEGER:number,NUMERIC:number':
+    case 'YEAR:number,DECIMAL:number':
+    case 'YEAR:number,NUMERIC:number':
+    case 'DOUBLE:number,DECIMAL:number':
+    case 'DOUBLE:number,NUMERIC:number':
+    case 'FLOAT:number,DECIMAL:number':
+    case 'FLOAT:number,NUMERIC:number':
+    case 'REAL:number,DECIMAL:number':
+    case 'REAL:number,NUMERIC:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as number),
+        values[1] === null
           ? null
           : scales[1] === null
-            ? (cells[1].value as number)
-            : Number((cells[1].value as number).toFixed(scales[1])),
+            ? (values[1] as number)
+            : Number((values[1] as number).toFixed(scales[1])),
       ]) as ConvertKeyNullableFunction;
-    case 'long:number,longlong:bigint':
-    case 'year:number,longlong:bigint':
-    case 'double:number,longlong:bigint':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as number),
-        cells[1].value === null
-          ? null
-          : BigInt(cells[1].value as number | bigint),
+    case 'TINYINT:number,BIGINT:bigint':
+    case 'SMALLINT:number,BIGINT:bigint':
+    case 'MEDIUMINT:number,BIGINT:bigint':
+    case 'INT:number,BIGINT:bigint':
+    case 'INTEGER:number,BIGINT:bigint':
+    case 'YEAR:number,BIGINT:bigint':
+    case 'DOUBLE:number,BIGINT:bigint':
+    case 'FLOAT:number,BIGINT:bigint':
+    case 'REAL:number,BIGINT:bigint':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as number),
+        values[1] === null ? null : BigInt(values[1] as number | bigint),
       ]) as ConvertKeyNullableFunction;
-    case 'long:number,interval:number':
-    case 'year:number,interval:number':
-    case 'double:number,interval:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as number),
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLInterval).getNumber(),
+    case 'TINYINT:number,DATETIME:number':
+    case 'TINYINT:number,TIMESTAMP:number':
+    case 'SMALLINT:number,DATETIME:number':
+    case 'SMALLINT:number,TIMESTAMP:number':
+    case 'MEDIUMINT:number,DATETIME:number':
+    case 'MEDIUMINT:number,TIMESTAMP:number':
+    case 'INT:number,DATETIME:number':
+    case 'INT:number,TIMESTAMP:number':
+    case 'INTEGER:number,DATETIME:number':
+    case 'INTEGER:number,TIMESTAMP:number':
+    case 'YEAR:number,DATETIME:number':
+    case 'YEAR:number,TIMESTAMP:number':
+    case 'DOUBLE:number,DATETIME:number':
+    case 'DOUBLE:number,TIMESTAMP:number':
+    case 'FLOAT:number,DATETIME:number':
+    case 'FLOAT:number,TIMESTAMP:number':
+    case 'REAL:number,DATETIME:number':
+    case 'REAL:number,TIMESTAMP:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as number),
+        values[1] === null ? null : (values[1] as SQLDateTime).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'long:number,datetime:number':
-    case 'year:number,datetime:number':
-    case 'double:number,datetime:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as number),
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLDateTime).toNumber(),
+    case 'TINYINT:number,DATE:number':
+    case 'SMALLINT:number,DATE:number':
+    case 'MEDIUMINT:number,DATE:number':
+    case 'INT:number,DATE:number':
+    case 'INTEGER:number,DATE:number':
+    case 'YEAR:number,DATE:number':
+    case 'DOUBLE:number,DATE:number':
+    case 'FLOAT:number,DATE:number':
+    case 'REAL:number,DATE:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as number),
+        values[1] === null ? null : (values[1] as SQLDate).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'long:number,date:number':
-    case 'year:number,date:number':
-    case 'double:number,date:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as number),
-        cells[1].value === null ? null : (cells[1].value as SQLDate).toNumber(),
+    case 'TINYINT:number,TIME:number':
+    case 'SMALLINT:number,TIME:number':
+    case 'MEDIUMINT:number,TIME:number':
+    case 'INT:number,TIME:number':
+    case 'INTEGER:number,TIME:number':
+    case 'YEAR:number,TIME:number':
+    case 'DOUBLE:number,TIME:number':
+    case 'FLOAT:number,TIME:number':
+    case 'REAL:number,TIME:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as number),
+        values[1] === null ? null : (values[1] as SQLTime).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'long:number,time:number':
-    case 'year:number,time:number':
-    case 'double:number,time:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as number),
-        cells[1].value === null ? null : (cells[1].value as SQLTime).toNumber(),
+    case 'TINYINT:number,BINARY:buffer':
+    case 'TINYINT:number,VARBINARY:buffer':
+    case 'TINYINT:number,TINYBLOB:buffer':
+    case 'TINYINT:number,BLOB:buffer':
+    case 'TINYINT:number,MEDIUMBLOB:buffer':
+    case 'TINYINT:number,LONGBLOB:buffer':
+    case 'SMALLINT:number,BINARY:buffer':
+    case 'SMALLINT:number,VARBINARY:buffer':
+    case 'SMALLINT:number,TINYBLOB:buffer':
+    case 'SMALLINT:number,BLOB:buffer':
+    case 'SMALLINT:number,MEDIUMBLOB:buffer':
+    case 'SMALLINT:number,LONGBLOB:buffer':
+    case 'MEDIUMINT:number,BINARY:buffer':
+    case 'MEDIUMINT:number,VARBINARY:buffer':
+    case 'MEDIUMINT:number,TINYBLOB:buffer':
+    case 'MEDIUMINT:number,BLOB:buffer':
+    case 'MEDIUMINT:number,MEDIUMBLOB:buffer':
+    case 'MEDIUMINT:number,LONGBLOB:buffer':
+    case 'INT:number,BINARY:buffer':
+    case 'INT:number,VARBINARY:buffer':
+    case 'INT:number,TINYBLOB:buffer':
+    case 'INT:number,BLOB:buffer':
+    case 'INT:number,MEDIUMBLOB:buffer':
+    case 'INT:number,LONGBLOB:buffer':
+    case 'INTEGER:number,BINARY:buffer':
+    case 'INTEGER:number,VARBINARY:buffer':
+    case 'INTEGER:number,TINYBLOB:buffer':
+    case 'INTEGER:number,BLOB:buffer':
+    case 'INTEGER:number,MEDIUMBLOB:buffer':
+    case 'INTEGER:number,LONGBLOB:buffer':
+    case 'YEAR:number,BINARY:buffer':
+    case 'YEAR:number,VARBINARY:buffer':
+    case 'YEAR:number,TINYBLOB:buffer':
+    case 'YEAR:number,BLOB:buffer':
+    case 'YEAR:number,MEDIUMBLOB:buffer':
+    case 'YEAR:number,LONGBLOB:buffer':
+    case 'DOUBLE:number,BINARY:buffer':
+    case 'DOUBLE:number,VARBINARY:buffer':
+    case 'DOUBLE:number,TINYBLOB:buffer':
+    case 'DOUBLE:number,BLOB:buffer':
+    case 'DOUBLE:number,MEDIUMBLOB:buffer':
+    case 'DOUBLE:number,LONGBLOB:buffer':
+    case 'FLOAT:number,BINARY:buffer':
+    case 'FLOAT:number,VARBINARY:buffer':
+    case 'FLOAT:number,TINYBLOB:buffer':
+    case 'FLOAT:number,BLOB:buffer':
+    case 'FLOAT:number,MEDIUMBLOB:buffer':
+    case 'FLOAT:number,LONGBLOB:buffer':
+    case 'REAL:number,BINARY:buffer':
+    case 'REAL:number,VARBINARY:buffer':
+    case 'REAL:number,TINYBLOB:buffer':
+    case 'REAL:number,BLOB:buffer':
+    case 'REAL:number,MEDIUMBLOB:buffer':
+    case 'REAL:number,LONGBLOB:buffer':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as number),
+        values[1] === null ? null : (values[1] as Buffer),
       ]) as ConvertKeyNullableFunction;
-    case 'long:number,buffer:buffer':
-    case 'year:number,buffer:buffer':
-    case 'double:number,buffer:buffer':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as number),
-        cells[1].value === null ? null : (cells[1].value as Buffer),
-      ]) as ConvertKeyNullableFunction;
-    case 'number:number,null:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'DECIMAL:number,NULL:string':
+    case 'NUMERIC:number,NULL:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null
           ? null
           : scales[0] === null
-            ? (cells[0].value as number)
-            : Number((cells[0].value as number).toFixed(scales[0])),
+            ? (values[0] as number)
+            : Number((values[0] as number).toFixed(scales[0])),
         null,
       ]) as ConvertKeyNullableFunction;
-    case 'number:number,string:string':
-    case 'number:number,char:string':
-    case 'number:number,text:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'DECIMAL:number,CHAR:string':
+    case 'DECIMAL:number,VARCHAR:string':
+    case 'DECIMAL:number,TINYTEXT:string':
+    case 'DECIMAL:number,TEXT:string':
+    case 'DECIMAL:number,MEDIUMTEXT:string':
+    case 'DECIMAL:number,LONGTEXT:string':
+    case 'NUMERIC:number,CHAR:string':
+    case 'NUMERIC:number,VARCHAR:string':
+    case 'NUMERIC:number,TINYTEXT:string':
+    case 'NUMERIC:number,TEXT:string':
+    case 'NUMERIC:number,MEDIUMTEXT:string':
+    case 'NUMERIC:number,LONGTEXT:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null
           ? null
           : scales[0] === null
-            ? (cells[0].value as number)
-            : Number((cells[0].value as number).toFixed(scales[0])),
-        cells[1].value === null
+            ? (values[0] as number)
+            : Number((values[0] as number).toFixed(scales[0])),
+        values[1] === null
           ? null
-          : foldString(cells[1].value as string, collations[1] ?? null),
+          : foldString(values[1] as string, collations[1] ?? null),
       ]) as ConvertKeyNullableFunction;
-    case 'number:number,json:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'DECIMAL:number,JSON:string':
+    case 'NUMERIC:number,JSON:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null
           ? null
           : scales[0] === null
-            ? (cells[0].value as number)
-            : Number((cells[0].value as number).toFixed(scales[0])),
-        cells[1].value === null ? null : SQLJson.canonicalKey(cells[1].value),
+            ? (values[0] as number)
+            : Number((values[0] as number).toFixed(scales[0])),
+        values[1] === null ? null : SQLJson.canonicalKey(values[1]),
       ]) as ConvertKeyNullableFunction;
-    case 'number:number,bool:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'DECIMAL:number,BOOL:number':
+    case 'DECIMAL:number,BOOLEAN:number':
+    case 'NUMERIC:number,BOOL:number':
+    case 'NUMERIC:number,BOOLEAN:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null
           ? null
           : scales[0] === null
-            ? (cells[0].value as number)
-            : Number((cells[0].value as number).toFixed(scales[0])),
-        cells[1].value === null ? null : Number(cells[1].value),
+            ? (values[0] as number)
+            : Number((values[0] as number).toFixed(scales[0])),
+        values[1] === null ? null : Number(values[1]),
       ]) as ConvertKeyNullableFunction;
-    case 'number:number,long:number':
-    case 'number:number,year:number':
-    case 'number:number,double:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'DECIMAL:number,TINYINT:number':
+    case 'DECIMAL:number,SMALLINT:number':
+    case 'DECIMAL:number,MEDIUMINT:number':
+    case 'DECIMAL:number,INT:number':
+    case 'DECIMAL:number,INTEGER:number':
+    case 'DECIMAL:number,YEAR:number':
+    case 'DECIMAL:number,DOUBLE:number':
+    case 'DECIMAL:number,FLOAT:number':
+    case 'DECIMAL:number,REAL:number':
+    case 'NUMERIC:number,TINYINT:number':
+    case 'NUMERIC:number,SMALLINT:number':
+    case 'NUMERIC:number,MEDIUMINT:number':
+    case 'NUMERIC:number,INT:number':
+    case 'NUMERIC:number,INTEGER:number':
+    case 'NUMERIC:number,YEAR:number':
+    case 'NUMERIC:number,DOUBLE:number':
+    case 'NUMERIC:number,FLOAT:number':
+    case 'NUMERIC:number,REAL:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null
           ? null
           : scales[0] === null
-            ? (cells[0].value as number)
-            : Number((cells[0].value as number).toFixed(scales[0])),
-        cells[1].value === null ? null : (cells[1].value as number),
+            ? (values[0] as number)
+            : Number((values[0] as number).toFixed(scales[0])),
+        values[1] === null ? null : (values[1] as number),
       ]) as ConvertKeyNullableFunction;
-    case 'number:number,number:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'DECIMAL:number,DECIMAL:number':
+    case 'DECIMAL:number,NUMERIC:number':
+    case 'NUMERIC:number,DECIMAL:number':
+    case 'NUMERIC:number,NUMERIC:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null
           ? null
           : scales[0] === null
-            ? (cells[0].value as number)
-            : Number((cells[0].value as number).toFixed(scales[0])),
-        cells[1].value === null
+            ? (values[0] as number)
+            : Number((values[0] as number).toFixed(scales[0])),
+        values[1] === null
           ? null
           : scales[1] === null
-            ? (cells[1].value as number)
-            : Number((cells[1].value as number).toFixed(scales[1])),
+            ? (values[1] as number)
+            : Number((values[1] as number).toFixed(scales[1])),
       ]) as ConvertKeyNullableFunction;
-    case 'number:number,longlong:bigint':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'DECIMAL:number,BIGINT:bigint':
+    case 'NUMERIC:number,BIGINT:bigint':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null
           ? null
           : scales[0] === null
-            ? (cells[0].value as number)
-            : Number((cells[0].value as number).toFixed(scales[0])),
-        cells[1].value === null
-          ? null
-          : BigInt(cells[1].value as number | bigint),
+            ? (values[0] as number)
+            : Number((values[0] as number).toFixed(scales[0])),
+        values[1] === null ? null : BigInt(values[1] as number | bigint),
       ]) as ConvertKeyNullableFunction;
-    case 'number:number,interval:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'DECIMAL:number,DATETIME:number':
+    case 'DECIMAL:number,TIMESTAMP:number':
+    case 'NUMERIC:number,DATETIME:number':
+    case 'NUMERIC:number,TIMESTAMP:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null
           ? null
           : scales[0] === null
-            ? (cells[0].value as number)
-            : Number((cells[0].value as number).toFixed(scales[0])),
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLInterval).getNumber(),
+            ? (values[0] as number)
+            : Number((values[0] as number).toFixed(scales[0])),
+        values[1] === null ? null : (values[1] as SQLDateTime).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'number:number,datetime:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'DECIMAL:number,DATE:number':
+    case 'NUMERIC:number,DATE:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null
           ? null
           : scales[0] === null
-            ? (cells[0].value as number)
-            : Number((cells[0].value as number).toFixed(scales[0])),
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLDateTime).toNumber(),
+            ? (values[0] as number)
+            : Number((values[0] as number).toFixed(scales[0])),
+        values[1] === null ? null : (values[1] as SQLDate).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'number:number,date:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'DECIMAL:number,TIME:number':
+    case 'NUMERIC:number,TIME:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null
           ? null
           : scales[0] === null
-            ? (cells[0].value as number)
-            : Number((cells[0].value as number).toFixed(scales[0])),
-        cells[1].value === null ? null : (cells[1].value as SQLDate).toNumber(),
+            ? (values[0] as number)
+            : Number((values[0] as number).toFixed(scales[0])),
+        values[1] === null ? null : (values[1] as SQLTime).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'number:number,time:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'DECIMAL:number,BINARY:buffer':
+    case 'DECIMAL:number,VARBINARY:buffer':
+    case 'DECIMAL:number,TINYBLOB:buffer':
+    case 'DECIMAL:number,BLOB:buffer':
+    case 'DECIMAL:number,MEDIUMBLOB:buffer':
+    case 'DECIMAL:number,LONGBLOB:buffer':
+    case 'NUMERIC:number,BINARY:buffer':
+    case 'NUMERIC:number,VARBINARY:buffer':
+    case 'NUMERIC:number,TINYBLOB:buffer':
+    case 'NUMERIC:number,BLOB:buffer':
+    case 'NUMERIC:number,MEDIUMBLOB:buffer':
+    case 'NUMERIC:number,LONGBLOB:buffer':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null
           ? null
           : scales[0] === null
-            ? (cells[0].value as number)
-            : Number((cells[0].value as number).toFixed(scales[0])),
-        cells[1].value === null ? null : (cells[1].value as SQLTime).toNumber(),
+            ? (values[0] as number)
+            : Number((values[0] as number).toFixed(scales[0])),
+        values[1] === null ? null : (values[1] as Buffer),
       ]) as ConvertKeyNullableFunction;
-    case 'number:number,buffer:buffer':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : scales[0] === null
-            ? (cells[0].value as number)
-            : Number((cells[0].value as number).toFixed(scales[0])),
-        cells[1].value === null ? null : (cells[1].value as Buffer),
-      ]) as ConvertKeyNullableFunction;
-    case 'longlong:bigint,null:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : BigInt(cells[0].value as number | bigint),
+    case 'BIGINT:bigint,NULL:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : BigInt(values[0] as number | bigint),
         null,
       ]) as ConvertKeyNullableFunction;
-    case 'longlong:bigint,string:string':
-    case 'longlong:bigint,char:string':
-    case 'longlong:bigint,text:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'BIGINT:bigint,CHAR:string':
+    case 'BIGINT:bigint,VARCHAR:string':
+    case 'BIGINT:bigint,TINYTEXT:string':
+    case 'BIGINT:bigint,TEXT:string':
+    case 'BIGINT:bigint,MEDIUMTEXT:string':
+    case 'BIGINT:bigint,LONGTEXT:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : BigInt(values[0] as number | bigint),
+        values[1] === null
           ? null
-          : BigInt(cells[0].value as number | bigint),
-        cells[1].value === null
-          ? null
-          : foldString(cells[1].value as string, collations[1] ?? null),
+          : foldString(values[1] as string, collations[1] ?? null),
       ]) as ConvertKeyNullableFunction;
-    case 'longlong:bigint,json:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : BigInt(cells[0].value as number | bigint),
-        cells[1].value === null ? null : SQLJson.canonicalKey(cells[1].value),
+    case 'BIGINT:bigint,JSON:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : BigInt(values[0] as number | bigint),
+        values[1] === null ? null : SQLJson.canonicalKey(values[1]),
       ]) as ConvertKeyNullableFunction;
-    case 'longlong:bigint,bool:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : BigInt(cells[0].value as number | bigint),
-        cells[1].value === null ? null : Number(cells[1].value),
+    case 'BIGINT:bigint,BOOL:number':
+    case 'BIGINT:bigint,BOOLEAN:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : BigInt(values[0] as number | bigint),
+        values[1] === null ? null : Number(values[1]),
       ]) as ConvertKeyNullableFunction;
-    case 'longlong:bigint,long:number':
-    case 'longlong:bigint,year:number':
-    case 'longlong:bigint,double:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : BigInt(cells[0].value as number | bigint),
-        cells[1].value === null ? null : (cells[1].value as number),
+    case 'BIGINT:bigint,TINYINT:number':
+    case 'BIGINT:bigint,SMALLINT:number':
+    case 'BIGINT:bigint,MEDIUMINT:number':
+    case 'BIGINT:bigint,INT:number':
+    case 'BIGINT:bigint,INTEGER:number':
+    case 'BIGINT:bigint,YEAR:number':
+    case 'BIGINT:bigint,DOUBLE:number':
+    case 'BIGINT:bigint,FLOAT:number':
+    case 'BIGINT:bigint,REAL:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : BigInt(values[0] as number | bigint),
+        values[1] === null ? null : (values[1] as number),
       ]) as ConvertKeyNullableFunction;
-    case 'longlong:bigint,number:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : BigInt(cells[0].value as number | bigint),
-        cells[1].value === null
+    case 'BIGINT:bigint,DECIMAL:number':
+    case 'BIGINT:bigint,NUMERIC:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : BigInt(values[0] as number | bigint),
+        values[1] === null
           ? null
           : scales[1] === null
-            ? (cells[1].value as number)
-            : Number((cells[1].value as number).toFixed(scales[1])),
+            ? (values[1] as number)
+            : Number((values[1] as number).toFixed(scales[1])),
       ]) as ConvertKeyNullableFunction;
-    case 'longlong:bigint,longlong:bigint':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : BigInt(cells[0].value as number | bigint),
-        cells[1].value === null
-          ? null
-          : BigInt(cells[1].value as number | bigint),
+    case 'BIGINT:bigint,BIGINT:bigint':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : BigInt(values[0] as number | bigint),
+        values[1] === null ? null : BigInt(values[1] as number | bigint),
       ]) as ConvertKeyNullableFunction;
-    case 'longlong:bigint,interval:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : BigInt(cells[0].value as number | bigint),
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLInterval).getNumber(),
+    case 'BIGINT:bigint,DATETIME:number':
+    case 'BIGINT:bigint,TIMESTAMP:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : BigInt(values[0] as number | bigint),
+        values[1] === null ? null : (values[1] as SQLDateTime).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'longlong:bigint,datetime:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : BigInt(cells[0].value as number | bigint),
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLDateTime).toNumber(),
+    case 'BIGINT:bigint,DATE:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : BigInt(values[0] as number | bigint),
+        values[1] === null ? null : (values[1] as SQLDate).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'longlong:bigint,date:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : BigInt(cells[0].value as number | bigint),
-        cells[1].value === null ? null : (cells[1].value as SQLDate).toNumber(),
+    case 'BIGINT:bigint,TIME:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : BigInt(values[0] as number | bigint),
+        values[1] === null ? null : (values[1] as SQLTime).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'longlong:bigint,time:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : BigInt(cells[0].value as number | bigint),
-        cells[1].value === null ? null : (cells[1].value as SQLTime).toNumber(),
+    case 'BIGINT:bigint,BINARY:buffer':
+    case 'BIGINT:bigint,VARBINARY:buffer':
+    case 'BIGINT:bigint,TINYBLOB:buffer':
+    case 'BIGINT:bigint,BLOB:buffer':
+    case 'BIGINT:bigint,MEDIUMBLOB:buffer':
+    case 'BIGINT:bigint,LONGBLOB:buffer':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : BigInt(values[0] as number | bigint),
+        values[1] === null ? null : (values[1] as Buffer),
       ]) as ConvertKeyNullableFunction;
-    case 'longlong:bigint,buffer:buffer':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : BigInt(cells[0].value as number | bigint),
-        cells[1].value === null ? null : (cells[1].value as Buffer),
-      ]) as ConvertKeyNullableFunction;
-    case 'interval:number,null:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLInterval).getNumber(),
+    case 'DATETIME:number,NULL:string':
+    case 'TIMESTAMP:number,NULL:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDateTime).toNumber(),
         null,
       ]) as ConvertKeyNullableFunction;
-    case 'interval:number,string:string':
-    case 'interval:number,char:string':
-    case 'interval:number,text:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'DATETIME:number,CHAR:string':
+    case 'DATETIME:number,VARCHAR:string':
+    case 'DATETIME:number,TINYTEXT:string':
+    case 'DATETIME:number,TEXT:string':
+    case 'DATETIME:number,MEDIUMTEXT:string':
+    case 'DATETIME:number,LONGTEXT:string':
+    case 'TIMESTAMP:number,CHAR:string':
+    case 'TIMESTAMP:number,VARCHAR:string':
+    case 'TIMESTAMP:number,TINYTEXT:string':
+    case 'TIMESTAMP:number,TEXT:string':
+    case 'TIMESTAMP:number,MEDIUMTEXT:string':
+    case 'TIMESTAMP:number,LONGTEXT:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDateTime).toNumber(),
+        values[1] === null
           ? null
-          : (cells[0].value as SQLInterval).getNumber(),
-        cells[1].value === null
-          ? null
-          : foldString(cells[1].value as string, collations[1] ?? null),
+          : foldString(values[1] as string, collations[1] ?? null),
       ]) as ConvertKeyNullableFunction;
-    case 'interval:number,json:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLInterval).getNumber(),
-        cells[1].value === null ? null : SQLJson.canonicalKey(cells[1].value),
+    case 'DATETIME:number,JSON:string':
+    case 'TIMESTAMP:number,JSON:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDateTime).toNumber(),
+        values[1] === null ? null : SQLJson.canonicalKey(values[1]),
       ]) as ConvertKeyNullableFunction;
-    case 'interval:number,bool:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLInterval).getNumber(),
-        cells[1].value === null ? null : Number(cells[1].value),
+    case 'DATETIME:number,BOOL:number':
+    case 'DATETIME:number,BOOLEAN:number':
+    case 'TIMESTAMP:number,BOOL:number':
+    case 'TIMESTAMP:number,BOOLEAN:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDateTime).toNumber(),
+        values[1] === null ? null : Number(values[1]),
       ]) as ConvertKeyNullableFunction;
-    case 'interval:number,long:number':
-    case 'interval:number,year:number':
-    case 'interval:number,double:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLInterval).getNumber(),
-        cells[1].value === null ? null : (cells[1].value as number),
+    case 'DATETIME:number,TINYINT:number':
+    case 'DATETIME:number,SMALLINT:number':
+    case 'DATETIME:number,MEDIUMINT:number':
+    case 'DATETIME:number,INT:number':
+    case 'DATETIME:number,INTEGER:number':
+    case 'DATETIME:number,YEAR:number':
+    case 'DATETIME:number,DOUBLE:number':
+    case 'DATETIME:number,FLOAT:number':
+    case 'DATETIME:number,REAL:number':
+    case 'TIMESTAMP:number,TINYINT:number':
+    case 'TIMESTAMP:number,SMALLINT:number':
+    case 'TIMESTAMP:number,MEDIUMINT:number':
+    case 'TIMESTAMP:number,INT:number':
+    case 'TIMESTAMP:number,INTEGER:number':
+    case 'TIMESTAMP:number,YEAR:number':
+    case 'TIMESTAMP:number,DOUBLE:number':
+    case 'TIMESTAMP:number,FLOAT:number':
+    case 'TIMESTAMP:number,REAL:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDateTime).toNumber(),
+        values[1] === null ? null : (values[1] as number),
       ]) as ConvertKeyNullableFunction;
-    case 'interval:number,number:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLInterval).getNumber(),
-        cells[1].value === null
+    case 'DATETIME:number,DECIMAL:number':
+    case 'DATETIME:number,NUMERIC:number':
+    case 'TIMESTAMP:number,DECIMAL:number':
+    case 'TIMESTAMP:number,NUMERIC:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDateTime).toNumber(),
+        values[1] === null
           ? null
           : scales[1] === null
-            ? (cells[1].value as number)
-            : Number((cells[1].value as number).toFixed(scales[1])),
+            ? (values[1] as number)
+            : Number((values[1] as number).toFixed(scales[1])),
       ]) as ConvertKeyNullableFunction;
-    case 'interval:number,longlong:bigint':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLInterval).getNumber(),
-        cells[1].value === null
-          ? null
-          : BigInt(cells[1].value as number | bigint),
+    case 'DATETIME:number,BIGINT:bigint':
+    case 'TIMESTAMP:number,BIGINT:bigint':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDateTime).toNumber(),
+        values[1] === null ? null : BigInt(values[1] as number | bigint),
       ]) as ConvertKeyNullableFunction;
-    case 'interval:number,interval:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLInterval).getNumber(),
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLInterval).getNumber(),
+    case 'DATETIME:number,DATETIME:number':
+    case 'DATETIME:number,TIMESTAMP:number':
+    case 'TIMESTAMP:number,DATETIME:number':
+    case 'TIMESTAMP:number,TIMESTAMP:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDateTime).toNumber(),
+        values[1] === null ? null : (values[1] as SQLDateTime).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'interval:number,datetime:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLInterval).getNumber(),
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLDateTime).toNumber(),
+    case 'DATETIME:number,DATE:number':
+    case 'TIMESTAMP:number,DATE:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDateTime).toNumber(),
+        values[1] === null ? null : (values[1] as SQLDate).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'interval:number,date:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLInterval).getNumber(),
-        cells[1].value === null ? null : (cells[1].value as SQLDate).toNumber(),
+    case 'DATETIME:number,TIME:number':
+    case 'TIMESTAMP:number,TIME:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDateTime).toNumber(),
+        values[1] === null ? null : (values[1] as SQLTime).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'interval:number,time:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLInterval).getNumber(),
-        cells[1].value === null ? null : (cells[1].value as SQLTime).toNumber(),
+    case 'DATETIME:number,BINARY:buffer':
+    case 'DATETIME:number,VARBINARY:buffer':
+    case 'DATETIME:number,TINYBLOB:buffer':
+    case 'DATETIME:number,BLOB:buffer':
+    case 'DATETIME:number,MEDIUMBLOB:buffer':
+    case 'DATETIME:number,LONGBLOB:buffer':
+    case 'TIMESTAMP:number,BINARY:buffer':
+    case 'TIMESTAMP:number,VARBINARY:buffer':
+    case 'TIMESTAMP:number,TINYBLOB:buffer':
+    case 'TIMESTAMP:number,BLOB:buffer':
+    case 'TIMESTAMP:number,MEDIUMBLOB:buffer':
+    case 'TIMESTAMP:number,LONGBLOB:buffer':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDateTime).toNumber(),
+        values[1] === null ? null : (values[1] as Buffer),
       ]) as ConvertKeyNullableFunction;
-    case 'interval:number,buffer:buffer':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLInterval).getNumber(),
-        cells[1].value === null ? null : (cells[1].value as Buffer),
-      ]) as ConvertKeyNullableFunction;
-    case 'datetime:number,null:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLDateTime).toNumber(),
+    case 'DATE:number,NULL:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDate).toNumber(),
         null,
       ]) as ConvertKeyNullableFunction;
-    case 'datetime:number,string:string':
-    case 'datetime:number,char:string':
-    case 'datetime:number,text:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
+    case 'DATE:number,CHAR:string':
+    case 'DATE:number,VARCHAR:string':
+    case 'DATE:number,TINYTEXT:string':
+    case 'DATE:number,TEXT:string':
+    case 'DATE:number,MEDIUMTEXT:string':
+    case 'DATE:number,LONGTEXT:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDate).toNumber(),
+        values[1] === null
           ? null
-          : (cells[0].value as SQLDateTime).toNumber(),
-        cells[1].value === null
-          ? null
-          : foldString(cells[1].value as string, collations[1] ?? null),
+          : foldString(values[1] as string, collations[1] ?? null),
       ]) as ConvertKeyNullableFunction;
-    case 'datetime:number,json:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLDateTime).toNumber(),
-        cells[1].value === null ? null : SQLJson.canonicalKey(cells[1].value),
+    case 'DATE:number,JSON:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDate).toNumber(),
+        values[1] === null ? null : SQLJson.canonicalKey(values[1]),
       ]) as ConvertKeyNullableFunction;
-    case 'datetime:number,bool:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLDateTime).toNumber(),
-        cells[1].value === null ? null : Number(cells[1].value),
+    case 'DATE:number,BOOL:number':
+    case 'DATE:number,BOOLEAN:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDate).toNumber(),
+        values[1] === null ? null : Number(values[1]),
       ]) as ConvertKeyNullableFunction;
-    case 'datetime:number,long:number':
-    case 'datetime:number,year:number':
-    case 'datetime:number,double:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLDateTime).toNumber(),
-        cells[1].value === null ? null : (cells[1].value as number),
+    case 'DATE:number,TINYINT:number':
+    case 'DATE:number,SMALLINT:number':
+    case 'DATE:number,MEDIUMINT:number':
+    case 'DATE:number,INT:number':
+    case 'DATE:number,INTEGER:number':
+    case 'DATE:number,YEAR:number':
+    case 'DATE:number,DOUBLE:number':
+    case 'DATE:number,FLOAT:number':
+    case 'DATE:number,REAL:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDate).toNumber(),
+        values[1] === null ? null : (values[1] as number),
       ]) as ConvertKeyNullableFunction;
-    case 'datetime:number,number:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLDateTime).toNumber(),
-        cells[1].value === null
+    case 'DATE:number,DECIMAL:number':
+    case 'DATE:number,NUMERIC:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDate).toNumber(),
+        values[1] === null
           ? null
           : scales[1] === null
-            ? (cells[1].value as number)
-            : Number((cells[1].value as number).toFixed(scales[1])),
+            ? (values[1] as number)
+            : Number((values[1] as number).toFixed(scales[1])),
       ]) as ConvertKeyNullableFunction;
-    case 'datetime:number,longlong:bigint':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLDateTime).toNumber(),
-        cells[1].value === null
-          ? null
-          : BigInt(cells[1].value as number | bigint),
+    case 'DATE:number,BIGINT:bigint':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDate).toNumber(),
+        values[1] === null ? null : BigInt(values[1] as number | bigint),
       ]) as ConvertKeyNullableFunction;
-    case 'datetime:number,interval:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLDateTime).toNumber(),
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLInterval).getNumber(),
+    case 'DATE:number,DATETIME:number':
+    case 'DATE:number,TIMESTAMP:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDate).toNumber(),
+        values[1] === null ? null : (values[1] as SQLDateTime).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'datetime:number,datetime:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLDateTime).toNumber(),
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLDateTime).toNumber(),
+    case 'DATE:number,DATE:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDate).toNumber(),
+        values[1] === null ? null : (values[1] as SQLDate).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'datetime:number,date:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLDateTime).toNumber(),
-        cells[1].value === null ? null : (cells[1].value as SQLDate).toNumber(),
+    case 'DATE:number,TIME:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDate).toNumber(),
+        values[1] === null ? null : (values[1] as SQLTime).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'datetime:number,time:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLDateTime).toNumber(),
-        cells[1].value === null ? null : (cells[1].value as SQLTime).toNumber(),
+    case 'DATE:number,BINARY:buffer':
+    case 'DATE:number,VARBINARY:buffer':
+    case 'DATE:number,TINYBLOB:buffer':
+    case 'DATE:number,BLOB:buffer':
+    case 'DATE:number,MEDIUMBLOB:buffer':
+    case 'DATE:number,LONGBLOB:buffer':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLDate).toNumber(),
+        values[1] === null ? null : (values[1] as Buffer),
       ]) as ConvertKeyNullableFunction;
-    case 'datetime:number,buffer:buffer':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null
-          ? null
-          : (cells[0].value as SQLDateTime).toNumber(),
-        cells[1].value === null ? null : (cells[1].value as Buffer),
-      ]) as ConvertKeyNullableFunction;
-    case 'date:number,null:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLDate).toNumber(),
+    case 'TIME:number,NULL:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLTime).toNumber(),
         null,
       ]) as ConvertKeyNullableFunction;
-    case 'date:number,string:string':
-    case 'date:number,char:string':
-    case 'date:number,text:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLDate).toNumber(),
-        cells[1].value === null
+    case 'TIME:number,CHAR:string':
+    case 'TIME:number,VARCHAR:string':
+    case 'TIME:number,TINYTEXT:string':
+    case 'TIME:number,TEXT:string':
+    case 'TIME:number,MEDIUMTEXT:string':
+    case 'TIME:number,LONGTEXT:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLTime).toNumber(),
+        values[1] === null
           ? null
-          : foldString(cells[1].value as string, collations[1] ?? null),
+          : foldString(values[1] as string, collations[1] ?? null),
       ]) as ConvertKeyNullableFunction;
-    case 'date:number,json:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLDate).toNumber(),
-        cells[1].value === null ? null : SQLJson.canonicalKey(cells[1].value),
+    case 'TIME:number,JSON:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLTime).toNumber(),
+        values[1] === null ? null : SQLJson.canonicalKey(values[1]),
       ]) as ConvertKeyNullableFunction;
-    case 'date:number,bool:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLDate).toNumber(),
-        cells[1].value === null ? null : Number(cells[1].value),
+    case 'TIME:number,BOOL:number':
+    case 'TIME:number,BOOLEAN:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLTime).toNumber(),
+        values[1] === null ? null : Number(values[1]),
       ]) as ConvertKeyNullableFunction;
-    case 'date:number,long:number':
-    case 'date:number,year:number':
-    case 'date:number,double:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLDate).toNumber(),
-        cells[1].value === null ? null : (cells[1].value as number),
+    case 'TIME:number,TINYINT:number':
+    case 'TIME:number,SMALLINT:number':
+    case 'TIME:number,MEDIUMINT:number':
+    case 'TIME:number,INT:number':
+    case 'TIME:number,INTEGER:number':
+    case 'TIME:number,YEAR:number':
+    case 'TIME:number,DOUBLE:number':
+    case 'TIME:number,FLOAT:number':
+    case 'TIME:number,REAL:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLTime).toNumber(),
+        values[1] === null ? null : (values[1] as number),
       ]) as ConvertKeyNullableFunction;
-    case 'date:number,number:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLDate).toNumber(),
-        cells[1].value === null
+    case 'TIME:number,DECIMAL:number':
+    case 'TIME:number,NUMERIC:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLTime).toNumber(),
+        values[1] === null
           ? null
           : scales[1] === null
-            ? (cells[1].value as number)
-            : Number((cells[1].value as number).toFixed(scales[1])),
+            ? (values[1] as number)
+            : Number((values[1] as number).toFixed(scales[1])),
       ]) as ConvertKeyNullableFunction;
-    case 'date:number,longlong:bigint':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLDate).toNumber(),
-        cells[1].value === null
-          ? null
-          : BigInt(cells[1].value as number | bigint),
+    case 'TIME:number,BIGINT:bigint':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLTime).toNumber(),
+        values[1] === null ? null : BigInt(values[1] as number | bigint),
       ]) as ConvertKeyNullableFunction;
-    case 'date:number,interval:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLDate).toNumber(),
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLInterval).getNumber(),
+    case 'TIME:number,DATETIME:number':
+    case 'TIME:number,TIMESTAMP:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLTime).toNumber(),
+        values[1] === null ? null : (values[1] as SQLDateTime).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'date:number,datetime:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLDate).toNumber(),
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLDateTime).toNumber(),
+    case 'TIME:number,DATE:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLTime).toNumber(),
+        values[1] === null ? null : (values[1] as SQLDate).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'date:number,date:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLDate).toNumber(),
-        cells[1].value === null ? null : (cells[1].value as SQLDate).toNumber(),
+    case 'TIME:number,TIME:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLTime).toNumber(),
+        values[1] === null ? null : (values[1] as SQLTime).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'date:number,time:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLDate).toNumber(),
-        cells[1].value === null ? null : (cells[1].value as SQLTime).toNumber(),
+    case 'TIME:number,BINARY:buffer':
+    case 'TIME:number,VARBINARY:buffer':
+    case 'TIME:number,TINYBLOB:buffer':
+    case 'TIME:number,BLOB:buffer':
+    case 'TIME:number,MEDIUMBLOB:buffer':
+    case 'TIME:number,LONGBLOB:buffer':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as SQLTime).toNumber(),
+        values[1] === null ? null : (values[1] as Buffer),
       ]) as ConvertKeyNullableFunction;
-    case 'date:number,buffer:buffer':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLDate).toNumber(),
-        cells[1].value === null ? null : (cells[1].value as Buffer),
-      ]) as ConvertKeyNullableFunction;
-    case 'time:number,null:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLTime).toNumber(),
+    case 'BINARY:buffer,NULL:string':
+    case 'VARBINARY:buffer,NULL:string':
+    case 'TINYBLOB:buffer,NULL:string':
+    case 'BLOB:buffer,NULL:string':
+    case 'MEDIUMBLOB:buffer,NULL:string':
+    case 'LONGBLOB:buffer,NULL:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as Buffer),
         null,
       ]) as ConvertKeyNullableFunction;
-    case 'time:number,string:string':
-    case 'time:number,char:string':
-    case 'time:number,text:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLTime).toNumber(),
-        cells[1].value === null
+    case 'BINARY:buffer,CHAR:string':
+    case 'BINARY:buffer,VARCHAR:string':
+    case 'BINARY:buffer,TINYTEXT:string':
+    case 'BINARY:buffer,TEXT:string':
+    case 'BINARY:buffer,MEDIUMTEXT:string':
+    case 'BINARY:buffer,LONGTEXT:string':
+    case 'VARBINARY:buffer,CHAR:string':
+    case 'VARBINARY:buffer,VARCHAR:string':
+    case 'VARBINARY:buffer,TINYTEXT:string':
+    case 'VARBINARY:buffer,TEXT:string':
+    case 'VARBINARY:buffer,MEDIUMTEXT:string':
+    case 'VARBINARY:buffer,LONGTEXT:string':
+    case 'TINYBLOB:buffer,CHAR:string':
+    case 'TINYBLOB:buffer,VARCHAR:string':
+    case 'TINYBLOB:buffer,TINYTEXT:string':
+    case 'TINYBLOB:buffer,TEXT:string':
+    case 'TINYBLOB:buffer,MEDIUMTEXT:string':
+    case 'TINYBLOB:buffer,LONGTEXT:string':
+    case 'BLOB:buffer,CHAR:string':
+    case 'BLOB:buffer,VARCHAR:string':
+    case 'BLOB:buffer,TINYTEXT:string':
+    case 'BLOB:buffer,TEXT:string':
+    case 'BLOB:buffer,MEDIUMTEXT:string':
+    case 'BLOB:buffer,LONGTEXT:string':
+    case 'MEDIUMBLOB:buffer,CHAR:string':
+    case 'MEDIUMBLOB:buffer,VARCHAR:string':
+    case 'MEDIUMBLOB:buffer,TINYTEXT:string':
+    case 'MEDIUMBLOB:buffer,TEXT:string':
+    case 'MEDIUMBLOB:buffer,MEDIUMTEXT:string':
+    case 'MEDIUMBLOB:buffer,LONGTEXT:string':
+    case 'LONGBLOB:buffer,CHAR:string':
+    case 'LONGBLOB:buffer,VARCHAR:string':
+    case 'LONGBLOB:buffer,TINYTEXT:string':
+    case 'LONGBLOB:buffer,TEXT:string':
+    case 'LONGBLOB:buffer,MEDIUMTEXT:string':
+    case 'LONGBLOB:buffer,LONGTEXT:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as Buffer),
+        values[1] === null
           ? null
-          : foldString(cells[1].value as string, collations[1] ?? null),
+          : foldString(values[1] as string, collations[1] ?? null),
       ]) as ConvertKeyNullableFunction;
-    case 'time:number,json:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLTime).toNumber(),
-        cells[1].value === null ? null : SQLJson.canonicalKey(cells[1].value),
+    case 'BINARY:buffer,JSON:string':
+    case 'VARBINARY:buffer,JSON:string':
+    case 'TINYBLOB:buffer,JSON:string':
+    case 'BLOB:buffer,JSON:string':
+    case 'MEDIUMBLOB:buffer,JSON:string':
+    case 'LONGBLOB:buffer,JSON:string':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as Buffer),
+        values[1] === null ? null : SQLJson.canonicalKey(values[1]),
       ]) as ConvertKeyNullableFunction;
-    case 'time:number,bool:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLTime).toNumber(),
-        cells[1].value === null ? null : Number(cells[1].value),
+    case 'BINARY:buffer,BOOL:number':
+    case 'BINARY:buffer,BOOLEAN:number':
+    case 'VARBINARY:buffer,BOOL:number':
+    case 'VARBINARY:buffer,BOOLEAN:number':
+    case 'TINYBLOB:buffer,BOOL:number':
+    case 'TINYBLOB:buffer,BOOLEAN:number':
+    case 'BLOB:buffer,BOOL:number':
+    case 'BLOB:buffer,BOOLEAN:number':
+    case 'MEDIUMBLOB:buffer,BOOL:number':
+    case 'MEDIUMBLOB:buffer,BOOLEAN:number':
+    case 'LONGBLOB:buffer,BOOL:number':
+    case 'LONGBLOB:buffer,BOOLEAN:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as Buffer),
+        values[1] === null ? null : Number(values[1]),
       ]) as ConvertKeyNullableFunction;
-    case 'time:number,long:number':
-    case 'time:number,year:number':
-    case 'time:number,double:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLTime).toNumber(),
-        cells[1].value === null ? null : (cells[1].value as number),
+    case 'BINARY:buffer,TINYINT:number':
+    case 'BINARY:buffer,SMALLINT:number':
+    case 'BINARY:buffer,MEDIUMINT:number':
+    case 'BINARY:buffer,INT:number':
+    case 'BINARY:buffer,INTEGER:number':
+    case 'BINARY:buffer,YEAR:number':
+    case 'BINARY:buffer,DOUBLE:number':
+    case 'BINARY:buffer,FLOAT:number':
+    case 'BINARY:buffer,REAL:number':
+    case 'VARBINARY:buffer,TINYINT:number':
+    case 'VARBINARY:buffer,SMALLINT:number':
+    case 'VARBINARY:buffer,MEDIUMINT:number':
+    case 'VARBINARY:buffer,INT:number':
+    case 'VARBINARY:buffer,INTEGER:number':
+    case 'VARBINARY:buffer,YEAR:number':
+    case 'VARBINARY:buffer,DOUBLE:number':
+    case 'VARBINARY:buffer,FLOAT:number':
+    case 'VARBINARY:buffer,REAL:number':
+    case 'TINYBLOB:buffer,TINYINT:number':
+    case 'TINYBLOB:buffer,SMALLINT:number':
+    case 'TINYBLOB:buffer,MEDIUMINT:number':
+    case 'TINYBLOB:buffer,INT:number':
+    case 'TINYBLOB:buffer,INTEGER:number':
+    case 'TINYBLOB:buffer,YEAR:number':
+    case 'TINYBLOB:buffer,DOUBLE:number':
+    case 'TINYBLOB:buffer,FLOAT:number':
+    case 'TINYBLOB:buffer,REAL:number':
+    case 'BLOB:buffer,TINYINT:number':
+    case 'BLOB:buffer,SMALLINT:number':
+    case 'BLOB:buffer,MEDIUMINT:number':
+    case 'BLOB:buffer,INT:number':
+    case 'BLOB:buffer,INTEGER:number':
+    case 'BLOB:buffer,YEAR:number':
+    case 'BLOB:buffer,DOUBLE:number':
+    case 'BLOB:buffer,FLOAT:number':
+    case 'BLOB:buffer,REAL:number':
+    case 'MEDIUMBLOB:buffer,TINYINT:number':
+    case 'MEDIUMBLOB:buffer,SMALLINT:number':
+    case 'MEDIUMBLOB:buffer,MEDIUMINT:number':
+    case 'MEDIUMBLOB:buffer,INT:number':
+    case 'MEDIUMBLOB:buffer,INTEGER:number':
+    case 'MEDIUMBLOB:buffer,YEAR:number':
+    case 'MEDIUMBLOB:buffer,DOUBLE:number':
+    case 'MEDIUMBLOB:buffer,FLOAT:number':
+    case 'MEDIUMBLOB:buffer,REAL:number':
+    case 'LONGBLOB:buffer,TINYINT:number':
+    case 'LONGBLOB:buffer,SMALLINT:number':
+    case 'LONGBLOB:buffer,MEDIUMINT:number':
+    case 'LONGBLOB:buffer,INT:number':
+    case 'LONGBLOB:buffer,INTEGER:number':
+    case 'LONGBLOB:buffer,YEAR:number':
+    case 'LONGBLOB:buffer,DOUBLE:number':
+    case 'LONGBLOB:buffer,FLOAT:number':
+    case 'LONGBLOB:buffer,REAL:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as Buffer),
+        values[1] === null ? null : (values[1] as number),
       ]) as ConvertKeyNullableFunction;
-    case 'time:number,number:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLTime).toNumber(),
-        cells[1].value === null
+    case 'BINARY:buffer,DECIMAL:number':
+    case 'BINARY:buffer,NUMERIC:number':
+    case 'VARBINARY:buffer,DECIMAL:number':
+    case 'VARBINARY:buffer,NUMERIC:number':
+    case 'TINYBLOB:buffer,DECIMAL:number':
+    case 'TINYBLOB:buffer,NUMERIC:number':
+    case 'BLOB:buffer,DECIMAL:number':
+    case 'BLOB:buffer,NUMERIC:number':
+    case 'MEDIUMBLOB:buffer,DECIMAL:number':
+    case 'MEDIUMBLOB:buffer,NUMERIC:number':
+    case 'LONGBLOB:buffer,DECIMAL:number':
+    case 'LONGBLOB:buffer,NUMERIC:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as Buffer),
+        values[1] === null
           ? null
           : scales[1] === null
-            ? (cells[1].value as number)
-            : Number((cells[1].value as number).toFixed(scales[1])),
+            ? (values[1] as number)
+            : Number((values[1] as number).toFixed(scales[1])),
       ]) as ConvertKeyNullableFunction;
-    case 'time:number,longlong:bigint':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLTime).toNumber(),
-        cells[1].value === null
-          ? null
-          : BigInt(cells[1].value as number | bigint),
+    case 'BINARY:buffer,BIGINT:bigint':
+    case 'VARBINARY:buffer,BIGINT:bigint':
+    case 'TINYBLOB:buffer,BIGINT:bigint':
+    case 'BLOB:buffer,BIGINT:bigint':
+    case 'MEDIUMBLOB:buffer,BIGINT:bigint':
+    case 'LONGBLOB:buffer,BIGINT:bigint':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as Buffer),
+        values[1] === null ? null : BigInt(values[1] as number | bigint),
       ]) as ConvertKeyNullableFunction;
-    case 'time:number,interval:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLTime).toNumber(),
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLInterval).getNumber(),
+    case 'BINARY:buffer,DATETIME:number':
+    case 'BINARY:buffer,TIMESTAMP:number':
+    case 'VARBINARY:buffer,DATETIME:number':
+    case 'VARBINARY:buffer,TIMESTAMP:number':
+    case 'TINYBLOB:buffer,DATETIME:number':
+    case 'TINYBLOB:buffer,TIMESTAMP:number':
+    case 'BLOB:buffer,DATETIME:number':
+    case 'BLOB:buffer,TIMESTAMP:number':
+    case 'MEDIUMBLOB:buffer,DATETIME:number':
+    case 'MEDIUMBLOB:buffer,TIMESTAMP:number':
+    case 'LONGBLOB:buffer,DATETIME:number':
+    case 'LONGBLOB:buffer,TIMESTAMP:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as Buffer),
+        values[1] === null ? null : (values[1] as SQLDateTime).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'time:number,datetime:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLTime).toNumber(),
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLDateTime).toNumber(),
+    case 'BINARY:buffer,DATE:number':
+    case 'VARBINARY:buffer,DATE:number':
+    case 'TINYBLOB:buffer,DATE:number':
+    case 'BLOB:buffer,DATE:number':
+    case 'MEDIUMBLOB:buffer,DATE:number':
+    case 'LONGBLOB:buffer,DATE:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as Buffer),
+        values[1] === null ? null : (values[1] as SQLDate).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'time:number,date:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLTime).toNumber(),
-        cells[1].value === null ? null : (cells[1].value as SQLDate).toNumber(),
+    case 'BINARY:buffer,TIME:number':
+    case 'VARBINARY:buffer,TIME:number':
+    case 'TINYBLOB:buffer,TIME:number':
+    case 'BLOB:buffer,TIME:number':
+    case 'MEDIUMBLOB:buffer,TIME:number':
+    case 'LONGBLOB:buffer,TIME:number':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as Buffer),
+        values[1] === null ? null : (values[1] as SQLTime).toNumber(),
       ]) as ConvertKeyNullableFunction;
-    case 'time:number,time:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLTime).toNumber(),
-        cells[1].value === null ? null : (cells[1].value as SQLTime).toNumber(),
-      ]) as ConvertKeyNullableFunction;
-    case 'time:number,buffer:buffer':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as SQLTime).toNumber(),
-        cells[1].value === null ? null : (cells[1].value as Buffer),
-      ]) as ConvertKeyNullableFunction;
-    case 'buffer:buffer,null:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as Buffer),
-        null,
-      ]) as ConvertKeyNullableFunction;
-    case 'buffer:buffer,string:string':
-    case 'buffer:buffer,char:string':
-    case 'buffer:buffer,text:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as Buffer),
-        cells[1].value === null
-          ? null
-          : foldString(cells[1].value as string, collations[1] ?? null),
-      ]) as ConvertKeyNullableFunction;
-    case 'buffer:buffer,json:string':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as Buffer),
-        cells[1].value === null ? null : SQLJson.canonicalKey(cells[1].value),
-      ]) as ConvertKeyNullableFunction;
-    case 'buffer:buffer,bool:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as Buffer),
-        cells[1].value === null ? null : Number(cells[1].value),
-      ]) as ConvertKeyNullableFunction;
-    case 'buffer:buffer,long:number':
-    case 'buffer:buffer,year:number':
-    case 'buffer:buffer,double:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as Buffer),
-        cells[1].value === null ? null : (cells[1].value as number),
-      ]) as ConvertKeyNullableFunction;
-    case 'buffer:buffer,number:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as Buffer),
-        cells[1].value === null
-          ? null
-          : scales[1] === null
-            ? (cells[1].value as number)
-            : Number((cells[1].value as number).toFixed(scales[1])),
-      ]) as ConvertKeyNullableFunction;
-    case 'buffer:buffer,longlong:bigint':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as Buffer),
-        cells[1].value === null
-          ? null
-          : BigInt(cells[1].value as number | bigint),
-      ]) as ConvertKeyNullableFunction;
-    case 'buffer:buffer,interval:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as Buffer),
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLInterval).getNumber(),
-      ]) as ConvertKeyNullableFunction;
-    case 'buffer:buffer,datetime:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as Buffer),
-        cells[1].value === null
-          ? null
-          : (cells[1].value as SQLDateTime).toNumber(),
-      ]) as ConvertKeyNullableFunction;
-    case 'buffer:buffer,date:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as Buffer),
-        cells[1].value === null ? null : (cells[1].value as SQLDate).toNumber(),
-      ]) as ConvertKeyNullableFunction;
-    case 'buffer:buffer,time:number':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as Buffer),
-        cells[1].value === null ? null : (cells[1].value as SQLTime).toNumber(),
-      ]) as ConvertKeyNullableFunction;
-    case 'buffer:buffer,buffer:buffer':
-      return ((cells: [CellValue, CellValue]) => [
-        cells[0].value === null ? null : (cells[0].value as Buffer),
-        cells[1].value === null ? null : (cells[1].value as Buffer),
+    case 'BINARY:buffer,BINARY:buffer':
+    case 'BINARY:buffer,VARBINARY:buffer':
+    case 'BINARY:buffer,TINYBLOB:buffer':
+    case 'BINARY:buffer,BLOB:buffer':
+    case 'BINARY:buffer,MEDIUMBLOB:buffer':
+    case 'BINARY:buffer,LONGBLOB:buffer':
+    case 'VARBINARY:buffer,BINARY:buffer':
+    case 'VARBINARY:buffer,VARBINARY:buffer':
+    case 'VARBINARY:buffer,TINYBLOB:buffer':
+    case 'VARBINARY:buffer,BLOB:buffer':
+    case 'VARBINARY:buffer,MEDIUMBLOB:buffer':
+    case 'VARBINARY:buffer,LONGBLOB:buffer':
+    case 'TINYBLOB:buffer,BINARY:buffer':
+    case 'TINYBLOB:buffer,VARBINARY:buffer':
+    case 'TINYBLOB:buffer,TINYBLOB:buffer':
+    case 'TINYBLOB:buffer,BLOB:buffer':
+    case 'TINYBLOB:buffer,MEDIUMBLOB:buffer':
+    case 'TINYBLOB:buffer,LONGBLOB:buffer':
+    case 'BLOB:buffer,BINARY:buffer':
+    case 'BLOB:buffer,VARBINARY:buffer':
+    case 'BLOB:buffer,TINYBLOB:buffer':
+    case 'BLOB:buffer,BLOB:buffer':
+    case 'BLOB:buffer,MEDIUMBLOB:buffer':
+    case 'BLOB:buffer,LONGBLOB:buffer':
+    case 'MEDIUMBLOB:buffer,BINARY:buffer':
+    case 'MEDIUMBLOB:buffer,VARBINARY:buffer':
+    case 'MEDIUMBLOB:buffer,TINYBLOB:buffer':
+    case 'MEDIUMBLOB:buffer,BLOB:buffer':
+    case 'MEDIUMBLOB:buffer,MEDIUMBLOB:buffer':
+    case 'MEDIUMBLOB:buffer,LONGBLOB:buffer':
+    case 'LONGBLOB:buffer,BINARY:buffer':
+    case 'LONGBLOB:buffer,VARBINARY:buffer':
+    case 'LONGBLOB:buffer,TINYBLOB:buffer':
+    case 'LONGBLOB:buffer,BLOB:buffer':
+    case 'LONGBLOB:buffer,MEDIUMBLOB:buffer':
+    case 'LONGBLOB:buffer,LONGBLOB:buffer':
+      return ((values: [unknown, unknown]) => [
+        values[0] === null ? null : (values[0] as Buffer),
+        values[1] === null ? null : (values[1] as Buffer),
       ]) as ConvertKeyNullableFunction;
   }
   throw new Error(`Unsupported key conversion: ${types.join(',')}`);

@@ -8,7 +8,7 @@ import {
   NULL_DOUBLE_WIDTH,
   TEMPORAL_TEXT_CHARS,
 } from '../../../constants/mysql_type';
-import GlobalSettings from '../../../global_settings';
+import { SYSTEM_VARIABLE_TYPES } from '../../../constants/system_variables';
 import { getFunctionName } from '../../helpers/ast_helper';
 import { integerDigits, integerInfo } from '../../helpers/merge_types';
 
@@ -424,23 +424,16 @@ function _exprMysqlType(
       if (prefix !== '@@') {
         return null;
       }
-      const scope = members.length > 0 ? name.toLowerCase() : '';
-      const varName = members[0] ?? name;
-      const value =
-        scope === 'session'
-          ? state.session.getSessionVariable(varName)
-          : scope === 'global'
-            ? GlobalSettings.getGlobalVariable(varName)
-            : (state.session.getSessionVariable(varName) ??
-              GlobalSettings.getGlobalVariable(varName));
-      if (!value) {
+      const varName = String(members[0] ?? name).toUpperCase();
+      if (!(varName in SYSTEM_VARIABLE_TYPES)) {
         return null;
       }
-      const isInteger = value.type === 'long' || value.type === 'longlong';
-      if (value.type === 'double') {
+      const declared =
+        SYSTEM_VARIABLE_TYPES[varName as keyof typeof SYSTEM_VARIABLE_TYPES];
+      if (declared === 'DOUBLE') {
         return { type: 'DOUBLE', precision: NULL_DOUBLE_WIDTH, scale: 6 };
       }
-      return isInteger
+      return declared === 'BIGINT'
         ? { type: 'BIGINT', length: 21, unsigned: true }
         : {
             type: 'TEXT',

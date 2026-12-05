@@ -45,6 +45,7 @@ async function _getFromTable(
   const {
     dynamodb,
     session,
+    signal,
     from,
     where,
     requestSets,
@@ -68,6 +69,7 @@ async function _getFromTable(
     where && !is_left_join
       ? convertWhere(where, {
           session,
+          signal,
           from,
           default_true: true,
           columnRefMap,

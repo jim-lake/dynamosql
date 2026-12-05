@@ -7,7 +7,6 @@ import { escapeString } from '../tools/dynamodb_helper';
 
 import type { Session } from '../session';
 import type { DynamoDBWithCache } from './dynamodb';
-import type { EvaluationValue } from './expression';
 
 export const LOCK_TABLE = '__dynamosql_locks';
 export const LEASE_S = 10;
@@ -18,21 +17,6 @@ const MAX_NAME_LENGTH = 64;
 export interface HeldLease {
   count: number;
   timer: NodeJS.Timeout;
-}
-
-export interface LockRequest {
-  fn: string;
-  args: EvaluationValue[];
-  node: unknown;
-}
-
-export class LockValueRequiredError extends SQLError {
-  public readonly lock: LockRequest;
-
-  constructor(lock: LockRequest) {
-    super({ err: 'LOCK_VALUE_REQUIRED', args: [lock.fn] });
-    this.lock = lock;
-  }
 }
 
 export function normalizeLockName(name: string): string {
@@ -108,7 +92,7 @@ async function writeLease(session: Session, key: string): Promise<boolean> {
   }
 }
 
-async function acquire(
+export async function acquire(
   session: Session,
   name: string,
   timeout_s: number
@@ -159,7 +143,7 @@ function _drop(session: Session, key: string): void {
   }
 }
 
-async function release(
+export async function release(
   session: Session,
   name: string
 ): Promise<boolean | null> {
@@ -202,7 +186,10 @@ export async function releaseAll(session: Session): Promise<number> {
   return keys.length;
 }
 
-async function holder(session: Session, name: string): Promise<string | null> {
+export async function holder(
+  session: Session,
+  name: string
+): Promise<string | null> {
   const key = `${session.transactionDomain}_${name}`;
   const sql = `SELECT owner_id, expires_at FROM "${LOCK_TABLE}" WHERE lock_key = '${escapeString(key)}'`;
   const rows = await session.dynamodb.queryQL(sql);
@@ -213,44 +200,4 @@ async function holder(session: Session, name: string): Promise<string | null> {
     return null;
   }
   return owner;
-}
-
-export async function runLockFunction(
-  session: Session,
-  request: LockRequest
-): Promise<EvaluationValue> {
-  const { fn, args } = request;
-  if (fn === 'RELEASE_ALL_LOCKS') {
-    return { type: 'longlong', value: await releaseAll(session) };
-  }
-  const nameValue = args[0]?.value;
-  const name = normalizeLockName(
-    nameValue === null || nameValue === undefined ? '' : String(nameValue)
-  );
-  switch (fn) {
-    case 'GET_LOCK': {
-      const timeout = Number(args[1]?.value ?? 0);
-      const timeout_s = timeout < 0 ? Infinity : timeout;
-      const got = await acquire(session, name, timeout_s);
-      return { type: 'longlong', value: got ? 1 : 0 };
-    }
-    case 'RELEASE_LOCK': {
-      const released = await release(session, name);
-      return released === null
-        ? { type: 'null', value: null }
-        : { type: 'longlong', value: released ? 1 : 0 };
-    }
-    case 'IS_FREE_LOCK':
-      return {
-        type: 'longlong',
-        value: (await holder(session, name)) === null ? 1 : 0,
-      };
-    case 'IS_USED_LOCK': {
-      const owner = await holder(session, name);
-      return owner === null
-        ? { type: 'null', value: null }
-        : { type: 'longlong', value: Number(owner.split('-').pop()) };
-    }
-  }
-  return { type: 'null', value: null };
 }

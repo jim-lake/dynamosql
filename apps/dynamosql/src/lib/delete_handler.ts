@@ -43,7 +43,7 @@ export async function query(
 async function _runDelete(
   params: HandlerParams<Delete> & RequestInfo
 ): Promise<AffectedResult> {
-  const { ast, session, dynamodb, columnRefMap } = params;
+  const { ast, session, signal, dynamodb, columnRefMap } = params;
   const firstFrom = ast.from[0];
   if (!firstFrom || !isBaseFrom(firstFrom)) {
     throw new SQLError('Invalid from clause');
@@ -57,6 +57,7 @@ async function _runDelete(
       const opts = {
         dynamodb,
         session,
+        signal,
         from: firstFrom,
         where: ast.where,
         columnRefMap,

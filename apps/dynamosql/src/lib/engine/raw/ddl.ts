@@ -3,9 +3,10 @@ import { setTimeout } from 'node:timers/promises';
 import { logger } from '@dynamosql/shared';
 
 import { COLLATIONS } from '../../../constants/mysql';
+import { FAMILY_BY_MYSQL_TYPE } from '../../../constants/mysql_type';
 import { SQLError } from '../../../error';
 
-import type { ValueType } from '../../types/value_type';
+import type { MysqlType } from '../../types/value_type';
 import type {
   TableInfoParams,
   TableInfo,
@@ -23,14 +24,14 @@ import type { TableDescription } from '@aws-sdk/client-dynamodb';
 type KeyRole = 'HASH' | 'RANGE';
 const KEY_COLUMN_TYPE = {
   HASH: {
-    N: { type: 'double', mysqlType: 'DOUBLE', length: undefined },
-    S: { type: 'string', mysqlType: 'VARCHAR', length: 2048 },
-    B: { type: 'buffer', mysqlType: 'VARBINARY', length: 2048 },
+    N: { mysqlType: 'DOUBLE', length: undefined },
+    S: { mysqlType: 'VARCHAR', length: 2048 },
+    B: { mysqlType: 'VARBINARY', length: 2048 },
   },
   RANGE: {
-    N: { type: 'double', mysqlType: 'DOUBLE', length: undefined },
-    S: { type: 'string', mysqlType: 'VARCHAR', length: 1024 },
-    B: { type: 'buffer', mysqlType: 'VARBINARY', length: 1024 },
+    N: { mysqlType: 'DOUBLE', length: undefined },
+    S: { mysqlType: 'VARCHAR', length: 1024 },
+    B: { mysqlType: 'VARBINARY', length: 1024 },
   },
 } as const;
 const COLLATION_MAP = {
@@ -66,7 +67,6 @@ export function getKeyColumns(table: TableDescription): ColumnDef[] {
     return [
       {
         name: def.AttributeName,
-        type: key_type.type,
         mysqlType: key_type.mysqlType,
         length: key_type.length,
         collation: COLLATION_MAP[def.AttributeType],
@@ -139,7 +139,7 @@ export async function createTable(params: CreateTableParams): Promise<void> {
     if (!column) {
       throw new SQLError({ err: 'ER_KEY_COLUMN_DOES_NOT_EXITS', args: [name] });
     }
-    return { name: column.name, type: _valueToDynamoKeyType(column.type) };
+    return { name: column.name, type: _dynamoKeyType(column.mysqlType) };
   });
   const opts = { ...other, table, primary_key };
   try {
@@ -194,7 +194,7 @@ export async function createIndex(
     throw new SQLError({ err: 'unsupported' });
   }
   const key_list = params.key_list.map((key) => {
-    return { name: key.name, type: _valueToDynamoKeyType(key.type) };
+    return { name: key.name, type: _dynamoKeyType(key.mysqlType) };
   });
   const opts = { table, index_name, key_list };
   try {
@@ -271,26 +271,18 @@ async function _waitForTable(params: WaitForTableParams): Promise<void> {
     return;
   }
 }
-function _valueToDynamoKeyType(type: ValueType): 'N' | 'B' | 'S' {
-  switch (type) {
-    case 'null':
-    case 'interval':
-    case 'datetime':
-    case 'date':
-    case 'time':
-    case 'string':
-    case 'char':
-    case 'text':
-    case 'json':
-      return 'S';
-    case 'bool':
-    case 'long':
-    case 'longlong':
+function _dynamoKeyType(mysqlType: MysqlType): 'N' | 'B' | 'S' {
+  switch (FAMILY_BY_MYSQL_TYPE[mysqlType]) {
+    case 'int':
+    case 'bigint':
     case 'year':
-    case 'number':
+    case 'bool':
+    case 'decimal':
     case 'double':
       return 'N';
-    case 'buffer':
+    case 'binary':
       return 'B';
+    default:
+      return 'S';
   }
 }

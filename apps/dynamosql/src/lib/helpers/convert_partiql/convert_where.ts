@@ -1,5 +1,6 @@
-import { getValue, isSelectSubquery } from '../../expression';
+import { isSelectSubquery } from '../../expression';
 import { getFunctionName } from '../ast_helper';
+import { staticCell } from '../run_value';
 
 import ConvertExpression from './convert_expression';
 import Functions from './functions';
@@ -22,6 +23,7 @@ import type {
 
 export interface ConvertWhereState {
   session: Session;
+  signal: AbortSignal;
   from?: From;
   default_true?: boolean;
   columnRefMap?: Map<ColumnRef, ColumnRefInfo>;
@@ -77,12 +79,10 @@ export function convertValueExpression(
   let err: string | null = null;
   let value: string | number | boolean | null = null;
 
-  const subquery = isSelectSubquery(expr)
-    ? state.subqueryValues?.get(expr)
-    : undefined;
-  if (subquery) {
-    if (typeof subquery.value === 'number' || subquery.value === null) {
-      value = subquery.value;
+  if (isSelectSubquery(expr) && state.subqueryValues?.has(expr)) {
+    const subquery = state.subqueryValues.get(expr);
+    if (typeof subquery === 'number' || subquery === null) {
+      value = subquery;
     } else {
       err = 'unsupported';
     }
@@ -137,13 +137,14 @@ export function convertValueExpression(
         err = 'unsupported';
       }
     } else {
-      const result = getValue(expr, state);
-      err = result.err ? 'unsupported' : null;
+      const result = staticCell(expr, state);
+      err = result ? null : 'unsupported';
       value =
+        !result ||
         typeof result.value === 'string' ||
         typeof result.value === 'number' ||
         result.value === null
-          ? result.value
+          ? ((result?.value as string | number | null | undefined) ?? null)
           : String(result.value);
     }
   }

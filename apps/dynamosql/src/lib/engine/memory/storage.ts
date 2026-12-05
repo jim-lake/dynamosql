@@ -137,8 +137,11 @@ export function primaryKeyOf(
   primary_key: PrimaryKey,
   row: CellRow
 ): HashUniqueMakeKeyResult {
-  const cells = primary_key.columns.map((name) => row[name] as CellValue);
-  return primary_key.makeKey(primary_key.convertKey(cells));
+  return primary_key.makeKey(
+    primary_key.convertKey(
+      primary_key.columns.map((name) => row[name]?.value ?? null)
+    )
+  );
 }
 export function lookupKeyOf(
   data: TableData,
@@ -149,18 +152,22 @@ export function lookupKeyOf(
   const normalized = cells.map((cell, index) => {
     const name = primary_key.columns[index]?.toLowerCase();
     const column = data.column_list.find((col) => col.name_lc === name);
-    const temporal = ['date', 'datetime', 'time'].includes(column?.type ?? '');
+    const temporal = ['DATE', 'DATETIME', 'TIMESTAMP', 'TIME'].includes(
+      column?.mysqlType ?? ''
+    );
     if (!column || !temporal || cell.value === null) {
       return cell;
     }
-    return cellConvert({ ...cell, err: null }, column, {
+    return cellConvert(cell, column, {
       strict: false,
       singleRow: false,
       ignore: false,
       timeZone,
     });
   });
-  return primary_key.makeKey(primary_key.convertKey(normalized));
+  return primary_key.makeKey(
+    primary_key.convertKey(normalized.map((cell) => cell.value))
+  );
 }
 
 export function indexFind(

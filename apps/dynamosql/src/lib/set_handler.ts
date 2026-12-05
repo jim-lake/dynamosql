@@ -3,11 +3,14 @@ import { logger } from '@dynamosql/shared';
 import { SQLError } from '../error';
 import GlobalSettings from '../global_settings';
 
-import * as Expression from './expression';
+import { getExprCollation } from './expression/collation';
+import { getExprMysqlType } from './expression/mysql_type';
+import { compileAsync } from './expression/value';
 import { toUserVariable } from './helpers/user_variable';
 import * as SelectHandler from './select_handler';
 
-import type { EvaluationResult } from './expression';
+import type { COLLATIONS } from '../constants/mysql';
+import type { MysqlTypeInfo } from './expression/mysql_type';
 import type { HandlerParams } from './handler_types';
 import type {
   SetStatement,
@@ -42,24 +45,31 @@ async function _handleAssignment(
   expr: SetAssign,
   params: HandlerParams<SetStatement>
 ): Promise<void> {
-  const { session } = params;
+  const { session, signal } = params;
   const { left, right } = expr;
-  let result: EvaluationResult;
+  let value: unknown;
+  let info: MysqlTypeInfo | null;
+  let collation: COLLATIONS | null = null;
   if (isSelectSubquery(right)) {
-    const { rows } = await SelectHandler.internalQuery({
+    const { rows, queryColumns, state } = await SelectHandler.internalQuery({
       ...params,
       ast: right.ast,
     });
-    if (rows[0]?.[0]) {
-      result = rows[0][0];
-    } else {
-      result = { err: null, value: null, type: 'null' };
-    }
+    value = rows[0]?.[0] ?? null;
+    const column = queryColumns[0];
+    info = column ? getExprMysqlType(column.expr, state) : null;
   } else {
-    result = Expression.getValue(right, { session });
-    if (result.err) {
-      throw new SQLError(result.err);
-    }
+    const state = { session, signal };
+    const compiled = compileAsync(right, state);
+    const row = { source: new Map(), group: null, result: null };
+    value =
+      compiled.kind === 'static'
+        ? compiled.value
+        : compiled.kind === 'row'
+          ? compiled.func(state, row)
+          : await compiled.func(state, row);
+    info = getExprMysqlType(right, state);
+    collation = getExprCollation(right, state);
   }
   const { prefix, members } = left;
   const scope = members.length > 0 ? left.name.toLowerCase() : '';
@@ -72,15 +82,13 @@ async function _handleAssignment(
   if (prefix === '@') {
     session.setVariable(
       left.name,
-      toUserVariable(isSelectSubquery(right) ? undefined : right, result, {
-        session,
-      })
+      toUserVariable(value, info, collation, session)
     );
   } else if (prefix === '@@' || prefix === null) {
     if (scope === 'global') {
-      GlobalSettings.setGlobalVariable(String(name), result.value);
+      GlobalSettings.setGlobalVariable(String(name), value);
     } else if (scope === 'session' || !scope) {
-      session.setSessionVariable(String(name), result.value);
+      session.setSessionVariable(String(name), value);
     }
   } else {
     logger.error('set_handler._handleAssignment: unsupported left:', left);

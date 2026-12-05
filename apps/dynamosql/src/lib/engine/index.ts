@@ -7,7 +7,7 @@ import * as RawEngine from './raw';
 import type { COLLATIONS } from '../../constants/mysql';
 import type { Session } from '../../session';
 import type { Types } from '../../types';
-import type { EvaluationResult, SubqueryValues } from '../expression';
+import type { SubqueryValues } from '../expression';
 import type {
   DynamoDBClient,
   ChangedResult,
@@ -36,7 +36,6 @@ export type {
 
 export interface ColumnDef {
   name: string;
-  type: ValueType;
   mysqlType: MysqlType;
   length?: number;
   displayLength?: number;
@@ -56,7 +55,6 @@ export interface ColumnDef {
 }
 export interface ColumnDefParam {
   name: string;
-  type: ValueType;
   mysqlType: MysqlType;
   length: number | null;
   precision: number | null;
@@ -96,6 +94,7 @@ export type OrderBySpec = ColumnDirection[];
 export interface RowListParams {
   dynamodb: DynamoDBClient;
   session: Session;
+  signal: AbortSignal;
   list: FromJoin[];
   where?: Binary | Function | Unary | FulltextSearch | ColumnRef | null;
   requestSets: Map<From, Set<string>>;
@@ -104,7 +103,6 @@ export interface RowListParams {
   subqueryValues?: SubqueryValues;
   orderBy?: Map<From, OrderBySpec>;
 }
-export type EvaluationResultRow = Record<string, EvaluationResult>;
 export interface CellValue {
   type: ValueType;
   value: unknown;
@@ -175,7 +173,7 @@ export interface DropTableParams {
 }
 export interface KeyDef {
   name: string;
-  type: ValueType;
+  mysqlType: MysqlType;
 }
 export interface IndexParams {
   dynamodb: DynamoDBClient;
@@ -208,6 +206,7 @@ export interface DeleteChange {
 export interface DeleteParams {
   dynamodb: DynamoDBClient;
   session: Session;
+  signal: AbortSignal;
   from: BaseFrom;
   where: Binary | Function | Unary | FulltextSearch | null;
   columnRefMap: Map<ColumnRef, ColumnRefInfo>;
@@ -219,7 +218,7 @@ export interface MultiDeleteParams {
 }
 export interface SetClause {
   column: string;
-  value: EvaluationResult;
+  value: CellValue;
 }
 export interface UpdateItem {
   key: EngineValue[];
@@ -234,6 +233,7 @@ export interface UpdateChange {
 export interface UpdateParams {
   dynamodb: DynamoDBClient;
   session: Session;
+  signal: AbortSignal;
   set: SetList[];
   from: BaseFrom;
   where: Binary | Function | Unary | FulltextSearch | null;
@@ -250,7 +250,8 @@ export interface InsertParams {
   database: string;
   table: string;
   session: Session;
-  list: EvaluationResultRow[];
+  signal: AbortSignal;
+  list: CellRow[];
   duplicate_mode?: 'ignore' | 'replace' | 'update';
   on_duplicate_update?: SetList[];
   is_ignore?: boolean;

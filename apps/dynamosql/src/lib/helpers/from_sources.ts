@@ -1,11 +1,17 @@
 import { SQLError } from '../../error';
 import { Types } from '../../types';
+import { mysqlStringToValueType } from '../types/value_type';
 
-import { isBaseFrom, isColumnRef, isDerivedFrom } from './ast_helper';
+import {
+  isAggregateNode,
+  isBaseFrom,
+  isColumnRef,
+  isDerivedFrom,
+  isWindowNode,
+} from './ast_helper';
 import { makeEngineGroups } from './engine_groups';
-import { hasAggregate } from './group';
+import { containsNode } from './group';
 import { calcColumns } from './query_columns';
-import { hasWindow } from './window';
 
 import type { Session } from '../../session';
 import type { CellRow, OrderBySpec, SourceMap, TableInfoMap } from '../engine';
@@ -18,6 +24,7 @@ import type { SelectModifyAST } from './select_modify';
 import type { ColumnRef, From, Join } from 'node-sql-parser/build/mysql';
 
 export interface FromSourcesParams {
+  signal: AbortSignal;
   ast: SelectModifyAST;
   session: Session;
   dynamodb: DynamoDBClient;
@@ -40,6 +47,7 @@ export async function loadFromSources(
   const {
     ast,
     session,
+    signal,
     dynamodb,
     requestSets,
     requestAll,
@@ -71,8 +79,9 @@ export async function loadFromSources(
     isBaseFrom(first) &&
     !ast.groupby &&
     !ast.having &&
-    !hasAggregate(ast) &&
-    !hasWindow(ast.columns)
+    !containsNode(ast.columns, isAggregateNode) &&
+    !containsNode(ast.having, isAggregateNode) &&
+    !containsNode(ast.columns, isWindowNode)
   ) {
     const spec: OrderBySpec = [];
     const requestable = ast.orderby.every((order) => {
@@ -107,6 +116,7 @@ export async function loadFromSources(
   const tasks = groups.map(async (group) => {
     const opts = {
       session,
+      signal,
       dynamodb,
       list: group.list.map((f) => f.item),
       where: ast.where,
@@ -129,7 +139,7 @@ export async function loadFromSources(
   });
   for (const item of from.filter(isDerivedFrom)) {
     tasks.push(
-      runQuery({ ast: item.expr.ast, session, dynamodb }).then(
+      runQuery({ ast: item.expr.ast, session, signal, dynamodb }).then(
         ({
           resultIter,
           queryColumns,
@@ -166,7 +176,6 @@ export async function loadFromSources(
               return {
                 name: column.name,
                 name_lc: column.name.toLowerCase(),
-                type: result.type,
                 mysqlType: result.mysqlType,
                 wireType: item.expr.ast.from ? result.wireType : undefined,
                 length:
@@ -206,12 +215,12 @@ export async function loadFromSources(
               for await (const batch of resultIter) {
                 yield batch.map((row) => {
                   const cells: CellRow = {};
-                  row.result.forEach((cell, index) => {
+                  row.result.forEach((value, index) => {
                     const spec = specs[index];
                     if (spec) {
                       cells[spec.name_lc] = {
-                        type: cell.type,
-                        value: cell.value,
+                        type: mysqlStringToValueType(spec.mysqlType ?? 'NULL'),
+                        value,
                       };
                     }
                   });

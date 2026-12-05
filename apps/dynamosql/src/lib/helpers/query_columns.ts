@@ -6,7 +6,7 @@ import type { COLLATIONS } from '../../constants/mysql';
 import type { FieldInfo, Types } from '../../types';
 import type { QueryColumnInfo, TableInfoMap } from '../engine';
 import type { MysqlTypeInfo } from '../expression/mysql_type';
-import type { MysqlType, ValueType } from '../types/value_type';
+import type { MysqlType } from '../types/value_type';
 import type { ColumnRefInfo } from './column_ref_helper';
 import type {
   Select,
@@ -25,7 +25,6 @@ export interface QueryColumn {
   };
   as: string | null;
   result: {
-    type?: ValueType | undefined;
     mysqlType?: MysqlType | undefined;
     computedTextWire?: Types | undefined;
     wireType?: MysqlType | undefined;

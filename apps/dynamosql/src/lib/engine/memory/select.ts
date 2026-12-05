@@ -1,7 +1,7 @@
 import BTree from 'sorted-btree';
 
 import { SQLError } from '../../../error';
-import { getValue } from '../../expression/evaluate';
+import { staticCell } from '../../helpers/run_value';
 import { cellConvert } from '../helpers/cell_convert';
 
 import * as Storage from './storage';
@@ -21,9 +21,18 @@ import type { IndexKey, TableData } from './storage';
 import type { BaseFrom, ExpressionValue } from 'node-sql-parser/build/mysql';
 
 const BATCH_SIZE = 1000;
-const PROBE_COLUMN_TYPES = ['long', 'longlong', 'number'];
+const PROBE_COLUMN_TYPES = [
+  'TINYINT',
+  'SMALLINT',
+  'MEDIUMINT',
+  'INT',
+  'INTEGER',
+  'BIGINT',
+  'DECIMAL',
+  'NUMERIC',
+];
 const LITERAL_TYPES = ['number', 'bigint'];
-const ORDERED_COLUMN_TYPES = ['long', 'longlong', 'double', 'number'];
+const ORDERED_COLUMN_TYPES = [...PROBE_COLUMN_TYPES, 'DOUBLE', 'FLOAT', 'REAL'];
 
 interface ProbeContext {
   data: TableData;
@@ -54,7 +63,7 @@ function _getFromTable(params: RowListParams & { from: BaseFrom }): {
   tableInfo: QueryTableInfo;
   order?: OrderBySpec;
 } {
-  const { session, from, list, where, orderBy } = params;
+  const { session, signal, from, list, where, orderBy } = params;
   const { db, table } = from;
   const data = Storage.getTable(db ?? '', table, session);
   if (!data) {
@@ -71,7 +80,7 @@ function _getFromTable(params: RowListParams & { from: BaseFrom }): {
     _collectEquals(where as ExpressionValue, {
       data,
       aliases,
-      state: { session },
+      state: { session, signal },
       cells,
     });
   }
@@ -123,7 +132,7 @@ function _orderedMap(
         const column = data.column_list.find((col) => col.name_lc === name);
         return (
           item.column.toLowerCase() === name &&
-          ORDERED_COLUMN_TYPES.includes(column?.type ?? '')
+          ORDERED_COLUMN_TYPES.includes(column?.mysqlType ?? '')
         );
       })
     ) {
@@ -191,15 +200,15 @@ function _collectEquals(expr: ExpressionValue, ctx: ProbeContext): void {
   const columnDef = ctx.data.column_list.find((col) => col.name_lc === name);
   if (
     !columnDef ||
-    !PROBE_COLUMN_TYPES.includes(columnDef.type) ||
+    !PROBE_COLUMN_TYPES.includes(columnDef.mysqlType) ||
     !('type' in literal) ||
     !LITERAL_TYPES.includes(literal.type)
   ) {
     return;
   }
-  const result = getValue(literal, ctx.state);
+  const result = staticCell(literal, ctx.state);
   if (
-    result.err ||
+    !result ||
     (typeof result.value !== 'number' && typeof result.value !== 'bigint')
   ) {
     return;

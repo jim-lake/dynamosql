@@ -15,27 +15,36 @@ export function getPrimaryKeyType(
 
 export function getKeyTypes(columns: ColumnDef[]): HashUniqueKeyType[] {
   return columns.map((column): HashUniqueKeyType => {
-    switch (column.type) {
-      case 'string':
-      case 'char':
-      case 'text':
-      case 'null':
-      case 'json':
-        return 'string';
-      case 'bool':
-      case 'long':
-      case 'year':
-      case 'number':
-      case 'double':
-      case 'interval':
-      case 'datetime':
-      case 'date':
-      case 'time':
-        return 'number';
-      case 'longlong':
+    switch (column.mysqlType) {
+      case 'BIGINT':
         return 'bigint';
-      case 'buffer':
+      case 'BOOL':
+      case 'BOOLEAN':
+      case 'TINYINT':
+      case 'SMALLINT':
+      case 'MEDIUMINT':
+      case 'INT':
+      case 'INTEGER':
+      case 'YEAR':
+      case 'DECIMAL':
+      case 'NUMERIC':
+      case 'DOUBLE':
+      case 'FLOAT':
+      case 'REAL':
+      case 'DATE':
+      case 'DATETIME':
+      case 'TIMESTAMP':
+      case 'TIME':
+        return 'number';
+      case 'BINARY':
+      case 'VARBINARY':
+      case 'TINYBLOB':
+      case 'BLOB':
+      case 'MEDIUMBLOB':
+      case 'LONGBLOB':
         return 'buffer';
+      default:
+        return 'string';
     }
   });
 }

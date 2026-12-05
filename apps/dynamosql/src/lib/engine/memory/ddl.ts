@@ -20,6 +20,7 @@ import {
   createOrderedUniqueKeyComparator,
   createOrderedUniqueMakeKey,
 } from '../../helpers/ordered_unique_index';
+import { mysqlStringToValueType } from '../../types/value_type';
 import { cellConvert } from '../helpers/cell_convert';
 
 import * as Storage from './storage';
@@ -116,7 +117,6 @@ export async function createTable(params: CreateTableParams): Promise<void> {
     const ret: MemoryColumnDef = {
       name: col.name,
       name_lc: col.name.toLowerCase(),
-      type: col.type,
       mysqlType: col.mysqlType,
       nullable: col.nullable,
     };
@@ -361,8 +361,8 @@ function _buildIndex(
     map: new Map(),
   };
 }
-function _cellList(row: CellRow, names: string[]): CellValue[] {
-  return names.map((name) => row[name] as CellValue);
+function _cellList(row: CellRow, names: string[]): unknown[] {
+  return names.map((name) => row[name]?.value ?? null);
 }
 function _getDefault(
   column: ColumnDef,
@@ -370,12 +370,12 @@ function _getDefault(
 ): CellValue | undefined {
   if (column.default !== undefined) {
     return cellConvert(
-      { type: column.type, value: column.default, err: null },
+      { type: mysqlStringToValueType(column.mysqlType), value: column.default },
       column,
       { strict: true, singleRow: true, ignore: false, timeZone }
     );
   } else if (column.nullable !== false) {
-    return { type: column.type, value: null };
+    return { type: mysqlStringToValueType(column.mysqlType), value: null };
   } else {
     return undefined;
   }

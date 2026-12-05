@@ -104,8 +104,8 @@ export async function query(params: HandlerParams<Show>): Promise<ShowResult> {
       const val =
         (useSession ? session.getSessionVariable(name) : undefined) ??
         GlobalSettings.getGlobalVariable(name);
-      if (val) {
-        rows.push([lower, String(val.value)]);
+      if (val !== undefined) {
+        rows.push([lower, String(val)]);
       }
     }
     const columns = [
@@ -452,10 +452,12 @@ function _defaultText(col: ColumnDef, timeZone: string): string | null {
   return convertString({
     value: col.defaultValue.value,
     decimals:
-      col.type === 'number' ||
-      (col.type === 'double' && col.precision !== undefined)
+      col.mysqlType === 'DECIMAL' ||
+      (col.mysqlType === 'DOUBLE' && col.precision !== undefined)
         ? (col.scale ?? undefined)
-        : col.type === 'time' || col.type === 'datetime'
+        : col.mysqlType === 'TIME' ||
+            col.mysqlType === 'DATETIME' ||
+            col.mysqlType === 'TIMESTAMP'
           ? (col.fsp ?? undefined)
           : undefined,
     timeZone,

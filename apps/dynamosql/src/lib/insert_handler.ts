@@ -2,12 +2,14 @@ import { logger } from '@dynamosql/shared';
 
 import { SQLError } from '../error';
 
-import * as Expression from './expression';
+import { columnDefs } from './helpers/row_pipeline';
+import { evaluateCell } from './helpers/run_value';
 import * as SchemaManager from './schema_manager';
 import * as SelectHandler from './select_handler';
 import * as TransactionManager from './transaction_manager';
+import { mysqlStringToValueType } from './types/value_type';
 
-import type { Engine as EngineType, EvaluationResultRow } from './engine';
+import type { CellRow, Engine as EngineType } from './engine';
 import type { HandlerParams, AffectedResult } from './handler_types';
 import type { Insert_Replace, SetList } from 'node-sql-parser/build/mysql';
 
@@ -66,7 +68,7 @@ async function _runInsert(
     duplicate_mode: DuplicateMode;
   }
 ): Promise<AffectedResult> {
-  const { ast, session, engine, dynamodb, duplicate_mode } = params;
+  const { ast, session, signal, engine, dynamodb, duplicate_mode } = params;
   const is_ignore = ast.prefix === 'ignore into';
   const is_single_row =
     !!ast.set ||
@@ -75,21 +77,14 @@ async function _runInsert(
   const firstTable = tableArray[0];
   const table =
     firstTable && 'table' in firstTable ? firstTable.table : undefined;
-  let list: EvaluationResultRow[];
+  let list: CellRow[];
+  const writeState = { session, signal, isWrite: true, isIgnore: is_ignore };
 
   // Build the list of rows to insert
   if (ast.set && ast.set.length > 0) {
-    const obj: EvaluationResultRow = {};
+    const obj: CellRow = {};
     for (const item of ast.set) {
-      const expr_result = Expression.getValue(item.value, {
-        session,
-        isWrite: true,
-        isIgnore: is_ignore,
-      });
-      if (expr_result.err) {
-        throw new SQLError(expr_result.err);
-      }
-      obj[item.column] = expr_result;
+      obj[item.column] = await evaluateCell(item.value, writeState);
     }
     list = [obj];
   } else if (
@@ -98,14 +93,19 @@ async function _runInsert(
     ast.values &&
     ast.values.type === 'select'
   ) {
-    const opts = { ast: ast.values, session, dynamodb };
-    const { rows } = await SelectHandler.internalQuery(opts);
+    const opts = { ast: ast.values, session, signal, dynamodb };
+    const { rows, queryColumns, state } =
+      await SelectHandler.internalQuery(opts);
+    const defs = columnDefs(queryColumns, state);
     list = rows.map((row) => {
-      const obj: EvaluationResultRow = {};
+      const obj: CellRow = {};
       ast.columns?.forEach((name: string, i: number) => {
-        const value = row[i];
-        if (value !== undefined) {
-          obj[name] = value;
+        const def = defs[i];
+        if (def && i < row.length) {
+          obj[name] = {
+            type: mysqlStringToValueType(def.mysqlType),
+            value: row[i],
+          };
         }
       });
       return obj;
@@ -114,25 +114,16 @@ async function _runInsert(
     list = [];
     const values = ast.values?.type === 'values' ? ast.values.values : [];
     if (Array.isArray(values)) {
-      values.forEach((row, i: number) => {
-        const obj: EvaluationResultRow = {};
-        if (ast.columns && row.value.length === ast.columns.length) {
-          ast.columns.forEach((name: string, j: number) => {
-            const expr_result = Expression.getValue(row.value[j], {
-              session,
-              isWrite: true,
-              isIgnore: is_ignore,
-            });
-            if (expr_result.err) {
-              throw new SQLError(expr_result.err);
-            }
-            obj[name] = expr_result;
-          });
-          list.push(obj);
-        } else {
+      for (const [i, row] of values.entries()) {
+        const obj: CellRow = {};
+        if (row.value.length !== ast.columns.length) {
           throw new SQLError({ err: 'ER_WRONG_VALUE_COUNT_ON_ROW', args: [i] });
         }
-      });
+        for (const [j, name] of ast.columns.entries()) {
+          obj[name] = await evaluateCell(row.value[j], writeState);
+        }
+        list.push(obj);
+      }
     }
   } else {
     const { column_list, is_open } = await engine.getTableInfo({
@@ -148,24 +139,16 @@ async function _runInsert(
     list = [];
     const values = ast.values?.type === 'values' ? ast.values.values : [];
     if (Array.isArray(values)) {
-      values.forEach((row, i: number) => {
+      for (const [i, row] of values.entries()) {
         if (row.value.length !== column_list.length) {
           throw new SQLError({ err: 'ER_WRONG_VALUE_COUNT_ON_ROW', args: [i] });
         }
-        const obj: EvaluationResultRow = {};
-        column_list.forEach((col, j: number) => {
-          const expr_result = Expression.getValue(row.value[j], {
-            session,
-            isWrite: true,
-            isIgnore: is_ignore,
-          });
-          if (expr_result.err) {
-            throw new SQLError(expr_result.err);
-          }
-          obj[col.name] = expr_result;
-        });
+        const obj: CellRow = {};
+        for (const [j, col] of column_list.entries()) {
+          obj[col.name] = await evaluateCell(row.value[j], writeState);
+        }
         list.push(obj);
-      });
+      }
     }
   }
 
@@ -177,6 +160,7 @@ async function _runInsert(
     const opts = {
       dynamodb,
       session,
+      signal,
       database: params.database,
       table,
       list,

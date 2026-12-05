@@ -34,14 +34,14 @@ Each query block owns its column bindings, aggregate and window registrations, a
 
 `SLEEP` and the named-lock functions return `async`. With entirely synchronous inputs, an eager function receives static values or direct synchronous row readers.
 
-Both operand accessors run synchronously during compilation. The accessor a handler calls determines who evaluates that operand.
+`compileAsync(expr, state)` compiles a root expression and is the only export. Inside the compiler, handlers obtain operands through two accessors, which run synchronously during compilation. The accessor a handler calls determines who evaluates that operand.
 
 | Accessor                     | Returns              | Evaluation contract                                                                                                                                                                                 |
 | ---------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `getValue(expr, state)`      | `SyncGetValueResult` | The caller requests a synchronous operand. For an async child, the compiler records the child in the compile context's list of async operands and supplies a synchronous reader for its result.     |
 | `getValueAsync(expr, state)` | `GetValueResult`     | The caller receives the child's original kind. An async child is returned as a callable evaluator and stays out of the caller's eager operand list. The caller decides when to invoke and await it. |
 
-The `+` handler calls `getValue` for both operands. The `CASE` and `IF` handlers call `getValueAsync` for each condition and result arm. Clause runners also use `getValueAsync` to obtain the root evaluator.
+The `+` handler calls `getValue` for both operands. The `CASE` and `IF` handlers call `getValueAsync` for each condition and for each result arm that the condition can reach. Clause runners call `compileAsync` to obtain the root evaluator.
 
 This choice applies at each node. In `1 + CASE WHEN flag THEN SLEEP(t) ELSE 0 END`, the outer evaluator for `+` awaits its direct operand, the compiled `CASE`. On a row where `flag` is false, `CASE` returns zero without calling `SLEEP`, and the addition returns one. The clause runner simply invokes and awaits the compiled root because its kind is `async`.
 
@@ -55,7 +55,7 @@ The promise returned by `SLEEP(t)` resolves to zero when its timer completes. Fo
 
 ### Short-circuiting expressions
 
-**Short-circuiting expressions take their kind from the children that evaluation can reach.** When a static condition selects a result at compile time, the expression resolves to the selected child's result, so a selected static or row child keeps the expression synchronous. Children that a static condition skips do not affect the kind. They are still compiled, so structural errors and aggregate registration apply to them. When the selection depends on row data, the expression returns `async` if any reachable child is async. Its evaluator controls when each child is called and awaits an async child only when SQL evaluation reaches it. An error in an evaluated child propagates in evaluation order. Skipped children produce no side effects and surface no evaluation errors.
+**Short-circuiting expressions take their kind from the children that evaluation can reach.** When a static condition selects a result at compile time, the expression resolves to the selected child's result, so a selected static or row child keeps the expression synchronous. Children that a static condition skips are not compiled and do not affect the kind. When the selection depends on row data, the expression returns `async` if any reachable child is async. Its evaluator controls when each child is called and awaits an async child only when SQL evaluation reaches it. An error in an evaluated child propagates in evaluation order. Skipped children produce no side effects and surface no evaluation errors.
 
 | Expression           | Evaluation rule                                                                                                                                                    |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -71,7 +71,7 @@ Projection, predicates, join conditions, grouping keys, `HAVING`, and ordering k
 
 ## Aggregates and groups
 
-The compiler registers each aggregate in `state.aggregates` and gives the parent a row function that reads `row.aggValues[slot]`. Registration accounts for aggregates in every branch, including folded branches. An aggregate in an unselected arm still establishes implicit grouping for its query block.
+The compiler registers each aggregate in `state.aggregates` and gives the parent a row function that reads `row.aggValues[slot]`. Only compiled aggregates register, so an aggregate in an arm that a static condition skips gets no slot. The query block's AST still decides implicit grouping, so an aggregate anywhere in it, including an unselected arm, makes the block a single group.
 
 ```ts
 import type {

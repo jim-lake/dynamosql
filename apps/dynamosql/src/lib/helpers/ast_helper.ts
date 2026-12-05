@@ -6,6 +6,8 @@ import type {
   ExtractFunc,
   FulltextSearch,
   FunctionName,
+  AggrFunc,
+  Function as FunctionExpr,
   BaseFrom,
   From,
   Select,
@@ -113,4 +115,44 @@ export function dependsOnRow(node: unknown): boolean {
     return true;
   }
   return Object.values(node).some(dependsOnRow);
+}
+const FUNCTION_NODE_AGGREGATES = new Set([
+  'stddev',
+  'stddev_pop',
+  'stddev_samp',
+  'var_pop',
+  'var_samp',
+  'bit_and',
+  'bit_or',
+  'bit_xor',
+]);
+
+export function isAggregateNode(node: unknown): boolean {
+  if (typeof node !== 'object' || node === null || !('type' in node)) {
+    return false;
+  }
+  if (isWindowNode(node)) {
+    return false;
+  }
+  if (node.type === 'aggr_func') {
+    return true;
+  }
+  return (
+    node.type === 'function' &&
+    'name' in node &&
+    FUNCTION_NODE_AGGREGATES.has(
+      getFunctionName(node.name as FunctionName).toLowerCase()
+    )
+  );
+}
+
+export function isWindowNode(node: unknown): node is FunctionExpr | AggrFunc {
+  return (
+    typeof node === 'object' &&
+    node !== null &&
+    'type' in node &&
+    (node.type === 'aggr_func' || node.type === 'function') &&
+    'over' in node &&
+    node.over != null
+  );
 }

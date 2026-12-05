@@ -1,14 +1,13 @@
 import { drainBoth } from '@/tools/drain_both';
-import { filterInPlace } from '@/tools/filter_in_place';
 
 import { SQLError } from '../../error';
-import { getValue } from '../expression';
+import { compileAsync } from '../expression/value';
 
 import { getSourceName } from './ast_helper';
 import { convertTruthValue } from './sql_conversion';
 
 import type { Row, SourceMap } from '../engine';
-import type { EvaluationState } from '../expression';
+import type { EvaluationState, GetValueResult } from '../expression';
 import type { SourceRow } from '../handler_types';
 import type {
   From,
@@ -42,21 +41,25 @@ export async function* formJoin(
     previous = next;
   }
 
+  const filter = where ? compileAsync(where, state) : null;
   for await (const batch of upstream) {
-    if (batch.length > 0) {
-      if (where) {
-        filterInPlace(batch, (row) => {
-          const result = getValue(where, { ...state, row });
-          if (result.err) {
-            throw new SQLError(result.err);
-          }
-          return Boolean(convertTruthValue(result.value));
-        });
+    const kept: SourceRow[] = [];
+    for (const row of batch) {
+      if (
+        !filter ||
+        convertTruthValue(
+          filter.kind === 'static'
+            ? filter.value
+            : filter.kind === 'row'
+              ? filter.func(state, row)
+              : await filter.func(state, row)
+        ) === 1
+      ) {
+        kept.push(row);
       }
-
-      if (batch.length > 0) {
-        yield batch;
-      }
+    }
+    if (kept.length > 0) {
+      yield kept;
     }
   }
 }
@@ -97,6 +100,7 @@ function _join(
       yield [];
     })();
 
+  let onFilter: GetValueResult | null = null;
   let parentRows: SourceRow[] = [];
   let childRows: Row[] = [];
 
@@ -148,15 +152,22 @@ function _join(
         );
       }
 
+      if (on && !onFilter) {
+        onFilter = compileAsync(on, state);
+        if (onFilter.kind === 'async') {
+          throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+        }
+      }
       function _handleParentChild(parent: SourceRow, child: Row) {
-        if (on) {
+        if (onFilter) {
           const source = new Map(parent.source);
           source.set(from, child);
           const row = { source, result: null, group: null };
-          const result = getValue(on, { ...state, row });
-          if (result.err) {
-            throw new SQLError(result.err);
-          } else if (result.value) {
+          const matched =
+            onFilter.kind === 'static'
+              ? onFilter.value
+              : onFilter.func(state, row);
+          if (convertTruthValue(matched) === 1) {
             // send vigin constructed row
             outputs.push(row);
             // set sent flag to supress left finalization

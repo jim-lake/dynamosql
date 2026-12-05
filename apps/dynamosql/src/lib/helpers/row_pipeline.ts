@@ -1,17 +1,13 @@
-import { setTimeout } from 'node:timers/promises';
-
 import { SQLError } from '../../error';
-import { getValue } from '../expression';
 import { getExprCollation } from '../expression/collation';
 import { getExprMysqlType } from '../expression/mysql_type';
-import * as Lock from '../lock';
 import { mysqlStringToValueType } from '../types/value_type';
 
 import type { ColumnDef } from '../engine';
-import type { EvaluationResult, EvaluationState } from '../expression';
+import type { EvaluationState } from '../expression';
 import type { SourceRow } from '../handler_types';
 import type { QueryColumn } from './query_columns';
-import type { ColumnRef, Limit } from 'node-sql-parser/build/mysql';
+import type { Limit } from 'node-sql-parser/build/mysql';
 
 export function columnDefs(
   queryColumns: QueryColumn[],
@@ -55,81 +51,6 @@ export async function* dedupRows<T extends SourceRow>(
     if (kept.length > 0) {
       yield kept;
     }
-  }
-}
-
-export function referencedResultIndexes(
-  node: unknown,
-  columnRefMap: EvaluationState['columnRefMap'],
-  found: Set<number>
-): Set<number> {
-  if (typeof node !== 'object' || node === null) {
-    return found;
-  }
-  if (Array.isArray(node)) {
-    for (const child of node) {
-      referencedResultIndexes(child, columnRefMap, found);
-    }
-    return found;
-  }
-  const index = columnRefMap?.get(node as ColumnRef)?.resultIndex;
-  if (index !== undefined && index >= 0) {
-    found.add(index);
-  }
-  if ('type' in node && node.type === 'select') {
-    return found;
-  }
-  for (const child of Object.values(node)) {
-    referencedResultIndexes(child, columnRefMap, found);
-  }
-  return found;
-}
-
-export interface ProjectColumnsParams {
-  iter: AsyncIterable<SourceRow[]>;
-  queryColumns: QueryColumn[];
-  indexes: Set<number>;
-  state: EvaluationState;
-}
-export async function* projectColumns(
-  params: ProjectColumnsParams
-): AsyncIterable<SourceRow[]> {
-  const { iter, queryColumns, indexes, state } = params;
-  for await (const batch of iter) {
-    for (const row of batch) {
-      const output_row: EvaluationResult[] = row.result ?? [];
-      for (const index of indexes) {
-        const column = queryColumns[index];
-        if (!column || output_row[index]) {
-          continue;
-        }
-        const rowState = { ...state, row };
-        let result: EvaluationResult;
-        for (;;) {
-          try {
-            result = getValue(column.expr, rowState);
-            break;
-          } catch (err) {
-            if (!(err instanceof Lock.LockValueRequiredError)) {
-              throw err;
-            }
-            const { lock } = err;
-            const value = await Lock.runLockFunction(state.session, lock);
-            rowState.lockValues ??= new Map();
-            rowState.lockValues.set(lock.node, value);
-          }
-        }
-        if (result.err) {
-          throw new SQLError(result.err);
-        }
-        output_row[index] = result;
-        if (result.sleep_ms) {
-          await setTimeout(result.sleep_ms);
-        }
-      }
-      row.result = output_row;
-    }
-    yield batch;
   }
 }
 

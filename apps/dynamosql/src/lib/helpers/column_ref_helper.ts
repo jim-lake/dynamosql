@@ -1,8 +1,8 @@
 import { SQLError } from '../../error';
-import { isAggregateNode } from '../expression/aggregate_functions';
 
 import {
   getSourceName,
+  isAggregateNode,
   isBaseFrom,
   isDerivedFrom,
   walkColumnRefs,

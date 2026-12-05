@@ -7,7 +7,6 @@ import {
 import { trackFirstSeen } from '@/tools/util';
 
 import { NoSingleOperationError, SQLError } from '../../../error';
-import { getValue } from '../../expression/evaluate';
 import { getFunctionName, walkColumnRefs } from '../../helpers/ast_helper';
 import { convertValueExpression } from '../../helpers/convert_partiql/convert_where';
 import {
@@ -15,6 +14,7 @@ import {
   evaluateDuplicateUpdate,
   lowerKeys,
 } from '../../helpers/duplicate_update';
+import { staticCell } from '../../helpers/run_value';
 import { SQLJson } from '../../types/sql_json';
 import { cellConvert } from '../helpers/cell_convert';
 
@@ -31,7 +31,7 @@ import { multipleUpdate } from './update';
 
 import type { ColumnRefInfo } from '../../helpers/column_ref_helper';
 import type {
-  EvaluationResultRow,
+  CellRow,
   InsertParams,
   AffectedResult,
   CellValue,
@@ -58,7 +58,7 @@ export async function insertRowList(
   if (params.list.length > 0) {
     const table_info = await params.dynamodb.getTableCached(params.table);
     const numeric_keys = getKeyColumns(table_info.Table ?? {}).filter(
-      (column) => column.type === 'double'
+      (column) => column.mysqlType === 'DOUBLE'
     );
     const flags = {
       strict: params.session.strictMode,
@@ -72,7 +72,7 @@ export async function insertRowList(
         const name = findKey(row, column.name);
         const cell = row[name];
         if (cell !== undefined) {
-          converted[name] = { ...cellConvert(cell, column, flags), err: null };
+          converted[name] = cellConvert(cell, column, flags);
         }
       }
       return converted;
@@ -85,8 +85,16 @@ export async function insertRowList(
     if (!(err instanceof NoSingleOperationError) || !set) {
       throw err;
     }
-    const { dynamodb, session, database, table, list, is_ignore, single_row } =
-      params;
+    const {
+      dynamodb,
+      session,
+      signal,
+      database,
+      table,
+      list,
+      is_ignore,
+      single_row,
+    } = params;
     const { primary_key } = await getTableInfo({
       dynamodb,
       database,
@@ -132,6 +140,7 @@ export async function insertRowList(
     const { sourceMap } = await getRowList({
       dynamodb,
       session,
+      signal,
       list: [from],
       where,
       requestSets: new Map<From, Set<string>>([[from, new Set<string>()]]),
@@ -140,20 +149,11 @@ export async function insertRowList(
     });
     const state = new Map<
       string,
-      {
-        cur: EvaluationResultRow;
-        changed: EvaluationResultRow;
-        key: CellValue[] | null;
-      }
+      { cur: CellRow; changed: CellRow; key: CellValue[] | null }
     >();
     for await (const batch of sourceMap.get(from) ?? []) {
       for (const item of batch) {
-        const cur = Object.fromEntries(
-          Object.entries(item).map(([name, cell]) => [
-            name,
-            { ...cell, err: null },
-          ])
-        );
+        const cur = { ...item };
         state.set(_keyOf(cur, primary_key), {
           cur,
           changed: {},
@@ -175,8 +175,9 @@ export async function insertRowList(
         continue;
       }
       let changed = false;
-      const values = evaluateDuplicateUpdate({
+      const values = await evaluateDuplicateUpdate({
         session,
+        signal,
         set,
         existing: entry.cur,
         inserted: row,
@@ -218,6 +219,7 @@ export async function insertRowList(
       await _insertRowList({
         dynamodb,
         session,
+        signal,
         database,
         table,
         list: insert_list,
@@ -247,7 +249,7 @@ async function _insertRowList(params: InsertParams): Promise<AffectedResult> {
     throw new SQLError('ER_BAD_NULL_ERROR');
   }
   if (params.duplicate_mode === 'update' && params.on_duplicate_update) {
-    const { dynamodb, session, database, table, list } = params;
+    const { dynamodb, session, signal, database, table, list } = params;
     const set = params.on_duplicate_update;
     const key_list = (table_info.Table?.KeySchema ?? []).map(
       (key) => key.AttributeName ?? ''
@@ -267,12 +269,13 @@ async function _insertRowList(params: InsertParams): Promise<AffectedResult> {
       return set.map((item): SingleCallSet | undefined => {
         const inserted = orNull(row[findKey(row, item.column)]);
         if (!hasExistingRef(item.value)) {
-          const value = getValue(item.value, {
+          const value = staticCell(item.value, {
             session,
+            signal,
             insertRow: insert_row,
           });
-          if (value.err) {
-            throw new SQLError(value.err);
+          if (!value) {
+            return undefined;
           }
           return isSameCell(inserted, value)
             ? {
@@ -292,8 +295,12 @@ async function _insertRowList(params: InsertParams): Promise<AffectedResult> {
         if (!is_increment) {
           return undefined;
         }
-        const amount = getValue(expr.right, { session, insertRow: insert_row });
-        if (amount.err || amount.type === 'null') {
+        const amount = staticCell(expr.right, {
+          session,
+          signal,
+          insertRow: insert_row,
+        });
+        if (!amount || amount.type === 'null') {
           return undefined;
         }
         const delta =
@@ -395,6 +402,7 @@ async function _insertRowList(params: InsertParams): Promise<AffectedResult> {
         }
         const result = convertValueExpression(expr, {
           session,
+          signal,
           from,
           columnRefMap,
         });
@@ -411,7 +419,7 @@ async function _insertRowList(params: InsertParams): Promise<AffectedResult> {
         .join(' AND ');
       return `UPDATE ${escapeIdentifier(table)} SET ${sets.join(', ')} WHERE ${key_cond}`;
     });
-    const missing_rows: EvaluationResultRow[] = [];
+    const missing_rows: CellRow[] = [];
     try {
       await dynamodb.batchQL(update_sql);
     } catch (err: unknown) {
@@ -449,7 +457,7 @@ function _columnRef(name: string) {
   return { type: 'column_ref', table: null, column: name };
 }
 
-function _literalFor(row: EvaluationResultRow, name: string) {
+function _literalFor(row: CellRow, name: string) {
   const cell = row[findKey(row, name)];
   return cell?.type === 'number'
     ? { type: 'number', value: Number(cell.value) }
@@ -468,7 +476,7 @@ function _chain(operator: string, items: unknown[]) {
   }));
 }
 
-function _keyOf(record: EvaluationResultRow, primary_key: readonly string[]) {
+function _keyOf(record: CellRow, primary_key: readonly string[]) {
   return primary_key
     .map((key) => String(record[findKey(record, key)]?.value))
     .join('|');
@@ -700,7 +708,7 @@ export function toJsonNative(value: unknown): unknown {
   }
 }
 
-function _fixupItem(row: EvaluationResultRow, key_names: string[]): NativeType {
+function _fixupItem(row: CellRow, key_names: string[]): NativeType {
   const result: Record<string, NativeType> = {};
   for (const key in row) {
     const cell = row[key];
@@ -715,7 +723,7 @@ function _fixupItem(row: EvaluationResultRow, key_names: string[]): NativeType {
   return result;
 }
 
-function _escapeItem(item: EvaluationResultRow, key_names: string[]): string {
+function _escapeItem(item: CellRow, key_names: string[]): string {
   let s = '{ ';
   s += Object.keys(item)
     .map((key) => {

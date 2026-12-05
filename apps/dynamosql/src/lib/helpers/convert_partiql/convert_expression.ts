@@ -1,10 +1,10 @@
-import { getValue } from '../../expression';
 import {
   COERCIBILITY,
   getExprCoercibility,
   getExprCollation,
 } from '../../expression/collation';
 import { isCaseInsensitive, isPadCollation } from '../collation';
+import { staticCell } from '../run_value';
 
 import { convertValueExpression, convertWhere } from './convert_where';
 
@@ -19,8 +19,8 @@ type ConvertFunc = (
 
 function constantFixup(func: ConvertFunc): ConvertFunc {
   return (expr: ExpressionValue, state: ConvertWhereState): ConvertResult => {
-    const result = getValue(expr, state);
-    if (result.err) {
+    const result = staticCell(expr, state);
+    if (!result) {
       return func(expr, state);
     }
     return {
@@ -153,8 +153,8 @@ function nullSafeEqual(expr: Binary, state: ConvertWhereState): ConvertResult {
   const err = left.err ?? right.err;
   let value: string | null = null;
   if (!err) {
-    const leftIsConstant = !getValue(expr.left, state).err;
-    const rightIsConstant = !getValue(expr.right, state).err;
+    const leftIsConstant = staticCell(expr.left, state) !== null;
+    const rightIsConstant = staticCell(expr.right, state) !== null;
     if (left.value === null) {
       value = `(${right.value} IS NULL OR ${right.value} IS MISSING)`;
     } else if (right.value === null) {

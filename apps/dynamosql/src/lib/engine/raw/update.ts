@@ -15,20 +15,20 @@ import {
 
 import { toJsonNative } from './insert';
 
-import type {
-  MultiUpdateParams,
-  UpdateParams,
-  ChangedResult,
-  CellValue,
-} from '../index';
+import type { MultiUpdateParams, UpdateParams, ChangedResult } from '../index';
 import type { AttributeValue } from '@aws-sdk/client-dynamodb';
 
 export async function singleUpdate(
   params: UpdateParams
 ): Promise<ChangedResult> {
-  const { dynamodb, session, set, from, where, columnRefMap } = params;
+  const { dynamodb, session, signal, set, from, where, columnRefMap } = params;
 
-  const where_result = convertWhere(where, { session, from, columnRefMap });
+  const where_result = convertWhere(where, {
+    session,
+    signal,
+    from,
+    columnRefMap,
+  });
   if (where_result.err || !where_result.value) {
     throw new NoSingleOperationError();
   }
@@ -44,6 +44,7 @@ export async function singleUpdate(
     let ret: string | number | boolean | null | undefined;
     const result = convertValueExpression(value, {
       session,
+      signal,
       from,
       columnRefMap,
     });
@@ -109,8 +110,7 @@ export async function multipleUpdate(
       key: item.key as unknown as string[],
       set_list: item.set_list.map((set) => ({
         column: set.column,
-        value: toJsonNative((set.value as CellValue).value) as
-          AttributeValue | null | string,
+        value: toJsonNative(set.value.value) as AttributeValue | null | string,
       })),
     }));
 

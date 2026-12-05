@@ -1,28 +1,27 @@
 import type { AttributeValue, NativeType } from '@/tools/dynamodb';
 import { nativeToValue, valueToNative } from '@/tools/dynamodb_helper';
 
-import type { EvaluationResult } from '../../../expression/evaluate';
 import type { CellValue } from '../../index';
 
-const NULL_CELL: EvaluationResult = { err: null, type: 'null', value: null };
+const NULL_CELL: CellValue = { type: 'null', value: null };
 
 export function orNull(cell: CellValue | undefined): CellValue {
   return cell ?? NULL_CELL;
 }
 
-export function toCell(attr: AttributeValue | undefined): EvaluationResult {
+export function toCell(attr: AttributeValue | undefined): CellValue {
   if (attr === undefined || attr.NULL) {
     return NULL_CELL;
   } else if (attr.N !== undefined) {
-    return { err: null, type: 'number', value: Number(attr.N) };
+    return { type: 'number', value: Number(attr.N) };
   } else if (attr.BOOL !== undefined) {
-    return { err: null, type: 'bool', value: attr.BOOL ? 1 : 0 };
+    return { type: 'bool', value: attr.BOOL ? 1 : 0 };
   } else if (attr.B !== undefined) {
-    return { err: null, type: 'buffer', value: Buffer.from(attr.B) };
+    return { type: 'buffer', value: Buffer.from(attr.B) };
   } else if (attr.S !== undefined) {
-    return { err: null, type: 'string', value: attr.S };
+    return { type: 'string', value: attr.S };
   }
-  return { err: null, type: 'string', value: valueToNative(attr) };
+  return { type: 'string', value: valueToNative(attr) };
 }
 
 export function toAttribute(cell: CellValue): AttributeValue {
