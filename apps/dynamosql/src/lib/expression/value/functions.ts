@@ -5,6 +5,23 @@ import { assertArgCount } from '../../helpers/arg_count';
 import { convertNum } from '../../helpers/sql_conversion';
 
 import { CompareFunctions } from './func_compare';
+import { DateBasicFunctions } from './func_date_basic';
+import { DateCalcFunctions } from './func_date_calc';
+import { JsonArrayFunctions } from './func_json_array';
+import { JsonBuildFunctions } from './func_json_build';
+import { JsonInspectFunctions } from './func_json_inspect';
+import { JsonModifyFunctions } from './func_json_modify';
+import { JsonQueryFunctions } from './func_json_query';
+import { JsonSearchFunctions } from './func_json_search';
+import { JsonValidationFunctions } from './func_json_validation';
+import { MathAdvancedFunctions } from './func_math_advanced';
+import { MathBasicFunctions } from './func_math_basic';
+import { MiscFunctions } from './func_misc';
+import { StringAdvancedFunctions } from './func_string_advanced';
+import { StringBasicAFunctions } from './func_string_basic_a';
+import { StringBasicBFunctions } from './func_string_basic_b';
+import { StringEncodingFunctions } from './func_string_encoding';
+import { TimeFunctions } from './func_time';
 import { getValue } from './get_value';
 
 import type { EvaluationState, GetValueResult } from '../evaluate';
@@ -47,5 +64,22 @@ function sleepHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
 
 export const FunctionHandlers: Record<string, FunctionHandler> = {
   ...CompareFunctions,
+  ...DateBasicFunctions,
+  ...DateCalcFunctions,
+  ...JsonArrayFunctions,
+  ...JsonBuildFunctions,
+  ...JsonInspectFunctions,
+  ...JsonModifyFunctions,
+  ...JsonQueryFunctions,
+  ...JsonSearchFunctions,
+  ...JsonValidationFunctions,
+  ...MathAdvancedFunctions,
+  ...MathBasicFunctions,
+  ...MiscFunctions,
+  ...StringAdvancedFunctions,
+  ...StringBasicAFunctions,
+  ...StringBasicBFunctions,
+  ...StringEncodingFunctions,
+  ...TimeFunctions,
   sleep: sleepHandler,
 };

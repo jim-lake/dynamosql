@@ -9,6 +9,11 @@ import {
 import { createSQLInterval } from '../../types/sql_interval';
 import { getExprMysqlType } from '../mysql_type';
 
+import {
+  jsonExtractOperator,
+  jsonUnquoteExtractOperator,
+  memberOfOperator,
+} from './func_json_query';
 import { getValue } from './get_value';
 
 import type { SQLDate } from '../../types/sql_date';
@@ -676,4 +681,7 @@ export const OperatorHandlers: Record<string, OperatorHandler> = {
   DIV: intDivide,
   MOD: modulo,
   '%': modulo,
+  '->': jsonExtractOperator,
+  '->>': jsonUnquoteExtractOperator,
+  'MEMBER OF': memberOfOperator,
 };

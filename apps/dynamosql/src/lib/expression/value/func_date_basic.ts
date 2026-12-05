@@ -1,0 +1,358 @@
+import { SQLError } from '../../../error';
+import { assertArgCount } from '../../helpers/arg_count';
+import { dateFormat } from '../../helpers/date_format';
+import {
+  convertDate,
+  convertDateTime,
+  convertNum,
+  convertString,
+  roundDecimalText,
+} from '../../helpers/sql_conversion';
+import { SQLDate } from '../../types/sql_date';
+import { createSQLDateTime, SQLDateTime } from '../../types/sql_datetime';
+import { getExprMysqlType } from '../mysql_type';
+
+import { getValue } from './get_value';
+
+import type { GetValueResult, RowFunc } from '../evaluate';
+import type { CompileState, FunctionHandler } from './types';
+import type { Function as FunctionExpr } from 'node-sql-parser/build/mysql';
+
+interface Operand {
+  expr: unknown;
+  convert: (value: unknown) => unknown;
+}
+
+interface RowOperand {
+  index: number;
+  func: RowFunc;
+  convert: (value: unknown) => unknown;
+}
+
+function compileArgs(
+  expr: FunctionExpr,
+  state: CompileState,
+  operands: Operand[],
+  compute: (values: unknown[]) => unknown
+): GetValueResult {
+  if (!getExprMysqlType(expr, state)) {
+    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+  }
+  const values: unknown[] = [];
+  const rowOperands: RowOperand[] = [];
+  for (const [index, operand] of operands.entries()) {
+    const result = getValue(operand.expr, state);
+    if (result.kind === 'static') {
+      values.push(operand.convert(result.value));
+    } else {
+      values.push(undefined);
+      rowOperands.push({ index, func: result.func, convert: operand.convert });
+    }
+  }
+  if (values.includes(null)) {
+    return { kind: 'static', value: null };
+  }
+  if (rowOperands.length === 0) {
+    try {
+      return { kind: 'static', value: compute(values) };
+    } catch (err) {
+      if (!(err instanceof SQLError)) {
+        throw err;
+      }
+      return {
+        kind: 'row',
+        func: () => {
+          throw err;
+        },
+      };
+    }
+  }
+  return {
+    kind: 'row',
+    func: (runState, row) => {
+      const current = [...values];
+      for (const { index, func, convert } of rowOperands) {
+        current[index] = convert(func(runState, row));
+      }
+      return current.includes(null) ? null : compute(current);
+    },
+  };
+}
+
+function fspDecimals(expr: FunctionExpr, state: CompileState): number {
+  assertArgCount(expr, 0, 1);
+  const info = getExprMysqlType(expr, state);
+  if (!info) {
+    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+  }
+  const decimals = info.scale ?? 0;
+  if (decimals > 6) {
+    throw new SQLError({ err: 'ER_TOO_BIG_PRECISION' });
+  }
+  return decimals;
+}
+
+function nowHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
+  const decimals = fspDecimals(expr, state);
+  return compileArgs(expr, state, [], () => {
+    return new SQLDateTime({ time: state.session.timestamp, decimals });
+  });
+}
+
+function sysdateHandler(
+  expr: FunctionExpr,
+  state: CompileState
+): GetValueResult {
+  const decimals = fspDecimals(expr, state);
+  return {
+    kind: 'row',
+    func: () => new SQLDateTime({ time: Date.now() / 1000, decimals }),
+  };
+}
+
+function fromUnixtimeHandler(
+  expr: FunctionExpr,
+  state: CompileState
+): GetValueResult {
+  assertArgCount(expr, 1, 2);
+  const [unixArg, formatArg] = expr.args.value;
+  const argInfo = getExprMysqlType(unixArg, state);
+  const { timeZone } = state.session;
+  let decimals = 0;
+  if (argInfo?.type === 'DECIMAL') {
+    decimals = Math.min(argInfo.scale ?? 0, 6);
+  } else if (argInfo?.type === 'DOUBLE') {
+    decimals = 6;
+  } else if (argInfo?.type === 'CHAR' || argInfo?.type === 'VARCHAR') {
+    decimals = 6;
+  }
+  const operands: Operand[] = [
+    {
+      expr: unixArg,
+      convert: (value) => {
+        const seconds = convertNum(value);
+        return seconds === null
+          ? null
+          : createSQLDateTime({ time: seconds, decimals });
+      },
+    },
+  ];
+  if (formatArg === undefined) {
+    return compileArgs(expr, state, operands, (values) => values[0]);
+  }
+  operands.push({
+    expr: formatArg,
+    convert: (value) => convertString({ value, timeZone }),
+  });
+  return compileArgs(expr, state, operands, (values) => {
+    const dt = values[0] as SQLDateTime;
+    return dateFormat(
+      dt.toDate(timeZone),
+      values[1] as string,
+      dt.getFraction()
+    );
+  });
+}
+
+function dateHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
+  assertArgCount(expr, 1);
+  const { timeZone } = state.session;
+  return compileArgs(
+    expr,
+    state,
+    [
+      {
+        expr: expr.args.value[0],
+        convert: (value) => convertDate({ value, timeZone }),
+      },
+    ],
+    (values) => values[0]
+  );
+}
+
+function curdateHandler(
+  expr: FunctionExpr,
+  state: CompileState
+): GetValueResult {
+  assertArgCount(expr, 0);
+  const { timeZone } = state.session;
+  return compileArgs(expr, state, [], () => {
+    return new SQLDate({ time: state.session.timestamp, timeZone });
+  });
+}
+
+function unixTimestampHandler(
+  expr: FunctionExpr,
+  state: CompileState
+): GetValueResult {
+  assertArgCount(expr, 0, 1);
+  if (expr.args.value.length === 0) {
+    return compileArgs(expr, state, [], () => {
+      return BigInt(Math.floor(state.session.timestamp));
+    });
+  }
+  const { timeZone } = state.session;
+  const info = getExprMysqlType(expr, state);
+  return compileArgs(
+    expr,
+    state,
+    [
+      {
+        expr: expr.args.value[0],
+        convert: (value) =>
+          value === null
+            ? null
+            : (convertDateTime({ value, timeZone })?.toUTCTime() ?? 0),
+      },
+    ],
+    (values) => {
+      const seconds = values[0] as number;
+      return info?.type === 'DECIMAL'
+        ? roundDecimalText(seconds, info.scale ?? 0)
+        : BigInt(Math.floor(seconds));
+    }
+  );
+}
+
+function datePart(
+  expr: FunctionExpr,
+  state: CompileState,
+  part: (date: Date) => number
+): GetValueResult {
+  assertArgCount(expr, 1);
+  const { timeZone } = state.session;
+  return compileArgs(
+    expr,
+    state,
+    [
+      {
+        expr: expr.args.value[0],
+        convert: (value) =>
+          convertDateTime({ value, timeZone })?.toDate(timeZone) ?? null,
+      },
+    ],
+    (values) => part(values[0] as Date)
+  );
+}
+
+function utcDateHandler(
+  expr: FunctionExpr,
+  state: CompileState
+): GetValueResult {
+  assertArgCount(expr, 0);
+  return compileArgs(expr, state, [], () => {
+    return new SQLDate({ time: state.session.timestamp, timeZone: 'UTC' });
+  });
+}
+
+function utcTimestampHandler(
+  expr: FunctionExpr,
+  state: CompileState
+): GetValueResult {
+  const decimals = fspDecimals(expr, state);
+  return compileArgs(expr, state, [], () => {
+    return new SQLDateTime({ time: state.session.timestamp, decimals });
+  });
+}
+
+function fromDaysHandler(
+  expr: FunctionExpr,
+  state: CompileState
+): GetValueResult {
+  assertArgCount(expr, 1);
+  return compileArgs(
+    expr,
+    state,
+    [
+      {
+        expr: expr.args.value[0],
+        convert: (value) => {
+          const dayNum = convertNum(value);
+          if (dayNum === null) {
+            return null;
+          }
+          const day = Math.round(dayNum);
+          return day < 366
+            ? '0000-00-00'
+            : new SQLDate({ time: (day - 719528) * 86400, timeZone: 'UTC' });
+        },
+      },
+    ],
+    (values) => values[0]
+  );
+}
+
+function toDaysHandler(
+  expr: FunctionExpr,
+  state: CompileState
+): GetValueResult {
+  assertArgCount(expr, 1);
+  const { timeZone } = state.session;
+  return compileArgs(
+    expr,
+    state,
+    [
+      {
+        expr: expr.args.value[0],
+        convert: (value) => convertDate({ value, timeZone }),
+      },
+    ],
+    (values) => Math.floor((values[0] as SQLDate).getTime() / 86400) + 719528
+  );
+}
+
+function toSecondsHandler(
+  expr: FunctionExpr,
+  state: CompileState
+): GetValueResult {
+  assertArgCount(expr, 1);
+  const { timeZone } = state.session;
+  return compileArgs(
+    expr,
+    state,
+    [
+      {
+        expr: expr.args.value[0],
+        convert: (value) => convertDateTime({ value, timeZone }),
+      },
+    ],
+    (values) =>
+      BigInt(Math.floor((values[0] as SQLDateTime).getTime() + 62167219200))
+  );
+}
+
+export const DateBasicFunctions: Record<string, FunctionHandler> = {
+  now: nowHandler,
+  sysdate: sysdateHandler,
+  localtime: nowHandler,
+  localtimestamp: nowHandler,
+  current_timestamp: nowHandler,
+  from_unixtime: fromUnixtimeHandler,
+  date: dateHandler,
+  curdate: curdateHandler,
+  current_date: curdateHandler,
+  unix_timestamp: unixTimestampHandler,
+  year: (expr, state) => datePart(expr, state, (date) => date.getUTCFullYear()),
+  month: (expr, state) =>
+    datePart(expr, state, (date) => date.getUTCMonth() + 1),
+  day: (expr, state) => datePart(expr, state, (date) => date.getUTCDate()),
+  dayofmonth: (expr, state) =>
+    datePart(expr, state, (date) => date.getUTCDate()),
+  dayofweek: (expr, state) =>
+    datePart(expr, state, (date) => date.getUTCDay() + 1),
+  dayofyear: (expr, state) =>
+    datePart(expr, state, (date) =>
+      Math.floor(
+        (date.getTime() - Date.UTC(date.getUTCFullYear(), 0, 0)) / 86400000
+      )
+    ),
+  weekday: (expr, state) =>
+    datePart(expr, state, (date) => (date.getUTCDay() + 6) % 7),
+  quarter: (expr, state) =>
+    datePart(expr, state, (date) => Math.floor(date.getUTCMonth() / 3) + 1),
+  utc_date: utcDateHandler,
+  utc_timestamp: utcTimestampHandler,
+  from_days: fromDaysHandler,
+  to_days: toDaysHandler,
+  to_seconds: toSecondsHandler,
+};
