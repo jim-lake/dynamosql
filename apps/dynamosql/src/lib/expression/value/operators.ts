@@ -139,7 +139,9 @@ function minus(expr: Binary, state: CompileState): GetValueResult {
       if (!Number.isFinite(difference)) {
         throw new SQLError({ err: 'ER_DATA_OUT_OF_RANGE' });
       }
-      return scale === undefined ? difference : roundDecimalText(difference, scale);
+      return scale === undefined
+        ? difference
+        : roundDecimalText(difference, scale);
     };
   }
 
@@ -532,7 +534,9 @@ function modulo(expr: Binary, state: CompileState): GetValueResult {
       if (!Number.isFinite(remainder)) {
         throw new SQLError({ err: 'ER_DATA_OUT_OF_RANGE' });
       }
-      return scale === undefined ? remainder : roundDecimalText(remainder, scale);
+      return scale === undefined
+        ? remainder
+        : roundDecimalText(remainder, scale);
     };
   }
 

@@ -3,10 +3,7 @@ import {
   INTEGER_FAMILIES,
 } from '../../../constants/mysql_type';
 import { SQLError } from '../../../error';
-import {
-  convertNum,
-  roundDecimalText,
-} from '../../helpers/sql_conversion';
+import { convertNum, roundDecimalText } from '../../helpers/sql_conversion';
 
 import type { MysqlTypeInfo } from '../mysql_type';
 

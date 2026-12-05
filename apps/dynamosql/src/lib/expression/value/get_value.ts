@@ -7,6 +7,7 @@ import { getExprMysqlType } from '../mysql_type';
 
 import { AggregateFunctions } from './aggregates';
 import { isWindowOver } from './frame';
+import { caseHandler } from './func_compare';
 import { FunctionHandlers } from './functions';
 import { OperatorHandlers } from './operators';
 import { compileWindow } from './windows';
@@ -17,6 +18,7 @@ import type { AsyncOperand, CompileState, SyncGetValueResult } from './types';
 import type {
   AggrFunc,
   Binary,
+  Case,
   ColumnRefItem,
   Function as FunctionExpr,
 } from 'node-sql-parser/build/mysql';
@@ -97,10 +99,7 @@ function compileNode(expr: unknown, state: CompileState): GetValueResult {
       if (!info || !('value' in expr)) {
         throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
       }
-      return {
-        kind: 'static',
-        value: Number(expr.value),
-      };
+      return { kind: 'static', value: Number(expr.value) };
     }
     case 'column_ref': {
       const column = expr as ColumnRefItem;
@@ -140,6 +139,8 @@ function compileNode(expr: unknown, state: CompileState): GetValueResult {
       }
       return handler(func, state);
     }
+    case 'case':
+      return caseHandler(expr as Case, state);
     case 'binary_expr': {
       const binary = expr as Binary;
       const handler = OperatorHandlers[binary.operator.toUpperCase()];
