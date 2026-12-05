@@ -88,6 +88,9 @@ export function convertBigInt(value: unknown): bigint | null {
     return toBigInt(s) ?? 0n;
   } else if (value instanceof SQLJson) {
     return convertBigInt(_jsonNodeToScalar(value.node));
+  } else if (_isToNumber(value)) {
+    const num = value.toNumber();
+    return num === null ? null : BigInt(Math.trunc(num));
   }
   return null;
 }

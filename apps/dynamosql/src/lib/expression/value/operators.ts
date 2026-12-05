@@ -1,13 +1,20 @@
 import { SQLError } from '../../../error';
 import {
   convertBigInt,
+  convertDateTimeOrDate,
   convertNum,
+  convertString,
   roundDecimalText,
 } from '../../helpers/sql_conversion';
+import { createSQLInterval } from '../../types/sql_interval';
 import { getExprMysqlType } from '../mysql_type';
 
 import { getValue } from './get_value';
 
+import type { SQLDate } from '../../types/sql_date';
+import type { SQLDateTime } from '../../types/sql_datetime';
+import type { SQLInterval } from '../../types/sql_interval';
+import type { SQLTime } from '../../types/sql_time';
 import type { GetValueResult } from '../evaluate';
 import type { CompileState, OperatorHandler } from './types';
 import type { Binary } from 'node-sql-parser/build/mysql';
@@ -20,19 +27,52 @@ type Num = bigint | number;
 
 function plus(expr: Binary, state: CompileState): GetValueResult {
   const info = getExprMysqlType(expr, state);
-  if (
-    !info ||
-    ['DATE', 'DATETIME', 'TIME', 'TIMESTAMP'].includes(info.type) ||
-    ('type' in expr.right && expr.right.type === 'interval')
-  ) {
+  if (!info) {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
-  let convert: (value: unknown) => Num | null;
-  let add: (a: Num, b: Num) => Num;
-  if (info.type === 'BIGINT') {
+  const leftInterval =
+    'type' in expr.left && expr.left.type === 'interval' ? expr.left : null;
+  const rightInterval =
+    'type' in expr.right && expr.right.type === 'interval' ? expr.right : null;
+  let convertLeft: (value: unknown) => unknown;
+  let convertRight: (value: unknown) => unknown;
+  let add: (a: unknown, b: unknown) => unknown;
+  if (leftInterval ?? rightInterval) {
+    const { timeZone } = state.session;
+    const baseExpr = rightInterval ? expr.left : expr.right;
+    const baseType = getExprMysqlType(baseExpr, state)?.type ?? 'NULL';
+    const unit = (rightInterval ?? leftInterval)?.unit ?? '';
+    const toBase: (value: unknown) => unknown = [
+      'DATE',
+      'DATETIME',
+      'TIMESTAMP',
+      'TIME',
+    ].includes(baseType)
+      ? (value) => value
+      : (value) =>
+          value === null ? null : convertDateTimeOrDate({ value, timeZone });
+    function toInterval(value: unknown): unknown {
+      return value === null ? null : createSQLInterval(value, unit);
+    }
+    convertLeft = leftInterval ? toInterval : toBase;
+    convertRight = rightInterval ? toInterval : toBase;
+    add = rightInterval
+      ? (a, b) =>
+          (b as SQLInterval).add(a as SQLDateTime | SQLDate | SQLTime, timeZone)
+      : (a, b) =>
+          (a as SQLInterval).add(
+            b as SQLDateTime | SQLDate | SQLTime,
+            timeZone
+          );
+    if (info.type === 'CHAR' || info.type === 'VARCHAR') {
+      const addTemporal = add;
+      add = (a, b) => convertString({ value: addTemporal(a, b), timeZone });
+    }
+  } else if (info.type === 'BIGINT') {
     const min = info.unsigned ? 0n : INT64_MIN;
     const max = info.unsigned ? UINT64_MAX : INT64_MAX;
-    convert = convertBigInt;
+    convertLeft = convertBigInt;
+    convertRight = convertBigInt;
     add = (a, b) => {
       const sum = (a as bigint) + (b as bigint);
       if (sum < min || sum > max) {
@@ -42,7 +82,8 @@ function plus(expr: Binary, state: CompileState): GetValueResult {
     };
   } else {
     const scale = info.type === 'DECIMAL' ? info.scale : undefined;
-    convert = convertNum;
+    convertLeft = convertNum;
+    convertRight = convertNum;
     add = (a, b) => {
       const sum = (a as number) + (b as number);
       if (!Number.isFinite(sum)) {
@@ -52,15 +93,18 @@ function plus(expr: Binary, state: CompileState): GetValueResult {
     };
   }
 
-  const left = getValue(expr.left, state);
-  const right = getValue(expr.right, state);
+  const left = getValue(leftInterval ? leftInterval.expr : expr.left, state);
+  const right = getValue(
+    rightInterval ? rightInterval.expr : expr.right,
+    state
+  );
   if (left.kind === 'static') {
-    const a = convert(left.value);
+    const a = convertLeft(left.value);
     if (a === null) {
       return { kind: 'static', value: null };
     }
     if (right.kind === 'static') {
-      const b = convert(right.value);
+      const b = convertRight(right.value);
       if (b === null) {
         return { kind: 'static', value: null };
       }
@@ -81,20 +125,20 @@ function plus(expr: Binary, state: CompileState): GetValueResult {
     return {
       kind: 'row',
       func: (runState, row) => {
-        const b = convert(right.func(runState, row));
+        const b = convertRight(right.func(runState, row));
         return b === null ? null : add(a, b);
       },
     };
   }
   if (right.kind === 'static') {
-    const b = convert(right.value);
+    const b = convertRight(right.value);
     if (b === null) {
       return { kind: 'static', value: null };
     }
     return {
       kind: 'row',
       func: (runState, row) => {
-        const a = convert(left.func(runState, row));
+        const a = convertLeft(left.func(runState, row));
         return a === null ? null : add(a, b);
       },
     };
@@ -102,8 +146,8 @@ function plus(expr: Binary, state: CompileState): GetValueResult {
   return {
     kind: 'row',
     func: (runState, row) => {
-      const a = convert(left.func(runState, row));
-      const b = convert(right.func(runState, row));
+      const a = convertLeft(left.func(runState, row));
+      const b = convertRight(right.func(runState, row));
       return a === null || b === null ? null : add(a, b);
     },
   };
@@ -111,19 +155,42 @@ function plus(expr: Binary, state: CompileState): GetValueResult {
 
 function minus(expr: Binary, state: CompileState): GetValueResult {
   const info = getExprMysqlType(expr, state);
-  if (
-    !info ||
-    ['DATE', 'DATETIME', 'TIME', 'TIMESTAMP'].includes(info.type) ||
-    ('type' in expr.right && expr.right.type === 'interval')
-  ) {
+  if (!info) {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
-  let convert: (value: unknown) => Num | null;
-  let subtract: (a: Num, b: Num) => Num;
-  if (info.type === 'BIGINT') {
+  const rightInterval =
+    'type' in expr.right && expr.right.type === 'interval' ? expr.right : null;
+  let convertLeft: (value: unknown) => unknown;
+  let convertRight: (value: unknown) => unknown;
+  let subtract: (a: unknown, b: unknown) => unknown;
+  if (rightInterval) {
+    const { timeZone } = state.session;
+    const { unit } = rightInterval;
+    const baseType = getExprMysqlType(expr.left, state)?.type ?? 'NULL';
+    convertLeft = ['DATE', 'DATETIME', 'TIMESTAMP', 'TIME'].includes(baseType)
+      ? (value) => value
+      : (value) =>
+          value === null ? null : convertDateTimeOrDate({ value, timeZone });
+    convertRight = (value) =>
+      value === null ? null : createSQLInterval(value, unit);
+    subtract = (a, b) =>
+      (b as SQLInterval).add(
+        a as SQLDateTime | SQLDate | SQLTime,
+        timeZone,
+        -1
+      );
+    if (info.type === 'CHAR' || info.type === 'VARCHAR') {
+      const subtractTemporal = subtract;
+      subtract = (a, b) =>
+        convertString({ value: subtractTemporal(a, b), timeZone });
+    }
+  } else if (['DATE', 'DATETIME', 'TIMESTAMP', 'TIME'].includes(info.type)) {
+    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+  } else if (info.type === 'BIGINT') {
     const min = info.unsigned ? 0n : INT64_MIN;
     const max = info.unsigned ? UINT64_MAX : INT64_MAX;
-    convert = convertBigInt;
+    convertLeft = convertBigInt;
+    convertRight = convertBigInt;
     subtract = (a, b) => {
       const difference = (a as bigint) - (b as bigint);
       if (difference < min || difference > max) {
@@ -133,7 +200,8 @@ function minus(expr: Binary, state: CompileState): GetValueResult {
     };
   } else {
     const scale = info.type === 'DECIMAL' ? info.scale : undefined;
-    convert = convertNum;
+    convertLeft = convertNum;
+    convertRight = convertNum;
     subtract = (a, b) => {
       const difference = (a as number) - (b as number);
       if (!Number.isFinite(difference)) {
@@ -146,14 +214,17 @@ function minus(expr: Binary, state: CompileState): GetValueResult {
   }
 
   const left = getValue(expr.left, state);
-  const right = getValue(expr.right, state);
+  const right = getValue(
+    rightInterval ? rightInterval.expr : expr.right,
+    state
+  );
   if (left.kind === 'static') {
-    const a = convert(left.value);
+    const a = convertLeft(left.value);
     if (a === null) {
       return { kind: 'static', value: null };
     }
     if (right.kind === 'static') {
-      const b = convert(right.value);
+      const b = convertRight(right.value);
       if (b === null) {
         return { kind: 'static', value: null };
       }
@@ -174,20 +245,20 @@ function minus(expr: Binary, state: CompileState): GetValueResult {
     return {
       kind: 'row',
       func: (runState, row) => {
-        const b = convert(right.func(runState, row));
+        const b = convertRight(right.func(runState, row));
         return b === null ? null : subtract(a, b);
       },
     };
   }
   if (right.kind === 'static') {
-    const b = convert(right.value);
+    const b = convertRight(right.value);
     if (b === null) {
       return { kind: 'static', value: null };
     }
     return {
       kind: 'row',
       func: (runState, row) => {
-        const a = convert(left.func(runState, row));
+        const a = convertLeft(left.func(runState, row));
         return a === null ? null : subtract(a, b);
       },
     };
@@ -195,8 +266,8 @@ function minus(expr: Binary, state: CompileState): GetValueResult {
   return {
     kind: 'row',
     func: (runState, row) => {
-      const a = convert(left.func(runState, row));
-      const b = convert(right.func(runState, row));
+      const a = convertLeft(left.func(runState, row));
+      const b = convertRight(right.func(runState, row));
       return a === null || b === null ? null : subtract(a, b);
     },
   };

@@ -1,5 +1,11 @@
 import { getDecimals, convertNum } from '../helpers/sql_conversion';
 
+import { createSQLDate, SQLDate } from './sql_date';
+import { createSQLDateTime } from './sql_datetime';
+import { createSQLTime, SQLTime } from './sql_time';
+
+import type { SQLDateTime } from './sql_datetime';
+
 const SINGLE_TIME: Record<string, number> = {
   microsecond: 0.000001,
   second: 1,
@@ -86,6 +92,36 @@ export class SQLInterval {
   toString(): null {
     return null;
   }
+  add(
+    datetime: SQLDateTime | SQLDate | SQLTime,
+    timeZone: string,
+    sign = 1
+  ): SQLDateTime | SQLDate | SQLTime | null {
+    const number = this._number * sign;
+    let time = datetime.getTime();
+    let fraction = datetime.getFraction();
+    const decimals = Math.max(datetime.getDecimals(), this._decimals);
+    if (datetime instanceof SQLTime && !this._forceDate) {
+      return createSQLTime({ time: time + number, decimals });
+    }
+    if (datetime instanceof SQLTime) {
+      const now = Date.now() / 1000;
+      time += now - (now % (24 * 60 * 60));
+    }
+    if (this._isMonth) {
+      time = _addMonth(time, number);
+    } else {
+      const whole = Math.floor(number);
+      time += whole;
+      fraction += number - whole;
+      const overflow = Math.floor(fraction);
+      time += overflow;
+      fraction -= overflow;
+    }
+    return datetime instanceof SQLDate && this._forceDate
+      ? createSQLDate({ time, timeZone })
+      : createSQLDateTime({ time, fraction, decimals });
+  }
 }
 
 export function createSQLInterval(
@@ -136,9 +172,9 @@ function _convertNumber(
         match[0] &&
         match[1] &&
         unit[0] !== undefined &&
-        unit[2] !== undefined
+        unit[1] !== undefined
       ) {
-        ret = parseInt(match[0]) * unit[0] + parseInt(match[1]) * unit[2];
+        ret = parseInt(match[0]) * unit[0] + parseInt(match[1]) * unit[1];
       } else if (
         match &&
         match.length === 1 &&

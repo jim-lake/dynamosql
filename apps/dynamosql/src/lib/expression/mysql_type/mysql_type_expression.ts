@@ -563,6 +563,12 @@ function _binaryMysqlType(
   if (!ARITHMETIC_OPERATORS.has(op)) {
     return integerInfo(_integerOperatorLength(op, rawLeft, rawRight));
   }
+  if (isIntervalExpr(expr.right)) {
+    return intervalArithmeticType(expr.right, rawLeft, state);
+  }
+  if (op === '+' && isIntervalExpr(expr.left)) {
+    return intervalArithmeticType(expr.left, rawRight, state);
+  }
   if (isNullLiteral(expr.left) || isNullLiteral(expr.right)) {
     const other = isNullLiteral(expr.left) ? rawRight : rawLeft;
     if (other?.type === 'DOUBLE') {
@@ -575,9 +581,6 @@ function _binaryMysqlType(
           ? (other.scale ?? 0)
           : 0;
     return { type: 'DOUBLE', precision: NULL_DOUBLE_WIDTH, scale };
-  }
-  if (isIntervalExpr(expr.right)) {
-    return intervalArithmeticType(expr.right, rawLeft, state);
   }
   if (!rawLeft || !rawRight) {
     return null;
