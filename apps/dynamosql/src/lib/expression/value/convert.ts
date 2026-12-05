@@ -4,7 +4,6 @@ import {
 } from '../../../constants/mysql_type';
 import { SQLError } from '../../../error';
 import {
-  convertBigInt,
   convertNum,
   roundDecimalText,
 } from '../../helpers/sql_conversion';
@@ -19,12 +18,9 @@ export function coerceValue(
   if (value === null || value === undefined) {
     return null;
   }
-  if (to.type === 'BIGINT') {
-    return convertBigInt(value);
-  }
   const family = FAMILY_BY_MYSQL_TYPE[to.type];
   if (family && INTEGER_FAMILIES.has(family)) {
-    return convertNum(value);
+    return typeof value === 'bigint' ? value : convertNum(value);
   }
   switch (family) {
     case 'decimal': {

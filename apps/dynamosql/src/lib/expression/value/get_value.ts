@@ -99,10 +99,7 @@ function compileNode(expr: unknown, state: CompileState): GetValueResult {
       }
       return {
         kind: 'static',
-        value:
-          info.type === 'BIGINT'
-            ? BigInt(String(expr.value))
-            : Number(expr.value),
+        value: Number(expr.value),
       };
     }
     case 'column_ref': {
@@ -125,15 +122,6 @@ function compileNode(expr: unknown, state: CompileState): GetValueResult {
         state.tableInfoMap?.get(from)?.isCaseSensitive === false
           ? name.toLowerCase()
           : name;
-      if (info.type === 'BIGINT') {
-        return {
-          kind: 'row',
-          func: (_state, row) => {
-            const value = row.source.get(from)?.[columnName]?.value;
-            return typeof value === 'number' ? BigInt(value) : (value ?? null);
-          },
-        };
-      }
       return {
         kind: 'row',
         func: (_state, row) =>
