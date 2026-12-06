@@ -1,0 +1,253 @@
+import {
+  FAMILY_BY_MYSQL_TYPE,
+  INTEGER_FAMILIES,
+} from '../../../constants/mysql_type';
+import { SQLError } from '../../../error';
+import { foldString, stringCompare } from '../../helpers/collation';
+import {
+  convertBigInt,
+  convertNum,
+  convertString,
+  roundDecimalText,
+} from '../../helpers/sql_conversion';
+import { getExprCollation } from '../collation/collation_expression';
+import { getExprMysqlType } from '../mysql_type';
+
+import { getValue } from './get_value';
+
+import type { SourceRow } from '../../handler_types';
+import type { AccumulatorFactory, EvaluationState, RowFunc } from '../evaluate';
+import type { AggregateFunction, CompileState } from './types';
+import type { AggrFunc, ExpressionValue } from 'node-sql-parser/build/mysql';
+
+export function createDistinctKey(
+  args: unknown[],
+  state: CompileState
+): (runState: EvaluationState, row: SourceRow) => string | null {
+  const parts = args.map((arg) => {
+    const operand = getValue(arg, state);
+    const read: RowFunc =
+      operand.kind === 'static' ? () => operand.value : operand.func;
+    const info = getExprMysqlType(arg, state);
+    if (!info) {
+      throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+    }
+    const family = FAMILY_BY_MYSQL_TYPE[info.type];
+    let toKey: (value: unknown) => string | null;
+    if (family && INTEGER_FAMILIES.has(family)) {
+      toKey = (value) => {
+        const num = convertBigInt(value);
+        return num === null ? null : String(num);
+      };
+    } else if (family === 'decimal' || family === 'double') {
+      toKey = (value) => {
+        const num = convertNum(value);
+        return num === null ? null : String(num);
+      };
+    } else {
+      const collation = getExprCollation(arg as ExpressionValue, state);
+      const { timeZone } = state.session;
+      toKey = (value) => {
+        const text = convertString({ value, timeZone });
+        return text === null ? null : foldString(text, collation);
+      };
+    }
+    return { read, toKey };
+  });
+  return (runState, row) => {
+    const keys: string[] = [];
+    for (const { read, toKey } of parts) {
+      const key = toKey(read(runState, row));
+      if (key === null) {
+        return null;
+      }
+      keys.push(key);
+    }
+    return JSON.stringify(keys);
+  };
+}
+
+function count(expr: AggrFunc, state: CompileState): AccumulatorFactory {
+  if ((expr.args.expr as { type?: string }).type === 'star') {
+    return () => {
+      let total = 0;
+      return {
+        add() {
+          total++;
+        },
+        result() {
+          return total;
+        },
+      };
+    };
+  }
+  if (expr.args.distinct) {
+    const listed = expr.args.expr;
+    const args =
+      'type' in listed && listed.type === 'expr_list' && listed.value
+        ? (listed.value as ExpressionValue[])
+        : [listed as ExpressionValue];
+    const keyOf = createDistinctKey(args, state);
+    return () => {
+      const seen = new Set<string>();
+      return {
+        add(runState, row) {
+          const key = keyOf(runState, row);
+          if (key !== null) {
+            seen.add(key);
+          }
+        },
+        result() {
+          return seen.size;
+        },
+      };
+    };
+  }
+  const operand = getValue(expr.args.expr, state);
+  const read: RowFunc =
+    operand.kind === 'static' ? () => operand.value : operand.func;
+  return () => {
+    let total = 0;
+    return {
+      add(runState, row) {
+        const value = read(runState, row);
+        if (value !== null && value !== undefined) {
+          total++;
+        }
+      },
+      result() {
+        return total;
+      },
+    };
+  };
+}
+
+function avg(expr: AggrFunc, state: CompileState): AccumulatorFactory {
+  const info = getExprMysqlType(expr, state);
+  if (!info) {
+    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+  }
+  const scale = info.type === 'DECIMAL' ? info.scale : undefined;
+  const operand = getValue(expr.args.expr, state);
+  const constant = operand.kind === 'static' ? convertNum(operand.value) : null;
+  const readNum: (runState: EvaluationState, row: SourceRow) => number | null =
+    operand.kind === 'static'
+      ? () => constant
+      : (runState, row) => convertNum(operand.func(runState, row));
+  if (expr.args.distinct) {
+    const keyOf = createDistinctKey([expr.args.expr], state);
+    return () => {
+      const seen = new Map<string, number>();
+      return {
+        add(runState, row) {
+          const key = keyOf(runState, row);
+          const value = readNum(runState, row);
+          if (key !== null && value !== null) {
+            seen.set(key, value);
+          }
+        },
+        result() {
+          if (seen.size === 0) {
+            return null;
+          }
+          let total = 0;
+          for (const value of seen.values()) {
+            total += value;
+          }
+          const mean = total / seen.size;
+          return scale === undefined ? mean : roundDecimalText(mean, scale);
+        },
+      };
+    };
+  }
+  return () => {
+    let total = 0;
+    let cnt = 0;
+    return {
+      add(runState, row) {
+        const value = readNum(runState, row);
+        if (value !== null) {
+          total += value;
+          cnt++;
+        }
+      },
+      result() {
+        if (cnt === 0) {
+          return null;
+        }
+        const mean = total / cnt;
+        return scale === undefined ? mean : roundDecimalText(mean, scale);
+      },
+    };
+  };
+}
+
+function minMax(
+  expr: AggrFunc,
+  state: CompileState,
+  pickGreater: boolean
+): AccumulatorFactory {
+  const info = getExprMysqlType(expr, state);
+  if (!info) {
+    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+  }
+  const family = FAMILY_BY_MYSQL_TYPE[info.type];
+  const operand = getValue(expr.args.expr, state);
+  const read: RowFunc =
+    operand.kind === 'static' ? () => operand.value : operand.func;
+  const { timeZone } = state.session;
+  let convert: (value: unknown) => unknown;
+  let better: (candidate: unknown, best: unknown) => boolean;
+  if (family === 'char' || family === 'varchar' || family === 'text') {
+    const collation = getExprCollation(expr.args.expr, state);
+    convert = (value) => convertString({ value, timeZone });
+    better = (candidate, best) => {
+      const cmp = stringCompare(candidate as string, best as string, collation);
+      return pickGreater ? cmp > 0 : cmp < 0;
+    };
+  } else if (family === 'date' || family === 'datetime' || family === 'time') {
+    convert = (value) => convertString({ value, timeZone });
+    better = (candidate, best) =>
+      pickGreater
+        ? (candidate as string) > (best as string)
+        : (candidate as string) < (best as string);
+  } else if (family && INTEGER_FAMILIES.has(family)) {
+    convert = (value) => convertBigInt(value);
+    better = (candidate, best) =>
+      pickGreater
+        ? (candidate as bigint) > (best as bigint)
+        : (candidate as bigint) < (best as bigint);
+  } else if (family === 'decimal' || family === 'double') {
+    convert = (value) => convertNum(value);
+    better = (candidate, best) =>
+      pickGreater
+        ? (candidate as number) > (best as number)
+        : (candidate as number) < (best as number);
+  } else if (info.type === 'NULL') {
+    convert = () => null;
+    better = () => false;
+  } else {
+    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+  }
+  return () => {
+    let best: unknown = null;
+    return {
+      add(runState, row) {
+        const value = convert(read(runState, row));
+        if (value !== null && (best === null || better(value, best))) {
+          best = value;
+        }
+      },
+      result() {
+        return best;
+      },
+    };
+  };
+}
+
+export const BasicAggregateFunctions: Record<string, AggregateFunction> = {
+  count,
+  avg,
+  min: (expr, state) => minMax(expr, state, false),
+  max: (expr, state) => minMax(expr, state, true),
+};

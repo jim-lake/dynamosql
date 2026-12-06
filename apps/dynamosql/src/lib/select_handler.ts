@@ -554,6 +554,8 @@ async function _evaluateReturn(
         const bytes = typeInfo.length ?? 0;
         if (typeInfo.wireType === 'MEDIUMTEXT' && !isMaterializedComputed) {
           column.result.computedTextWire = Types.MEDIUM_BLOB;
+        } else if (typeInfo.wireType === 'LONGTEXT') {
+          column.result.computedTextWire = Types.LONG_BLOB;
         } else if (typeInfo.wireType === 'VARCHAR' && !isMaterializedComputed) {
           column.result.computedTextWire = Types.VAR_STRING;
         } else if (isMaterializedComputed && bytes > 2048) {

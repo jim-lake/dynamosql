@@ -6,6 +6,8 @@ import {
 } from '../../helpers/sql_conversion';
 import { getExprMysqlType } from '../mysql_type';
 
+import { BasicAggregateFunctions, createDistinctKey } from './aggregates_basic';
+import { ExtraAggregateFunctions } from './aggregates_extra';
 import { getValue } from './get_value';
 
 import type { SourceRow } from '../../handler_types';
@@ -14,7 +16,7 @@ import type { AggregateFunction, CompileState } from './types';
 import type { AggrFunc } from 'node-sql-parser/build/mysql';
 
 function sum(expr: AggrFunc, state: CompileState): AccumulatorFactory {
-  if (expr.args.distinct || expr.args.orderby) {
+  if (expr.args.orderby) {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
   const info = getExprMysqlType(expr, state);
@@ -22,6 +24,39 @@ function sum(expr: AggrFunc, state: CompileState): AccumulatorFactory {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
   const arg = getValue(expr.args.expr, state);
+  if (expr.args.distinct) {
+    const keyOf = createDistinctKey([expr.args.expr], state);
+    const readNum: (
+      runState: EvaluationState,
+      row: SourceRow
+    ) => number | null =
+      arg.kind === 'static'
+        ? () => convertNum(arg.value)
+        : (runState, row) => convertNum(arg.func(runState, row));
+    const scale = info.type === 'DECIMAL' ? info.scale : undefined;
+    return () => {
+      const seen = new Map<string, number>();
+      return {
+        add(runState, row) {
+          const key = keyOf(runState, row);
+          const value = readNum(runState, row);
+          if (key !== null && value !== null) {
+            seen.set(key, value);
+          }
+        },
+        result() {
+          if (seen.size === 0) {
+            return null;
+          }
+          let total = 0;
+          for (const value of seen.values()) {
+            total += value;
+          }
+          return scale === undefined ? total : roundDecimalText(total, scale);
+        },
+      };
+    };
+  }
   if (getExprMysqlType(expr.args.expr, state)?.type === 'BIGINT') {
     const constantInt = arg.kind === 'static' ? convertBigInt(arg.value) : null;
     const readInt: (
@@ -75,4 +110,8 @@ function sum(expr: AggrFunc, state: CompileState): AccumulatorFactory {
   };
 }
 
-export const AggregateFunctions: Record<string, AggregateFunction> = { sum };
+export const AggregateFunctions: Record<string, AggregateFunction> = {
+  ...ExtraAggregateFunctions,
+  ...BasicAggregateFunctions,
+  sum,
+};

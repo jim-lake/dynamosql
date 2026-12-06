@@ -6,14 +6,25 @@ import { unescapeLiteral } from '../evaluate';
 import { getExprMysqlType } from '../mysql_type';
 
 import { AggregateFunctions } from './aggregates';
+import { castHandler } from './cast';
 import { isWindowOver } from './frame';
 import { caseHandler } from './func_compare';
+import { unaryHandler } from './func_is';
 import { FunctionHandlers } from './functions';
+import {
+  assignHandler,
+  bitLiteralHandler,
+  hexLiteralHandler,
+  naturalStringHandler,
+  variableHandler,
+} from './leaf_values';
 import { OperatorHandlers } from './operators';
 import { compileWindow } from './windows';
 
 import type { SourceRow } from '../../handler_types';
 import type { EvaluationState, GetValueResult } from '../evaluate';
+import type { CastNode } from './cast';
+import type { AssignNode, LiteralNode } from './leaf_values';
 import type { AsyncOperand, CompileState, SyncGetValueResult } from './types';
 import type {
   AggrFunc,
@@ -21,6 +32,8 @@ import type {
   Case,
   ColumnRefItem,
   Function as FunctionExpr,
+  Unary,
+  Var,
 } from 'node-sql-parser/build/mysql';
 
 async function resolveOperands(
@@ -73,6 +86,17 @@ function compileNode(expr: unknown, state: CompileState): GetValueResult {
       return { kind: 'static', value: null };
     case 'bool':
       return { kind: 'static', value: 'value' in expr && expr.value ? 1 : 0 };
+    case 'var':
+      return variableHandler(expr as Var, state);
+    case 'assign':
+      return assignHandler(expr as unknown as AssignNode, state);
+    case 'hex_string':
+    case 'full_hex_string':
+      return hexLiteralHandler(expr as unknown as LiteralNode);
+    case 'bit_string':
+      return bitLiteralHandler(expr as unknown as LiteralNode);
+    case 'natural_string':
+      return naturalStringHandler(expr as unknown as LiteralNode);
     case 'single_quote_string':
     case 'double_quote_string': {
       const quote = expr.type === 'single_quote_string' ? "'" : '"';
@@ -141,6 +165,8 @@ function compileNode(expr: unknown, state: CompileState): GetValueResult {
     }
     case 'case':
       return caseHandler(expr as Case, state);
+    case 'cast':
+      return castHandler(expr as CastNode, state);
     case 'binary_expr': {
       const binary = expr as Binary;
       const handler = OperatorHandlers[binary.operator.toUpperCase()];
@@ -149,6 +175,8 @@ function compileNode(expr: unknown, state: CompileState): GetValueResult {
       }
       return handler(binary, state);
     }
+    case 'unary_expr':
+      return unaryHandler(expr as Unary, state);
     case 'aggr_func': {
       const aggr = expr as AggrFunc;
       if (isWindowOver((aggr as { over?: unknown }).over)) {

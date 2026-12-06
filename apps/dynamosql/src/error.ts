@@ -203,6 +203,10 @@ const ERROR_MAP: Record<string, ErrorMapEntry> = {
     code: 'ER_WRONG_TYPE_FOR_VAR',
     sqlMessage: errStr`Incorrect argument type to variable '${0}'`,
   },
+  ER_WRONG_VALUE_FOR_VAR: {
+    code: 'ER_WRONG_VALUE_FOR_VAR',
+    sqlMessage: errStr`Variable '${0}' can't be set to the value of '${1}'`,
+  },
   ER_UNKNOWN_TIME_ZONE: {
     code: 'ER_UNKNOWN_TIME_ZONE',
     sqlMessage: errStr`Unkown or incorrect time zone: '${0}'`,

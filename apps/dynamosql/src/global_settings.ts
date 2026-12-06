@@ -13,6 +13,7 @@ export const SERVER_VERSION_COMMENT = 'DynamoSQL';
 class GlobalSettings {
   private _collationConnection = COLLATIONS.UTF8MB4_0900_AI_CI;
   private _divPrecisionIncrement = 4;
+  private _groupConcatMaxLen = 1024;
   private _sqlMode = 'NO_ENGINE_SUBSTITUTION';
   private _timeZone = process.env.TZ ?? SYSTEM_TIME_ZONE;
 
@@ -21,6 +22,9 @@ class GlobalSettings {
   }
   public get divPrecisionIncrement() {
     return this._divPrecisionIncrement;
+  }
+  public get groupConcatMaxLen() {
+    return this._groupConcatMaxLen;
   }
   public get timeZone() {
     return this._timeZone;
@@ -45,6 +49,8 @@ class GlobalSettings {
         return COLLATIONS[this.collationConnection].toLowerCase();
       case 'DIV_PRECISION_INCREMENT':
         return this.divPrecisionIncrement;
+      case 'GROUP_CONCAT_MAX_LEN':
+        return this.groupConcatMaxLen;
       case 'TIME_ZONE':
         return this.timeZone;
       case 'SQL_MODE':
@@ -66,6 +72,9 @@ class GlobalSettings {
         return;
       case 'DIV_PRECISION_INCREMENT':
         this._divPrecisionIncrement = Number(value);
+        return;
+      case 'GROUP_CONCAT_MAX_LEN':
+        this._groupConcatMaxLen = Number(value);
         return;
       case 'TIME_ZONE':
         this._timeZone = String(value);

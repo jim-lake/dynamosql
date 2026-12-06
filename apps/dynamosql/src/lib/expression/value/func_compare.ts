@@ -31,7 +31,8 @@ import type {
 function coerceResult(
   arm: GetValueResult,
   from: MysqlTypeInfo | null,
-  to: MysqlTypeInfo
+  to: MysqlTypeInfo,
+  timeZone: string
 ): GetValueResult {
   if (
     !from ||
@@ -41,19 +42,23 @@ function coerceResult(
     return arm;
   }
   if (arm.kind === 'static') {
-    return { kind: 'static', value: coerceValue(arm.value, from, to) };
+    return {
+      kind: 'static',
+      value: coerceValue(arm.value, from, to, timeZone),
+    };
   }
   const { func } = arm;
   if (arm.kind === 'row') {
     return {
       kind: 'row',
-      func: (runState, row) => coerceValue(func(runState, row), from, to),
+      func: (runState, row) =>
+        coerceValue(func(runState, row), from, to, timeZone),
     };
   }
   return {
     kind: 'async',
     func: async (runState, row) =>
-      coerceValue(await func(runState, row), from, to),
+      coerceValue(await func(runState, row), from, to, timeZone),
   };
 }
 
@@ -65,7 +70,8 @@ function compileArm(
   return coerceResult(
     getValueAsync(armExpr, state),
     getExprMysqlType(armExpr, state),
-    to
+    to,
+    state.session.timeZone
   );
 }
 
@@ -627,7 +633,8 @@ function nullifHandler(
     return coerceResult(
       { kind: 'static', value: pick(left.value, right.value) },
       from,
-      to
+      to,
+      state.session.timeZone
     );
   }
   if (left.kind !== 'async' && right.kind !== 'async') {
@@ -638,7 +645,8 @@ function nullifHandler(
           pick(leftFunc(runState, row), rightFunc(runState, row)),
       },
       from,
-      to
+      to,
+      state.session.timeZone
     );
   }
   return coerceResult(
@@ -656,7 +664,8 @@ function nullifHandler(
       },
     },
     from,
-    to
+    to,
+    state.session.timeZone
   );
 }
 

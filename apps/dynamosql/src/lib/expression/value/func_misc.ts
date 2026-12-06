@@ -3,13 +3,18 @@ import { userInfo } from 'node:os';
 import {
   FAMILY_BY_MYSQL_TYPE,
   INTEGER_FAMILIES,
+  NUMERIC_FAMILIES,
+  TEMPORAL_FAMILIES,
 } from '../../../constants/mysql_type';
 import { SQLError } from '../../../error';
 import { assertArgCount, assertArgCountParse } from '../../helpers/arg_count';
 import { stringCompare } from '../../helpers/collation';
 import {
   convertBigInt,
+  convertDate,
+  convertDateTime,
   convertNum,
+  convertTime,
   convertString,
   roundDecimalText,
 } from '../../helpers/sql_conversion';
@@ -157,6 +162,11 @@ function releaseAllLocksHandler(
   return lockHandler(expr, state, 0, (session) => Lock.releaseAll(session));
 }
 
+const NUMERIC_OR_TEMPORAL: ReadonlySet<string> = new Set([
+  ...NUMERIC_FAMILIES,
+  ...TEMPORAL_FAMILIES,
+]);
+
 function greatestLeastHandler(
   expr: FunctionExpr,
   state: CompileState,
@@ -167,15 +177,112 @@ function greatestLeastHandler(
   if (!to) {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
+  if (to.type === 'NULL') {
+    return { kind: 'static', value: null };
+  }
   const family = FAMILY_BY_MYSQL_TYPE[to.type];
   const argExprs = expr.args.value;
   const collation = getExprCollation(argExprs, state);
   const timeZone = state.session.timeZone;
   const decimals = to.type === 'DECIMAL' ? to.scale : undefined;
 
+  const argFamilies = argExprs.map((arg) => {
+    const info = getExprMysqlType(arg, state);
+    return { info, family: info ? FAMILY_BY_MYSQL_TYPE[info.type] : undefined };
+  });
+  const hasDateArg = argFamilies.some(
+    ({ family: argFamily }) => argFamily === 'date' || argFamily === 'datetime'
+  );
+  const isStringResult =
+    family === 'char' || family === 'varchar' || family === 'text';
+  if (isStringResult && hasDateArg) {
+    const dateOnly = !argFamilies.some(
+      ({ family: argFamily }) => argFamily === 'datetime'
+    );
+    const outputDecimals = Math.max(
+      0,
+      ...argFamilies.map(({ info, family: argFamily }) => {
+        if (
+          argFamily === 'double' ||
+          (argFamily && !NUMERIC_OR_TEMPORAL.has(argFamily))
+        ) {
+          return 6;
+        }
+        return argFamily === 'date' ? 0 : (info?.scale ?? 0);
+      })
+    );
+    const readers = argFamilies.map(({ info, family: argFamily }) => {
+      const numeric =
+        argFamily !== undefined && NUMERIC_FAMILIES.has(argFamily);
+      const rawDecimals = info?.type === 'DECIMAL' ? info.scale : undefined;
+      return (value: unknown): { time: number; text: string } | null => {
+        const datetime = convertDateTime({
+          value,
+          decimals: outputDecimals,
+          timeZone,
+        });
+        if (datetime !== null) {
+          const text = dateOnly
+            ? convertString({
+                value: convertDate({ value: datetime, timeZone }),
+                timeZone,
+              })
+            : convertString({
+                value: datetime,
+                decimals: outputDecimals,
+                timeZone,
+              });
+          return { time: datetime.getTime(), text: text ?? '' };
+        }
+        if (numeric || /^\s*[-+]?(\d|\.\d)/.test(String(value))) {
+          return {
+            time: -Infinity,
+            text:
+              convertString({ value, decimals: rawDecimals, timeZone }) ?? '',
+          };
+        }
+        return null;
+      };
+    });
+    function pickTemporal(values: unknown[]): unknown {
+      let best: { time: number; text: string } | null = null;
+      for (const [index, value] of values.entries()) {
+        if (value === null) {
+          return null;
+        }
+        const candidate = readers[index]?.(value) ?? null;
+        if (
+          candidate !== null &&
+          (best === null ||
+            (pickGreater
+              ? candidate.time > best.time
+              : candidate.time < best.time))
+        ) {
+          best = candidate;
+        }
+      }
+      return best === null ? null : best.text;
+    }
+    const temporalOperands = argExprs.map((arg) => getValue(arg, state));
+    const temporalStatics = temporalOperands.flatMap((operand) =>
+      operand.kind === 'static' ? [operand.value] : []
+    );
+    if (temporalStatics.length === temporalOperands.length) {
+      return { kind: 'static', value: pickTemporal(temporalStatics) };
+    }
+    const temporalReaders: RowFunc[] = temporalOperands.map((operand) =>
+      operand.kind === 'static' ? () => operand.value : operand.func
+    );
+    return {
+      kind: 'row',
+      func: (runState, row) =>
+        pickTemporal(temporalReaders.map((read) => read(runState, row))),
+    };
+  }
+
   let convert: (value: unknown) => unknown;
   let better: (candidate: unknown, best: unknown) => boolean;
-  if (family === 'char' || family === 'varchar' || family === 'text') {
+  if (isStringResult) {
     convert = (value) => convertString({ value, timeZone });
     better = (candidate, best) => {
       const cmp = stringCompare(candidate as string, best as string, collation);
@@ -193,6 +300,19 @@ function greatestLeastHandler(
       pickGreater
         ? (candidate as number) > (best as number)
         : (candidate as number) < (best as number);
+  } else if (family === 'date' || family === 'datetime' || family === 'time') {
+    const scale = to.scale;
+    convert =
+      family === 'date'
+        ? (value) => convertDate({ value, timeZone })
+        : family === 'time'
+          ? (value) => convertTime({ value, decimals: scale, timeZone })
+          : (value) => convertDateTime({ value, decimals: scale, timeZone });
+    better = (candidate, best) => {
+      const a = (candidate as { getTime(): number }).getTime();
+      const b = (best as { getTime(): number }).getTime();
+      return pickGreater ? a > b : a < b;
+    };
   } else {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
@@ -251,7 +371,19 @@ function greatestLeastHandler(
   };
 }
 
+function anyValueHandler(
+  expr: FunctionExpr,
+  state: CompileState
+): GetValueResult {
+  assertArgCount(expr, 1);
+  if (!getExprMysqlType(expr, state)) {
+    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+  }
+  return getValue(expr.args.value[0], state);
+}
+
 export const MiscFunctions: Record<string, FunctionHandler> = {
+  any_value: anyValueHandler,
   database: databaseHandler,
   schema: databaseHandler,
   isnull: isnullHandler,

@@ -82,6 +82,7 @@ export class Session extends SQLMode implements PoolConnection {
 
   private _collationConnection: COLLATIONS;
   private _divPrecisionIncrement: number;
+  private _groupConcatMaxLen: number;
   private _timeZone: string;
   private _lcMessages = 'en_US';
   private _timestamp = 0;
@@ -94,6 +95,9 @@ export class Session extends SQLMode implements PoolConnection {
   }
   public get divPrecisionIncrement() {
     return this._divPrecisionIncrement;
+  }
+  public get groupConcatMaxLen() {
+    return this._groupConcatMaxLen;
   }
   public get timeZone() {
     return this._timeZone;
@@ -119,6 +123,7 @@ export class Session extends SQLMode implements PoolConnection {
     this.typeCast = params?.typeCast ?? true;
     this._collationConnection = GlobalSettings.collationConnection;
     this._divPrecisionIncrement = GlobalSettings.divPrecisionIncrement;
+    this._groupConcatMaxLen = GlobalSettings.groupConcatMaxLen;
     this._timeZone = GlobalSettings.timeZone;
 
     if (params?.dateStrings) {
@@ -178,6 +183,8 @@ export class Session extends SQLMode implements PoolConnection {
         return COLLATIONS[this.collationConnection].toLowerCase();
       case 'DIV_PRECISION_INCREMENT':
         return this.divPrecisionIncrement;
+      case 'GROUP_CONCAT_MAX_LEN':
+        return this.groupConcatMaxLen;
       case 'TIME_ZONE':
         return this.timeZone;
       case 'SQL_MODE':
@@ -207,6 +214,18 @@ export class Session extends SQLMode implements PoolConnection {
         return;
       case 'DIV_PRECISION_INCREMENT':
         this._divPrecisionIncrement = Number(value);
+        return;
+      case 'GROUP_CONCAT_MAX_LEN':
+        if (!Number.isInteger(Number(value))) {
+          throw new SQLError({ err: 'ER_WRONG_TYPE_FOR_VAR', args: [name] });
+        }
+        if (Number(value) < 4) {
+          throw new SQLError({
+            err: 'ER_WRONG_VALUE_FOR_VAR',
+            args: ['group_concat_max_len', String(value)],
+          });
+        }
+        this._groupConcatMaxLen = Number(value);
         return;
       case 'TIME_ZONE':
         if (offsetAtTime(String(value), Date.now() / 1000) === null) {

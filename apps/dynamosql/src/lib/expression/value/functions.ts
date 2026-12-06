@@ -4,6 +4,7 @@ import { SQLError } from '../../../error';
 import { assertArgCount } from '../../helpers/arg_count';
 import { convertNum } from '../../helpers/sql_conversion';
 
+import { convertHandler } from './cast';
 import { CompareFunctions } from './func_compare';
 import { DateBasicFunctions } from './func_date_basic';
 import { DateCalcFunctions } from './func_date_calc';
@@ -83,5 +84,6 @@ export const FunctionHandlers: Record<string, FunctionHandler> = {
   ...StringBasicBFunctions,
   ...StringEncodingFunctions,
   ...TimeFunctions,
+  convert: convertHandler,
   sleep: sleepHandler,
 };

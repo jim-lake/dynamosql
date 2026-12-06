@@ -689,4 +689,29 @@ describe('Expression', function () {
     path.join(__dirname, 'function_inet_ntoa.sql'),
     { verify_field_types: true }
   );
+  runTests('is_operators.sql', path.join(__dirname, 'is_operators.sql'), {
+    verify_field_types: true,
+  });
+  runTests('aggregate_extra.sql', path.join(__dirname, 'aggregate_extra.sql'), {
+    verify_field_types: true,
+  });
+  runTests(
+    'aggregate_extra_error.sql',
+    path.join(__dirname, 'aggregate_extra_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
+  runTests('aggregate_basic.sql', path.join(__dirname, 'aggregate_basic.sql'), {
+    verify_field_types: true,
+  });
+  runTests('cast_targets.sql', path.join(__dirname, 'cast_targets.sql'), {
+    verify_field_types: true,
+  });
+  runTests(
+    'comparison_compile_types.sql',
+    path.join(__dirname, 'comparison_compile_types.sql'),
+    { verify_field_types: true }
+  );
+  runTests('leaf_values.sql', path.join(__dirname, 'leaf_values.sql'), {
+    verify_field_types: true,
+  });
 });

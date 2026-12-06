@@ -16,6 +16,21 @@ import {
   orOperator,
 } from './func_compare';
 import {
+  betweenOperator,
+  equalsOperator,
+  greaterEqualOperator,
+  greaterOperator,
+  lessEqualOperator,
+  lessOperator,
+  likeOperator,
+  nullSafeEqualsOperator,
+  notBetweenOperator,
+  notEqualsOperator,
+  notLikeOperator,
+  xorOperator,
+} from './func_comparison';
+import { isNotOperator, isOperator } from './func_is';
+import {
   jsonExtractOperator,
   jsonUnquoteExtractOperator,
   memberOfOperator,
@@ -696,4 +711,19 @@ export const OperatorHandlers: Record<string, OperatorHandler> = {
   '->': jsonExtractOperator,
   '->>': jsonUnquoteExtractOperator,
   'MEMBER OF': memberOfOperator,
+  IS: isOperator,
+  'IS NOT': isNotOperator,
+  '=': equalsOperator,
+  '<=>': nullSafeEqualsOperator,
+  '!=': notEqualsOperator,
+  '<>': notEqualsOperator,
+  '<': lessOperator,
+  '<=': lessEqualOperator,
+  '>': greaterOperator,
+  '>=': greaterEqualOperator,
+  XOR: xorOperator,
+  LIKE: likeOperator,
+  'NOT LIKE': notLikeOperator,
+  BETWEEN: betweenOperator,
+  'NOT BETWEEN': notBetweenOperator,
 };

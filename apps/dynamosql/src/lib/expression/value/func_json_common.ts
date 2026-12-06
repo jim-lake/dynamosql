@@ -85,6 +85,9 @@ export function compileNode(
   info: MysqlTypeInfo,
   timeZone: string
 ): (value: unknown) => unknown {
+  if (info.type === 'NULL') {
+    return () => null;
+  }
   const family = FAMILY_BY_MYSQL_TYPE[info.type];
   if (family === undefined) {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });

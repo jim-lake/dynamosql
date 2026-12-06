@@ -1,0 +1,122 @@
+import { SQLError } from '../../../error';
+import GlobalSettings from '../../../global_settings';
+import { toUserVariable } from '../../helpers/user_variable';
+import { getExprCollation } from '../collation';
+import { unescapeLiteral } from '../evaluate';
+import { getExprMysqlType } from '../mysql_type';
+
+import { getValue } from './get_value';
+
+import type { ExprArgument } from '../collation';
+import type { GetValueResult } from '../evaluate';
+import type { CompileState } from './types';
+import type { Var } from 'node-sql-parser/build/mysql';
+
+export interface AssignNode {
+  left: Var;
+  right: ExprArgument;
+}
+
+export interface LiteralNode {
+  value: string;
+}
+
+export function variableHandler(
+  expr: Var,
+  state: CompileState
+): GetValueResult {
+  if (expr.prefix === '@' && expr.members.length === 0) {
+    const { name } = expr;
+    return {
+      kind: 'row',
+      func: (runState) => runState.session.getVariable(name)?.value ?? null,
+    };
+  }
+  if (expr.prefix !== '@@') {
+    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+  }
+  const scope = expr.members.length > 0 ? expr.name.toLowerCase() : '';
+  const name = String(expr.members[0] ?? expr.name);
+  try {
+    const { session } = state;
+    const value =
+      scope === 'global'
+        ? GlobalSettings.getGlobalVariable(name)
+        : scope === 'session'
+          ? session.getSessionVariable(name)
+          : (session.getSessionVariable(name) ??
+            GlobalSettings.getGlobalVariable(name));
+    if (value === undefined) {
+      throw new SQLError({ err: 'ER_UNKNOWN_SYSTEM_VARIABLE', args: [name] });
+    }
+    return { kind: 'static', value };
+  } catch (err) {
+    if (!(err instanceof SQLError)) {
+      throw err;
+    }
+    return {
+      kind: 'row',
+      func: () => {
+        throw err;
+      },
+    };
+  }
+}
+
+export function assignHandler(
+  expr: AssignNode,
+  state: CompileState
+): GetValueResult {
+  const { left, right } = expr;
+  if (left.prefix !== '@' || left.members.length > 0) {
+    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+  }
+  const { name } = left;
+  const info = getExprMysqlType(right, state);
+  const collation = getExprCollation(right, state);
+  const operand = getValue(right, state);
+  if (operand.kind === 'static') {
+    const { value } = operand;
+    return {
+      kind: 'row',
+      func: (runState) => {
+        runState.session.setVariable(
+          name,
+          toUserVariable(value, info, collation, runState.session)
+        );
+        return value;
+      },
+    };
+  }
+  const { func } = operand;
+  return {
+    kind: 'row',
+    func: (runState, row) => {
+      const value = func(runState, row);
+      runState.session.setVariable(
+        name,
+        toUserVariable(value, info, collation, runState.session)
+      );
+      return value;
+    },
+  };
+}
+
+export function hexLiteralHandler(expr: LiteralNode): GetValueResult {
+  const digits = expr.value.length % 2 === 1 ? `0${expr.value}` : expr.value;
+  return { kind: 'static', value: Buffer.from(digits, 'hex') };
+}
+
+export function bitLiteralHandler(expr: LiteralNode): GetValueResult {
+  const bytes = Math.ceil(expr.value.length / 8);
+  const bits = expr.value.padStart(bytes * 8, '0');
+  const value = Buffer.alloc(bytes);
+  for (let index = 0; index < bytes; index++) {
+    value[index] = parseInt(bits.slice(index * 8, index * 8 + 8), 2);
+  }
+  return { kind: 'static', value };
+}
+
+export function naturalStringHandler(expr: LiteralNode): GetValueResult {
+  return { kind: 'static', value: unescapeLiteral(expr.value, "'") };
+}

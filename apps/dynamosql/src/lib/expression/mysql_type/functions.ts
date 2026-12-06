@@ -223,9 +223,16 @@ export const aggregateRules: Record<string, FunctionRule> = {
   },
   max: minMaxRule,
   min: minMaxRule,
-  bit_and: bigintRule(21),
-  bit_or: bigintRule(21),
-  bit_xor: bigintRule(21),
+  bit_and: unsignedBigintRule(21),
+  bit_or: unsignedBigintRule(21),
+  bit_xor: unsignedBigintRule(21),
+  group_concat: (_args, state) => {
+    const maxLen = state.session.groupConcatMaxLen;
+    if (maxLen <= 512) {
+      return { type: 'VARCHAR', length: maxLen * 4 };
+    }
+    return { type: 'LONGTEXT', length: maxLen * 64, wireType: 'LONGTEXT' };
+  },
   std: returnsDouble,
   stddev: returnsDouble,
   stddev_pop: returnsDouble,
@@ -977,6 +984,7 @@ export const functionRules: Record<string, FunctionRule> = {
   },
   ifnull: ifnullRule,
   coalesce: coalesceRule,
+  any_value: (args, state) => getExprMysqlType(args[0], state),
   nullif: (args, state) => {
     if (isNullLiteral(args[0])) {
       return { type: 'NULL' };

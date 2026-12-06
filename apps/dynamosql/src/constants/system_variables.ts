@@ -3,6 +3,7 @@ import type { MysqlType } from '../lib/types/value_type';
 export const SYSTEM_VARIABLE_TYPES = {
   COLLATION_CONNECTION: 'VARCHAR',
   DIV_PRECISION_INCREMENT: 'BIGINT',
+  GROUP_CONCAT_MAX_LEN: 'BIGINT',
   SQL_MODE: 'VARCHAR',
   SYSTEM_TIME_ZONE: 'VARCHAR',
   TIME_ZONE: 'VARCHAR',

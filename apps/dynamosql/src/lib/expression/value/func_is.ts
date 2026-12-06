@@ -1,0 +1,146 @@
+import { SQLError } from '../../../error';
+import {
+  convertBigInt,
+  convertNum,
+  convertTruthValue,
+  roundDecimalText,
+} from '../../helpers/sql_conversion';
+import { getExprMysqlType } from '../mysql_type';
+
+import { getValue } from './get_value';
+
+import type { GetValueResult } from '../evaluate';
+import type { CompileState } from './types';
+import type { Binary, Unary } from 'node-sql-parser/build/mysql';
+
+const INT64_MIN = -(2n ** 63n);
+const INT64_MAX = 2n ** 63n - 1n;
+
+type IsTest = (value: unknown) => boolean;
+
+function isTestFor(expr: Binary): IsTest {
+  const { right } = expr;
+  if (
+    'type' in right &&
+    (right.type === 'null' ||
+      (right.type === 'origin' &&
+        String(right.value).toUpperCase() === 'UNKNOWN'))
+  ) {
+    return (value) => value === null;
+  }
+  if ('type' in right && right.type === 'bool' && 'value' in right) {
+    const expected = right.value ? 1 : 0;
+    return (value) => convertTruthValue(value) === expected;
+  }
+  throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+}
+
+function compileIs(
+  expr: Binary,
+  state: CompileState,
+  matched: 0 | 1
+): GetValueResult {
+  const test = isTestFor(expr);
+  const operand = getValue(expr.left, state);
+  if (operand.kind === 'static') {
+    return {
+      kind: 'static',
+      value: test(operand.value) ? matched : 1 - matched,
+    };
+  }
+  const { func } = operand;
+  return {
+    kind: 'row',
+    func: (runState, row) =>
+      test(func(runState, row)) ? matched : 1 - matched,
+  };
+}
+
+export function isOperator(expr: Binary, state: CompileState): GetValueResult {
+  return compileIs(expr, state, 1);
+}
+
+export function isNotOperator(
+  expr: Binary,
+  state: CompileState
+): GetValueResult {
+  return compileIs(expr, state, 0);
+}
+
+function notHandler(expr: Unary, state: CompileState): GetValueResult {
+  const operand = getValue(expr.expr, state);
+  if (operand.kind === 'static') {
+    const truth = convertTruthValue(operand.value);
+    return { kind: 'static', value: truth === null ? null : truth ? 0 : 1 };
+  }
+  const { func } = operand;
+  return {
+    kind: 'row',
+    func: (runState, row) => {
+      const truth = convertTruthValue(func(runState, row));
+      return truth === null ? null : truth ? 0 : 1;
+    },
+  };
+}
+
+function negateHandler(expr: Unary, state: CompileState): GetValueResult {
+  const info = getExprMysqlType(expr, state);
+  if (!info) {
+    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+  }
+  let negate: (value: unknown) => unknown;
+  if (info.type === 'BIGINT') {
+    negate = (value) => {
+      const big = convertBigInt(value);
+      if (big === null) {
+        return null;
+      }
+      const result = -big;
+      if (result < INT64_MIN || result > INT64_MAX) {
+        throw new SQLError({ err: 'ER_DATA_OUT_OF_RANGE' });
+      }
+      return result;
+    };
+  } else {
+    const scale = info.type === 'DECIMAL' ? info.scale : undefined;
+    negate = (value) => {
+      const num = convertNum(value);
+      if (num === null) {
+        return null;
+      }
+      return scale === undefined ? -num : roundDecimalText(-num, scale);
+    };
+  }
+  const operand = getValue(expr.expr, state);
+  if (operand.kind === 'static') {
+    try {
+      return { kind: 'static', value: negate(operand.value) };
+    } catch (err) {
+      if (!(err instanceof SQLError)) {
+        throw err;
+      }
+      return {
+        kind: 'row',
+        func: () => {
+          throw err;
+        },
+      };
+    }
+  }
+  const { func } = operand;
+  return { kind: 'row', func: (runState, row) => negate(func(runState, row)) };
+}
+
+export function unaryHandler(expr: Unary, state: CompileState): GetValueResult {
+  switch (String(expr.operator).toUpperCase()) {
+    case 'NOT':
+    case '!':
+      return notHandler(expr, state);
+    case '-':
+      return negateHandler(expr, state);
+    case '+':
+      return getValue(expr.expr, state);
+    default:
+      throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+  }
+}

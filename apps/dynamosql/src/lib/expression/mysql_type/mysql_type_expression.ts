@@ -70,6 +70,13 @@ const WINDOW_PROMOTION: Partial<Record<MysqlType, MysqlType>> = {
   BIGINT: 'BIGINT',
 };
 
+export function getUsingCharset(value: unknown): string {
+  const suffix = (value as { suffix?: unknown } | undefined)?.suffix;
+  return typeof suffix === 'string'
+    ? suffix.replace(/^USING /i, '').toUpperCase()
+    : '';
+}
+
 function integerLiteralLength(text: string): number {
   const unsigned = text.replace(/^[-+]/, '');
   const digits = unsigned.length;
@@ -393,10 +400,11 @@ function _exprMysqlType(
       return { type: 'NULL' };
     case 'hex_string':
     case 'full_hex_string':
-      return {
-        type: 'VARCHAR',
-        length: String((expr as { value?: unknown }).value ?? '').length / 2,
-      };
+    case 'bit_string': {
+      const digits = String((expr as { value?: unknown }).value ?? '').length;
+      const bytes = Math.ceil(digits / (expr.type === 'bit_string' ? 8 : 2));
+      return { type: 'VARCHAR', length: Math.ceil(bytes / 4) };
+    }
     case 'var': {
       const { prefix, members, name } = expr as Var;
       if (prefix === '@' && members.length === 0) {
@@ -471,6 +479,13 @@ function _exprMysqlType(
     case 'cast': {
       const cast = expr as Cast;
       const target = cast.target[0] as CastTarget | undefined;
+      if (
+        target?.dataType.toUpperCase() === 'BINARY' &&
+        target.length === undefined
+      ) {
+        const operandLength = getExprMysqlType(cast.expr, state)?.length;
+        return { type: 'VARBINARY', length: operandLength ?? 0 };
+      }
       if (target?.dataType.toUpperCase() !== 'CHAR') {
         return targetMysqlType(target);
       }
@@ -521,7 +536,24 @@ function _exprMysqlType(
     }
     case 'function': {
       const fn = expr as FunctionExpr & { returning?: CastTarget };
-      const rule = functionRules[getFunctionName(fn.name).toLowerCase()];
+      const name = getFunctionName(fn.name).toLowerCase();
+      if (name === 'convert' && fn.args?.value?.length === 2) {
+        const [value, datatype] = fn.args.value;
+        return _exprMysqlType(
+          { type: 'cast', expr: value, target: [datatype] },
+          state
+        );
+      }
+      if (name === 'convert' && fn.args?.value?.length === 1) {
+        const [value] = fn.args.value;
+        const charset = getUsingCharset(value);
+        if (charset === 'BINARY') {
+          const operandLength = getExprMysqlType(value, state)?.length;
+          return { type: 'VARBINARY', length: operandLength ?? 0 };
+        }
+        return { type: 'VARCHAR' };
+      }
+      const rule = functionRules[name];
       return rule ? rule(fn.args?.value ?? [], state, fn.returning) : null;
     }
     case 'aggr_func': {
@@ -844,8 +876,10 @@ export function targetMysqlType(
     case 'JSON':
       return { type: 'JSON', length: MAX_JSON_BYTES };
     case 'SIGNED':
+    case 'SIGNED INTEGER':
       return { type: 'BIGINT', length: 21 };
     case 'UNSIGNED':
+    case 'UNSIGNED INTEGER':
       return { type: 'BIGINT', length: 20, unsigned: true };
     case 'DECIMAL':
       return {
@@ -857,9 +891,19 @@ export function targetMysqlType(
         scale: target?.scale ?? 0,
       };
     case 'DOUBLE':
-    case 'FLOAT':
+    case 'DOUBLE PRECISION':
     case 'REAL':
       return { type: 'DOUBLE', length: COMPUTED_DOUBLE_LENGTH };
+    case 'FLOAT':
+      return {
+        type: 'DOUBLE',
+        length: COMPUTED_DOUBLE_LENGTH,
+        wireType: 'FLOAT',
+      };
+    case 'YEAR':
+      return { type: 'YEAR', length: 4, unsigned: true };
+    case 'BINARY':
+      return { type: 'VARBINARY', length: target?.length };
     case 'DATE':
       return { type: 'DATE' };
     case 'DATETIME':
