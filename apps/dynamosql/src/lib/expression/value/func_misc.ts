@@ -191,10 +191,7 @@ function greatestLeastHandler(
     ({ family: argFamily }) => argFamily === 'date' || argFamily === 'datetime'
   );
   const isStringResult =
-    family === 'char' ||
-    family === 'varchar' ||
-    family === 'text' ||
-    to.type === 'LONGTEXT';
+    family === 'char' || family === 'varchar' || family === 'text';
   if (isStringResult && hasDateArg) {
     const dateOnly = !argFamilies.some(
       ({ family: argFamily }) => argFamily === 'datetime'

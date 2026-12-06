@@ -149,7 +149,6 @@ export function compileDocument(
   const family = FAMILY_BY_MYSQL_TYPE[info.type];
   if (
     family === 'json' ||
-    info.type === 'LONGTEXT' ||
     (family !== undefined && TEXT_FAMILIES.has(family))
   ) {
     return compileJsonText(info, fnName, position);

@@ -23,9 +23,7 @@ export function coerceValue(
   if (value === null || value === undefined) {
     return null;
   }
-  const family =
-    FAMILY_BY_MYSQL_TYPE[to.type] ??
-    (to.type === 'MEDIUMTEXT' || to.type === 'LONGTEXT' ? 'text' : undefined);
+  const family = FAMILY_BY_MYSQL_TYPE[to.type];
   if (family && INTEGER_FAMILIES.has(family)) {
     return typeof value === 'bigint' ? value : convertNum(value);
   }
