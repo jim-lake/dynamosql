@@ -1,6 +1,8 @@
 import { COLLATIONS } from '../../constants/mysql';
+import { SQLJson } from '../types/sql_json';
 
 import { foldString, stringCompare } from './collation';
+import { jsonCompare } from './json_compare';
 
 import type { EvaluationState, GetValueResult } from '../expression';
 import type { SourceRow } from '../handler_types';
@@ -52,6 +54,9 @@ export function compareKeyValues(
 ): number {
   if (a === null || b === null) {
     return a === b ? 0 : a === null ? -1 : 1;
+  }
+  if (a instanceof SQLJson && b instanceof SQLJson) {
+    return jsonCompare(a.node, b.node);
   }
   if (typeof a === 'string' && typeof b === 'string') {
     return stringCompare(a, b, collation);

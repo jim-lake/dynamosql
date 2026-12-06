@@ -198,16 +198,16 @@ function avg(expr: AggrFunc, state: CompileState): AccumulatorFactory {
   };
 }
 
-function minMax(
+export function minMaxComparison(
   expr: AggrFunc,
   state: CompileState,
   pickGreater: boolean
-): AccumulatorFactory {
+): {
+  convert: (value: unknown) => unknown;
+  better: (candidate: unknown, best: unknown) => boolean;
+} {
   const info = getExprMysqlType(expr, state);
   const family = MINMAX_FAMILY_BY_TYPE[info.type];
-  const operand = getValue(expr.args.expr, state);
-  const read: RowFunc =
-    operand.kind === 'static' ? () => operand.value : operand.func;
   const { timeZone } = state.session;
   let convert: (value: unknown) => unknown;
   let better: (candidate: unknown, best: unknown) => boolean;
@@ -267,6 +267,18 @@ function minMax(
   } else {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
+  return { convert, better };
+}
+
+function minMax(
+  expr: AggrFunc,
+  state: CompileState,
+  pickGreater: boolean
+): AccumulatorFactory {
+  const { convert, better } = minMaxComparison(expr, state, pickGreater);
+  const operand = getValue(expr.args.expr, state);
+  const read: RowFunc =
+    operand.kind === 'static' ? () => operand.value : operand.func;
   return () => {
     let best: unknown = null;
     return {

@@ -10,6 +10,9 @@ import { getExprMysqlType } from '../mysql_type';
 
 import { getWindowSpecification, isWindowOver, resolveFrame } from './frame';
 import { feedAccumulator, getValue, getValueAsync } from './get_value';
+import { WindowAggregateFunctions } from './windows_aggr';
+import { WindowRankFunctions } from './windows_rank';
+import { WindowValueFunctions } from './windows_value';
 
 import type { SourceRow } from '../../handler_types';
 import type { ExprArgument } from '../collation';
@@ -130,7 +133,12 @@ function sum(
   };
 }
 
-const WindowFunctions: Record<string, WindowFunction> = { sum };
+const WindowFunctions: Record<string, WindowFunction> = {
+  sum,
+  ...WindowAggregateFunctions,
+  ...WindowRankFunctions,
+  ...WindowValueFunctions,
+};
 
 export function compileWindow(
   expr: AggrFunc | FunctionExpr,

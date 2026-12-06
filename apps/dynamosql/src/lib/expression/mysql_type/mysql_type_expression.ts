@@ -194,6 +194,11 @@ const NEVER_NULL_FUNCTIONS: ReadonlySet<string> = new Set([
   'release_all_locks',
   'sleep',
   'row_number',
+  'rank',
+  'dense_rank',
+  'percent_rank',
+  'cume_dist',
+  'ntile',
 ]);
 
 const PROPAGATING_OPERATORS: ReadonlySet<string> = new Set([

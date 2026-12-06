@@ -134,9 +134,20 @@ describe('Select', function () {
   runTests('window_rank_lag.sql', path.join(__dirname, 'window_rank_lag.sql'), {
     verify_field_types: true,
   });
+  runTests('window_rank.sql', path.join(__dirname, 'window_rank.sql'), {
+    verify_field_types: true,
+  });
   runTests('window_lead.sql', path.join(__dirname, 'window_lead.sql'), {
     verify_field_types: true,
   });
+  runTests('window_value.sql', path.join(__dirname, 'window_value.sql'), {
+    verify_field_types: true,
+  });
+  runTests(
+    'window_aggregates.sql',
+    path.join(__dirname, 'window_aggregates.sql'),
+    { verify_field_types: true }
+  );
   runTests(
     'window_lag_lead_types.sql',
     path.join(__dirname, 'window_lag_lead_types.sql'),

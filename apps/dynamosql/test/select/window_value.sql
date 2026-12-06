@@ -1,0 +1,40 @@
+-- Setup test data
+CREATE DATABASE IF NOT EXISTS win_val;
+CREATE TEMPORARY TABLE win_val.wv_t (id INT PRIMARY KEY, grp CHAR(1), v INT);
+INSERT INTO win_val.wv_t VALUES (1, 'a', 10), (2, 'a', 20), (3, 'a', NULL), (4, 'a', 40), (5, 'b', 5), (6, 'b', 7);
+
+-- Test FIRST_VALUE() with the default frame and with PARTITION BY
+SELECT id, FIRST_VALUE(v) OVER (PARTITION BY grp ORDER BY id) AS f FROM win_val.wv_t ORDER BY id;
+SELECT id, FIRST_VALUE(v) OVER (ORDER BY id) AS f FROM win_val.wv_t ORDER BY id;
+SELECT id, FIRST_VALUE(v) OVER () AS f FROM win_val.wv_t ORDER BY id;
+SELECT id, FIRST_VALUE(v) OVER (PARTITION BY grp ORDER BY id DESC) AS f FROM win_val.wv_t ORDER BY id;
+
+-- Test LAST_VALUE() with the default frame and explicit frames
+SELECT id, LAST_VALUE(v) OVER (PARTITION BY grp ORDER BY id) AS l FROM win_val.wv_t ORDER BY id;
+SELECT id, LAST_VALUE(v) OVER (PARTITION BY grp ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS l FROM win_val.wv_t ORDER BY id;
+SELECT id, LAST_VALUE(v) OVER (PARTITION BY grp ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS l FROM win_val.wv_t ORDER BY id;
+SELECT id, LAST_VALUE(v) OVER (PARTITION BY grp ORDER BY id ROWS BETWEEN 1 FOLLOWING AND 2 FOLLOWING) AS l FROM win_val.wv_t ORDER BY id;
+
+-- Test FIRST_VALUE() with sliding frames
+SELECT id, FIRST_VALUE(v) OVER (PARTITION BY grp ORDER BY id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS f FROM win_val.wv_t ORDER BY id;
+SELECT id, FIRST_VALUE(v) OVER (PARTITION BY grp ORDER BY id ROWS BETWEEN 1 FOLLOWING AND 2 FOLLOWING) AS f FROM win_val.wv_t ORDER BY id;
+
+-- Test NTH_VALUE() with the default frame and explicit frames
+SELECT id, NTH_VALUE(v, 1) OVER (PARTITION BY grp ORDER BY id) AS n FROM win_val.wv_t ORDER BY id;
+SELECT id, NTH_VALUE(v, 2) OVER (PARTITION BY grp ORDER BY id) AS n FROM win_val.wv_t ORDER BY id;
+SELECT id, NTH_VALUE(v, 3) OVER (PARTITION BY grp ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS n FROM win_val.wv_t ORDER BY id;
+SELECT id, NTH_VALUE(v, 2) OVER (PARTITION BY grp ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS n FROM win_val.wv_t ORDER BY id;
+SELECT id, NTH_VALUE(v, 9) OVER (PARTITION BY grp ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS n FROM win_val.wv_t ORDER BY id;
+
+-- Test LAG() and LEAD() with defaults, offsets, and NULL values
+SELECT id, LAG(v) OVER (PARTITION BY grp ORDER BY id) AS p FROM win_val.wv_t ORDER BY id;
+SELECT id, LAG(v, 1, -1) OVER (PARTITION BY grp ORDER BY id) AS p, LEAD(v) OVER (PARTITION BY grp ORDER BY id) AS n FROM win_val.wv_t ORDER BY id;
+SELECT id, LAG(v, 2, 0) OVER (ORDER BY id) AS p FROM win_val.wv_t ORDER BY id;
+SELECT id, LEAD(v, 2, 0) OVER (ORDER BY id) AS n FROM win_val.wv_t ORDER BY id;
+SELECT id, LAG(v, 1) OVER (PARTITION BY grp ORDER BY id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS p FROM win_val.wv_t ORDER BY id;
+
+-- Test the value functions combined with ROW_NUMBER() and an aggregate window
+SELECT id, FIRST_VALUE(v) OVER (PARTITION BY grp ORDER BY id) AS f, LAST_VALUE(v) OVER (PARTITION BY grp ORDER BY id) AS l, SUM(v) OVER () AS s FROM win_val.wv_t ORDER BY id;
+
+-- Cleanup
+DROP TEMPORARY TABLE win_val.wv_t;

@@ -49,10 +49,21 @@ export interface Accumulator {
 }
 export type AccumulatorFactory = (state: EvaluationState) => Accumulator;
 
+export interface WindowPosition {
+  index: number;
+  count: number;
+  peerStart: number;
+  peerEnd: number;
+  peerGroup: number;
+}
 export interface WindowAccumulator {
   add(state: EvaluationState, row: SourceRow): void;
   remove(state: EvaluationState, row: SourceRow): void;
-  result(state: EvaluationState, row: SourceRow): unknown;
+  result(
+    state: EvaluationState,
+    row: SourceRow,
+    position: WindowPosition
+  ): unknown;
 }
 export type WindowAccumulatorFactory = (
   state: EvaluationState

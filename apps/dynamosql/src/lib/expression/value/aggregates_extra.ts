@@ -70,6 +70,28 @@ function roundHalfEven(value: number): number {
   return floor % 2 === 0 ? floor : floor + 1;
 }
 
+export function createBitReader(
+  expr: AggrFunc,
+  state: CompileState
+): (runState: EvaluationState, row: SourceRow) => bigint | null {
+  const argType = getExprMysqlType(expr.args.expr, state).type;
+  const arg = getValue(expr.args.expr, state);
+  function toBits(value: unknown): bigint | null {
+    const num = convertNum(value);
+    if (num === null) {
+      return null;
+    }
+    const whole =
+      argType === 'DECIMAL'
+        ? Math.sign(num) * Math.round(Math.abs(num))
+        : roundHalfEven(num);
+    return BigInt.asUintN(64, BigInt(whole));
+  }
+  return arg.kind === 'static'
+    ? () => toBits(arg.value)
+    : (runState, row) => toBits(arg.func(runState, row));
+}
+
 function bitAggregate(
   expr: AggrFunc,
   state: CompileState,
@@ -78,22 +100,7 @@ function bitAggregate(
 ): AccumulatorFactory {
   rejectDistinctOrOrder(expr);
   getExprMysqlType(expr, state);
-  const argType = getExprMysqlType(expr.args.expr, state).type;
-  const arg = getValue(expr.args.expr, state);
-  function roundToBits(num: number): number {
-    if (argType === 'DECIMAL') {
-      return Math.sign(num) * Math.round(Math.abs(num));
-    }
-    return roundHalfEven(num);
-  }
-  function toBits(value: unknown): bigint | null {
-    const num = convertNum(value);
-    return num === null ? null : BigInt.asUintN(64, BigInt(roundToBits(num)));
-  }
-  const readBits: (runState: EvaluationState, row: SourceRow) => bigint | null =
-    arg.kind === 'static'
-      ? () => toBits(arg.value)
-      : (runState, row) => toBits(arg.func(runState, row));
+  const readBits = createBitReader(expr, state);
   return () => {
     let total = identity;
     return {

@@ -69,12 +69,13 @@ export async function* windowStage(
         }
         return 0;
       });
-      const peers: { start: number; end: number }[] = [];
+      const peers: { start: number; end: number; group: number }[] = [];
       let start = 0;
+      let group = -1;
       for (const [index, entry] of entries.entries()) {
         const previous = entries[index - 1];
         if (
-          previous &&
+          !previous ||
           !orderKeys.every(
             (key, keyIndex) =>
               compareKeyValues(
@@ -85,8 +86,9 @@ export async function* windowStage(
           )
         ) {
           start = index;
+          group++;
         }
-        peers.push({ start, end: index });
+        peers.push({ start, end: index, group });
         for (let back = index - 1; back >= start; back--) {
           const peer = peers[back];
           if (peer) {
@@ -120,7 +122,7 @@ export async function* windowStage(
         let first = 0;
         let next = 0;
         for (const [index, entry] of entries.entries()) {
-          const peer = peers[index] ?? { start: index, end: index };
+          const peer = peers[index] ?? { start: index, end: index, group: 0 };
           const lo = Math.min(
             Math.max(bound(frame.start, index, peer, true), 0),
             count
@@ -151,7 +153,13 @@ export async function* windowStage(
             next++;
           }
           entry.row.windowValues ??= [];
-          entry.row.windowValues[slot] = accumulator.result(state, entry.row);
+          entry.row.windowValues[slot] = accumulator.result(state, entry.row, {
+            index,
+            count,
+            peerStart: peer.start,
+            peerEnd: peer.end,
+            peerGroup: peer.group,
+          });
         }
       }
     }

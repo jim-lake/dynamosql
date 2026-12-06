@@ -249,6 +249,25 @@ export const functionRules: Record<string, FunctionRule | undefined> = {
   isnull: numeric,
   not: numeric,
   sleep: numeric,
+  row_number: numeric,
+  rank: numeric,
+  dense_rank: numeric,
+  percent_rank: numeric,
+  cume_dist: numeric,
+  ntile: numeric,
+  first_value: (args, state, collate) => collate(args.slice(0, 1), state),
+  last_value: (args, state, collate) => collate(args.slice(0, 1), state),
+  nth_value: (args, state, collate) => collate(args.slice(0, 1), state),
+  lag: (args, state, collate) =>
+    collate(
+      args.filter((_arg, index) => index !== 1),
+      state
+    ),
+  lead: (args, state, collate) =>
+    collate(
+      args.filter((_arg, index) => index !== 1),
+      state
+    ),
   get_lock: numeric,
   release_lock: numeric,
   is_free_lock: numeric,
