@@ -95,7 +95,7 @@ export async function insertRowList(
       is_ignore,
       single_row,
     } = params;
-    const { primary_key } = await getTableInfo({
+    const { primary_key, column_list } = await getTableInfo({
       dynamodb,
       database,
       table,
@@ -181,6 +181,7 @@ export async function insertRowList(
         set,
         existing: entry.cur,
         inserted: row,
+        columns: column_list,
         isIgnore: is_ignore,
       });
       for (const { column: name, value } of values) {

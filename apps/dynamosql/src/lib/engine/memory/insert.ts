@@ -85,6 +85,7 @@ export async function insertRowList(
         set: on_duplicate_update,
         existing: old_row,
         inserted: row,
+        columns: data.column_list,
         isIgnore: is_ignore,
       });
       const new_row: CellRow = { ...old_row };

@@ -38,9 +38,7 @@ function compileOperands(
   state: CompileState,
   compute: (values: unknown[]) => unknown
 ): GetValueResult {
-  if (!getExprMysqlType(expr, state)) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
+  getExprMysqlType(expr, state);
   const operands = (expr.args?.value ?? []).map((arg) => getValue(arg, state));
   const staticValues = operands.flatMap((operand) =>
     operand.kind === 'static' ? [operand.value] : []
@@ -152,7 +150,7 @@ function formatHandler(
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
   const numInfo = getExprMysqlType(expr.args.value[0], state);
-  const numFamily = numInfo ? FAMILY_BY_MYSQL_TYPE[numInfo.type] : undefined;
+  const numFamily = FAMILY_BY_MYSQL_TYPE[numInfo.type];
   const exact =
     numFamily === 'decimal' ||
     (numFamily !== undefined && INTEGER_FAMILIES.has(numFamily));

@@ -10,7 +10,6 @@ import { getExprMysqlType } from '../mysql_type';
 import { getValue } from './get_value';
 
 import type { GetValueResult } from '../evaluate';
-import type { MysqlTypeInfo } from '../mysql_type';
 import type {
   CompileState,
   FunctionHandler,
@@ -22,14 +21,6 @@ const INT64_MIN = -(2n ** 63n);
 const INT64_MAX = 2n ** 63n - 1n;
 const UINT64_MAX = 2n ** 64n - 1n;
 const BIGINT_SHIFT_LIMIT = 20;
-
-function requireType(expr: unknown, state: CompileState): MysqlTypeInfo {
-  const info = getExprMysqlType(expr, state);
-  if (!info) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
-  return info;
-}
 
 function foldStatic(compute: () => unknown): GetValueResult {
   try {
@@ -128,7 +119,7 @@ function numericUnary(
   compute: (value: number) => unknown
 ): GetValueResult {
   assertArgCount(expr, 1);
-  requireType(expr, state);
+  getExprMysqlType(expr, state);
   return compileUnary(getValue(expr.args.value[0], state), convertNum, compute);
 }
 
@@ -157,7 +148,7 @@ function roundHalfEven(value: number): number {
 
 function absHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 1);
-  const info = requireType(expr, state);
+  const info = getExprMysqlType(expr, state);
   const operand = getValue(expr.args.value[0], state);
   if (info.type === 'BIGINT') {
     const max = info.unsigned ? UINT64_MAX : INT64_MAX;
@@ -178,13 +169,13 @@ function compileIntegerRounding(
   roundTo: (value: number) => number
 ): GetValueResult {
   assertArgCount(expr, 1);
-  const info = requireType(expr, state);
+  const info = getExprMysqlType(expr, state);
   const operand = getValue(expr.args.value[0], state);
   if (info.type !== 'BIGINT') {
     return compileUnary(operand, convertNum, roundTo);
   }
   const argInfo = getExprMysqlType(expr.args.value[0], state);
-  if (argInfo?.type === 'DECIMAL') {
+  if (argInfo.type === 'DECIMAL') {
     return compileUnary(operand, convertNum, (value: number) =>
       BigInt(roundTo(value))
     );
@@ -194,7 +185,7 @@ function compileIntegerRounding(
 
 function roundHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 1, 2);
-  const info = requireType(expr, state);
+  const info = getExprMysqlType(expr, state);
   const operand = getValue(expr.args.value[0], state);
   const digits: SyncGetValueResult =
     expr.args.value.length === 2
@@ -268,7 +259,7 @@ function roundHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
 
 function modHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 2);
-  const info = requireType(expr, state);
+  const info = getExprMysqlType(expr, state);
   const failOnZero = state.isWrite === true && state.session.strictMode;
   const left = getValue(expr.args.value[0], state);
   const right = getValue(expr.args.value[1], state);
@@ -307,7 +298,7 @@ function modHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
 
 function powHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 2);
-  requireType(expr, state);
+  getExprMysqlType(expr, state);
   const left = getValue(expr.args.value[0], state);
   const right = getValue(expr.args.value[1], state);
   return compileBinary(left, right, convertNum, convertNum, (base, exponent) =>
@@ -329,7 +320,7 @@ export const MathBasicFunctions: Record<string, FunctionHandler> = {
   sign: (expr, state) => numericUnary(expr, state, Math.sign),
   pi: (expr, state) => {
     assertArgCount(expr, 0);
-    requireType(expr, state);
+    getExprMysqlType(expr, state);
     return { kind: 'static', value: Math.PI };
   },
   degrees: (expr, state) =>

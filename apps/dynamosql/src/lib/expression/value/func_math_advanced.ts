@@ -21,9 +21,6 @@ function compileArgs(
   compute: (values: unknown[]) => unknown
 ): GetValueResult {
   assertArgCount(expr, min, max);
-  if (!getExprMysqlType(expr, state)) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
   const args = expr.args.value.map((arg) => getValue(arg, state));
   const staticValues = args.flatMap((arg) =>
     arg.kind === 'static' ? [arg.value] : []
@@ -141,9 +138,6 @@ export const MathAdvancedFunctions: Record<string, FunctionHandler> = {
   truncate: (expr, state) => {
     assertArgCount(expr, 2);
     const info = getExprMysqlType(expr, state);
-    if (!info) {
-      throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-    }
     if (info.type === 'BIGINT') {
       return compileArgs(expr, state, 2, 2, ([value, places]) => {
         const big = convertBigInt(value);

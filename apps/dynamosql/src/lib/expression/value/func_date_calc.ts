@@ -112,9 +112,7 @@ function compileOperands(
   operands: Operand[],
   compute: (values: unknown[]) => unknown
 ): GetValueResult {
-  if (!getExprMysqlType(expr, state)) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
+  getExprMysqlType(expr, state);
   const values: unknown[] = [];
   const rowOperands: RowOperand[] = [];
   for (const [index, operand] of operands.entries()) {
@@ -206,9 +204,6 @@ function dateArithmeticHandler(
 ): GetValueResult {
   assertArgCount(expr, 2);
   const info = getExprMysqlType(expr, state);
-  if (!info) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
   const [dateExpr, second] = expr.args.value;
   if (second === undefined) {
     throw new SQLError({ err: 'ER_PARSE_ERROR' });
@@ -221,7 +216,7 @@ function dateArithmeticHandler(
   const unit = interval ? interval.unit : 'day';
   const amountExpr = interval ? interval.expr : second;
   const { timeZone } = state.session;
-  const baseType = getExprMysqlType(dateExpr, state)?.type ?? 'NULL';
+  const baseType = getExprMysqlType(dateExpr, state).type;
   const isTemporalBase = TEMPORAL_TYPES.includes(baseType);
   const isString = info.type === 'CHAR' || info.type === 'VARCHAR';
   return compileOperands(

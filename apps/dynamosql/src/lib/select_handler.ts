@@ -31,7 +31,6 @@ import type { ColumnDef, OrderBySpec, SourceMap, TableInfoMap } from './engine';
 import type {
   AggregateRegistration,
   EvaluationState,
-  SubqueryTypes,
   SubqueryValues,
   WindowRegistration,
 } from './expression';
@@ -112,8 +111,7 @@ function _isPlainNode(value: unknown): value is PlainNode {
 async function _collectScalarSubqueries(
   expr: unknown,
   params: InternalQueryParams,
-  values: SubqueryValues,
-  types: SubqueryTypes
+  values: SubqueryValues
 ): Promise<void> {
   if (!_isPlainNode(expr) || expr.type !== 'binary_expr') {
     return;
@@ -139,14 +137,16 @@ async function _collectScalarSubqueries(
           sqlMessage: 'Subquery returns more than 1 row',
         });
       }
-      values.set(operand, rows[0]?.[0] ?? null);
       const [firstColumn] = queryColumns;
-      types.set(
-        operand,
-        firstColumn ? getExprMysqlType(firstColumn.expr, state) : null
-      );
+      if (!firstColumn) {
+        throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+      }
+      values.set(operand, {
+        value: rows[0]?.[0] ?? null,
+        type: getExprMysqlType(firstColumn.expr, state),
+      });
     } else {
-      await _collectScalarSubqueries(operand, params, values, types);
+      await _collectScalarSubqueries(operand, params, values);
     }
   }
 }
@@ -173,20 +173,9 @@ async function _iterQuery(
     ast.from = null;
   }
   const subqueryValues: SubqueryValues = new Map();
-  const subqueryTypes: SubqueryTypes = new Map();
-  await _collectScalarSubqueries(
-    ast.where,
-    params,
-    subqueryValues,
-    subqueryTypes
-  );
+  await _collectScalarSubqueries(ast.where, params, subqueryValues);
   if (ast.type === 'select') {
-    await _collectScalarSubqueries(
-      ast.having,
-      params,
-      subqueryValues,
-      subqueryTypes
-    );
+    await _collectScalarSubqueries(ast.having, params, subqueryValues);
   }
 
   const current_database = session.getCurrentDatabase();
@@ -217,7 +206,6 @@ async function _iterQuery(
     requestSets,
     columnRefMap,
     subqueryValues,
-    subqueryTypes,
     iterOrder,
   });
 }
@@ -231,7 +219,6 @@ interface EvaluateReturnParams {
   requestSets: Map<From, Set<string>>;
   columnRefMap: Map<ColumnRef, ColumnRefInfo>;
   subqueryValues: SubqueryValues;
-  subqueryTypes: SubqueryTypes;
   iterOrder: OrderBySpec | undefined;
 }
 const COMPUTED_STRING_TYPES = new Set<MysqlType>([
@@ -253,7 +240,6 @@ async function _evaluateReturn(
     columnRefMap,
     tableInfoMap,
     subqueryValues,
-    subqueryTypes,
     iterOrder,
   } = params;
   for (const [ref, info] of columnRefMap) {
@@ -317,7 +303,6 @@ async function _evaluateReturn(
     columnRefMap,
     tableInfoMap,
     subqueryValues,
-    subqueryTypes,
     signal,
   };
   const blockState: EvaluationState = { ...state, aggregates, windows };
@@ -370,7 +355,7 @@ async function _evaluateReturn(
     return {
       position,
       result: position === null ? compileAsync(expr, blockState) : null,
-      type: info?.type === 'DECIMAL' ? 'number' : undefined,
+      type: info.type === 'DECIMAL' ? 'number' : undefined,
       collation:
         column?.result.collation ??
         getExprCollation(column?.expr ?? expr, state),

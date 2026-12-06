@@ -86,13 +86,13 @@ function argWidth(
   }
   const info = getExprMysqlType(arg, state);
   const largeBytes =
-    info && arg?.type === 'column_ref'
+    arg?.type === 'column_ref'
       ? LARGE_RESULT_BYTES[fn]?.[info.type]
       : undefined;
   if (largeBytes !== undefined) {
     return { type: 'LONGTEXT', length: largeBytes };
   }
-  const inputBinary = info !== null && BINARY_TYPES.has(info.type);
+  const inputBinary = BINARY_TYPES.has(info.type);
   const width = concatPartLength(info) ?? 0;
   const chars = inputBinary ? width : width / CHAR_BYTES;
   const bytes = inputBinary ? chars : chars * CHAR_BYTES;

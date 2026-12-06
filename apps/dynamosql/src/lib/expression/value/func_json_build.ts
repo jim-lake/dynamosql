@@ -2,6 +2,7 @@ import { FAMILY_BY_MYSQL_TYPE } from '../../../constants/mysql_type';
 import { SQLError } from '../../../error';
 import { assertArgCount } from '../../helpers/arg_count';
 import { SQLJson } from '../../types/sql_json';
+import { getExprMysqlType } from '../mysql_type';
 
 import {
   TEXT_FAMILIES,
@@ -10,7 +11,6 @@ import {
   compileJsonArgs,
   compileJsonText,
   compileNode,
-  requireMysqlType,
 } from './func_json_common';
 
 import type { GetValueResult } from '../evaluate';
@@ -31,7 +31,7 @@ function jsonObjectHandler(
   }
   const { timeZone } = state.session;
   const converters = args.map((arg) =>
-    compileNode(requireMysqlType(arg, state), timeZone)
+    compileNode(getExprMysqlType(arg, state), timeZone)
   );
   return compileJsonArgs(args, state, (values) => {
     if (values.some((value, index) => index % 2 === 0 && value === null)) {
@@ -54,7 +54,7 @@ function jsonQuoteHandler(
 ): GetValueResult {
   assertArgCount(expr, 1, 1);
   const args = expr.args.value;
-  const family = FAMILY_BY_MYSQL_TYPE[requireMysqlType(args[0], state).type];
+  const family = FAMILY_BY_MYSQL_TYPE[getExprMysqlType(args[0], state).type];
   const is_text = family !== undefined && TEXT_FAMILIES.has(family);
   return compileJsonArgs(args, state, ([value]) => {
     if (value === null) {
@@ -73,7 +73,7 @@ function jsonUnquoteHandler(
 ): GetValueResult {
   assertArgCount(expr, 1, 1);
   const args = expr.args.value;
-  const info = requireMysqlType(args[0], state);
+  const info = getExprMysqlType(args[0], state);
   const family = FAMILY_BY_MYSQL_TYPE[info.type];
   const is_json = family === 'json';
   const is_text = family !== undefined && TEXT_FAMILIES.has(family);
@@ -109,7 +109,7 @@ function jsonPrettyHandler(
   assertArgCount(expr, 1, 1);
   const args = expr.args.value;
   const toDoc = compileDocument(
-    requireMysqlType(args[0], state),
+    getExprMysqlType(args[0], state),
     'json_pretty',
     1
   );
@@ -126,7 +126,7 @@ function jsonMergeHandler(
     assertArgCount(expr, 2, Infinity);
     const args = expr.args.value;
     const converters = args.map((arg, index) =>
-      compileDocument(requireMysqlType(arg, state), fnName, index + 1)
+      compileDocument(getExprMysqlType(arg, state), fnName, index + 1)
     );
     return compileJsonArgs(args, state, (values) => {
       if (values.some((value) => value === null)) {

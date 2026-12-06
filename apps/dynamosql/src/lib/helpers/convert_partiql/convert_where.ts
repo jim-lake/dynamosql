@@ -80,7 +80,7 @@ export function convertValueExpression(
   let value: string | number | boolean | null = null;
 
   if (isSelectSubquery(expr) && state.subqueryValues?.has(expr)) {
-    const subquery = state.subqueryValues.get(expr);
+    const subquery = state.subqueryValues.get(expr)?.value;
     if (typeof subquery === 'number' || subquery === null) {
       value = subquery;
     } else {

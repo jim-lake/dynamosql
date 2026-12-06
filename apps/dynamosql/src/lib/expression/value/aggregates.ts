@@ -20,9 +20,6 @@ function sum(expr: AggrFunc, state: CompileState): AccumulatorFactory {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
   const info = getExprMysqlType(expr, state);
-  if (!info) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
   const arg = getValue(expr.args.expr, state);
   if (expr.args.distinct) {
     const keyOf = createDistinctKey([expr.args.expr], state);
@@ -57,7 +54,7 @@ function sum(expr: AggrFunc, state: CompileState): AccumulatorFactory {
       };
     };
   }
-  if (getExprMysqlType(expr.args.expr, state)?.type === 'BIGINT') {
+  if (getExprMysqlType(expr.args.expr, state).type === 'BIGINT') {
     const constantInt = arg.kind === 'static' ? convertBigInt(arg.value) : null;
     const readInt: (
       runState: EvaluationState,

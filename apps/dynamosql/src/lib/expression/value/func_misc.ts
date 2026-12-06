@@ -174,9 +174,6 @@ function greatestLeastHandler(
 ): GetValueResult {
   assertArgCount(expr, 2, Infinity);
   const to = getExprMysqlType(expr, state);
-  if (!to) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
   if (to.type === 'NULL') {
     return { kind: 'static', value: null };
   }
@@ -188,7 +185,7 @@ function greatestLeastHandler(
 
   const argFamilies = argExprs.map((arg) => {
     const info = getExprMysqlType(arg, state);
-    return { info, family: info ? FAMILY_BY_MYSQL_TYPE[info.type] : undefined };
+    return { info, family: FAMILY_BY_MYSQL_TYPE[info.type] };
   });
   const hasDateArg = argFamilies.some(
     ({ family: argFamily }) => argFamily === 'date' || argFamily === 'datetime'
@@ -208,13 +205,13 @@ function greatestLeastHandler(
         ) {
           return 6;
         }
-        return argFamily === 'date' ? 0 : (info?.scale ?? 0);
+        return argFamily === 'date' ? 0 : (info.scale ?? 0);
       })
     );
     const readers = argFamilies.map(({ info, family: argFamily }) => {
       const numeric =
         argFamily !== undefined && NUMERIC_FAMILIES.has(argFamily);
-      const rawDecimals = info?.type === 'DECIMAL' ? info.scale : undefined;
+      const rawDecimals = info.type === 'DECIMAL' ? info.scale : undefined;
       return (value: unknown): { time: number; text: string } | null => {
         const datetime = convertDateTime({
           value,
@@ -376,9 +373,7 @@ function anyValueHandler(
   state: CompileState
 ): GetValueResult {
   assertArgCount(expr, 1);
-  if (!getExprMysqlType(expr, state)) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
+  getExprMysqlType(expr, state);
   return getValue(expr.args.value[0], state);
 }
 

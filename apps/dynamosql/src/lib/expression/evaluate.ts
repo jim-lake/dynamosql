@@ -23,7 +23,6 @@ export interface EvaluationState {
   tableInfoMap?: TableInfoMap;
   insertRow?: Record<string, unknown>;
   subqueryValues?: SubqueryValues;
-  subqueryTypes?: SubqueryTypes;
   isWrite?: boolean;
   isIgnore?: boolean;
   isImplicitGroup?: boolean;
@@ -102,8 +101,10 @@ export interface SelectSubquery {
 export function isSelectSubquery(expr: unknown): expr is SelectSubquery {
   return typeof expr === 'object' && expr !== null && 'ast' in expr;
 }
-export type SubqueryValues = Map<SelectSubquery, unknown>;
-export type SubqueryTypes = Map<SelectSubquery, MysqlTypeInfo | null>;
+export type SubqueryValues = Map<
+  SelectSubquery,
+  { value: unknown; type: MysqlTypeInfo }
+>;
 
 const LITERAL_ESCAPES: Record<string, string> = {
   '0': '\0',

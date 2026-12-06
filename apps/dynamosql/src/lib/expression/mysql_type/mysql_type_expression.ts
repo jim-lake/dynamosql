@@ -9,6 +9,7 @@ import {
   TEMPORAL_TEXT_CHARS,
 } from '../../../constants/mysql_type';
 import { SYSTEM_VARIABLE_TYPES } from '../../../constants/system_variables';
+import { SQLError } from '../../../error';
 import { getFunctionName } from '../../helpers/ast_helper';
 import { integerDigits, integerInfo } from '../../helpers/merge_types';
 import { isSelectSubquery } from '../evaluate';
@@ -126,10 +127,10 @@ export interface CastTarget {
 export function getExprMysqlType(
   expr: unknown,
   state: EvaluationState
-): MysqlTypeInfo | null {
+): MysqlTypeInfo {
   const info = _exprMysqlType(expr, state);
   if (!info) {
-    return null;
+    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
   const collate = (expr as { collate?: unknown } | null)?.collate;
   const typed: MysqlTypeInfo =
@@ -328,7 +329,7 @@ function _exprMysqlType(
   state: EvaluationState
 ): MysqlTypeInfo | null {
   if (isSelectSubquery(expr)) {
-    return state.subqueryTypes?.get(expr) ?? null;
+    return state.subqueryValues?.get(expr)?.type ?? null;
   }
   if (typeof expr !== 'object' || expr === null || !('type' in expr)) {
     return null;
@@ -382,7 +383,7 @@ function _exprMysqlType(
       if (operator !== '-') {
         return info;
       }
-      if (!info || info.type === 'NULL') {
+      if (info.type === 'NULL') {
         return { type: 'DOUBLE', precision: NULL_DOUBLE_WIDTH, scale: 0 };
       }
       if (TEMPORAL_TYPES.has(info.type)) {
@@ -402,6 +403,16 @@ function _exprMysqlType(
     }
     case 'null':
       return { type: 'NULL' };
+    case 'interval':
+      return { type: 'INTERVAL' };
+    case 'natural_string':
+      return {
+        type: 'VARCHAR',
+        length:
+          'value' in expr
+            ? Array.from(String(expr.value)).length * 4
+            : undefined,
+      };
     case 'hex_string':
     case 'full_hex_string':
     case 'bit_string': {
@@ -440,7 +451,10 @@ function _exprMysqlType(
       }
       const varName = String(members[0] ?? name).toUpperCase();
       if (!(varName in SYSTEM_VARIABLE_TYPES)) {
-        return null;
+        throw new SQLError({
+          err: 'ER_UNKNOWN_SYSTEM_VARIABLE',
+          args: [String(members[0] ?? name)],
+        });
       }
       const declared =
         SYSTEM_VARIABLE_TYPES[varName as keyof typeof SYSTEM_VARIABLE_TYPES];
@@ -461,10 +475,6 @@ function _exprMysqlType(
         .filter((result) => !isNullLiteral(result));
       if (results.length === 0) {
         return { type: 'NULL' };
-      }
-      const types = results.map((result) => getExprMysqlType(result, state));
-      if (types.some((info) => !info)) {
-        return null;
       }
       if (results.every(isOversizedBigintLiteral)) {
         return { type: 'BIGINT' };
@@ -487,7 +497,7 @@ function _exprMysqlType(
         target?.dataType.toUpperCase() === 'BINARY' &&
         target.length === undefined
       ) {
-        const operandLength = getExprMysqlType(cast.expr, state)?.length;
+        const operandLength = getExprMysqlType(cast.expr, state).length;
         return { type: 'VARBINARY', length: operandLength ?? 0 };
       }
       if (target?.dataType.toUpperCase() !== 'CHAR') {
@@ -497,27 +507,25 @@ function _exprMysqlType(
       if (target.length !== undefined) {
         return { type: 'VARCHAR', length: target.length * 4 };
       }
-      if (operand?.type === 'NULL') {
+      if (operand.type === 'NULL') {
         return { type: 'VARCHAR', length: 0 };
       }
-      const temporalChars = operand
-        ? TEMPORAL_TEXT_CHARS[operand.type]
-        : undefined;
-      if (operand && temporalChars !== undefined) {
+      const temporalChars = TEMPORAL_TEXT_CHARS[operand.type];
+      if (temporalChars !== undefined) {
         const fsp = operand.scale ?? 0;
         return {
           type: 'VARCHAR',
           length: (temporalChars + (fsp > 0 ? fsp + 1 : 0)) * 4,
         };
       }
-      if (operand?.type === 'JSON') {
+      if (operand.type === 'JSON') {
         return { type: 'LONGTEXT', length: MAX_LONGBLOB_BYTES };
       }
-      if (operand?.type === 'DOUBLE') {
+      if (operand.type === 'DOUBLE') {
         return { type: 'VARCHAR', length: MAX_DOUBLE_CHARS * 4 };
       }
       if (
-        operand?.type === 'DECIMAL' &&
+        operand.type === 'DECIMAL' &&
         operand.precision !== undefined &&
         operand.scale !== undefined
       ) {
@@ -525,17 +533,17 @@ function _exprMysqlType(
         return { type: 'VARCHAR', length: width * 4 };
       }
       if (
-        operand?.type !== undefined &&
         INTEGER_COLUMN_LENGTH[operand.type] !== undefined &&
         operand.length !== undefined
       ) {
         return { type: 'VARCHAR', length: operand.length * 4 };
       }
-      const isStringOperand =
-        operand?.type === 'VARCHAR' || operand?.type === 'CHAR';
       return {
         type: 'VARCHAR',
-        length: isStringOperand ? operand.length : undefined,
+        length:
+          operand.type === 'VARCHAR' || operand.type === 'CHAR'
+            ? operand.length
+            : undefined,
       };
     }
     case 'function': {
@@ -552,7 +560,7 @@ function _exprMysqlType(
         const [value] = fn.args.value;
         const charset = getUsingCharset(value);
         if (charset === 'BINARY') {
-          const operandLength = getExprMysqlType(value, state)?.length;
+          const operandLength = getExprMysqlType(value, state).length;
           return { type: 'VARBINARY', length: operandLength ?? 0 };
         }
         return { type: 'VARCHAR' };
@@ -609,19 +617,16 @@ function _binaryMysqlType(
   }
   if (isNullLiteral(expr.left) || isNullLiteral(expr.right)) {
     const other = isNullLiteral(expr.left) ? rawRight : rawLeft;
-    if (other?.type === 'DOUBLE') {
+    if (other.type === 'DOUBLE') {
       return { type: 'DOUBLE' };
     }
     const scale =
       op === '/'
         ? state.session.divPrecisionIncrement
-        : other?.type === 'DECIMAL'
+        : other.type === 'DECIMAL'
           ? (other.scale ?? 0)
           : 0;
     return { type: 'DOUBLE', precision: NULL_DOUBLE_WIDTH, scale };
-  }
-  if (!rawLeft || !rawRight) {
-    return null;
   }
   const left = _temporalAsNumber(rawLeft);
   const right = _temporalAsNumber(rawRight);
@@ -711,10 +716,10 @@ function _temporalAsNumber(info: MysqlTypeInfo): MysqlTypeInfo {
 
 function _integerOperatorLength(
   op: string,
-  left: MysqlTypeInfo | null,
-  right: MysqlTypeInfo | null
+  left: MysqlTypeInfo,
+  right: MysqlTypeInfo
 ): number | undefined {
-  if (left?.length === undefined || right?.length === undefined) {
+  if (left.length === undefined || right.length === undefined) {
     return undefined;
   }
   if (op === '*') {
@@ -738,17 +743,14 @@ function isIntervalExpr(expr: unknown): expr is Interval {
 
 export function intervalArithmeticType(
   interval: Interval,
-  base: MysqlTypeInfo | null,
+  base: MysqlTypeInfo,
   state: EvaluationState
-): MysqlTypeInfo | null {
-  if (!base) {
-    return null;
-  }
+): MysqlTypeInfo {
   const value = getExprMysqlType(interval.expr, state);
   const valueScale =
     interval.unit === 'microsecond'
       ? 6
-      : interval.unit !== 'second' || !value
+      : interval.unit !== 'second'
         ? 0
         : value.type === 'DECIMAL'
           ? Math.min(value.scale ?? 0, 6)
@@ -830,8 +832,8 @@ function _columnRefMysqlType(
   state: EvaluationState
 ): MysqlTypeInfo | null {
   const refInfo = state.columnRefMap?.get(expr);
-  if (refInfo?.resultIndex !== undefined) {
-    return refInfo.column ? getExprMysqlType(refInfo.column.expr, state) : null;
+  if (refInfo?.resultIndex !== undefined && refInfo.column) {
+    return getExprMysqlType(refInfo.column.expr, state);
   }
   if (!refInfo?.from) {
     return null;

@@ -1,6 +1,7 @@
 import { SQLError } from '../../../error';
 import { assertArgCount } from '../../helpers/arg_count';
 import { SQLJson } from '../../types/sql_json';
+import { getExprMysqlType } from '../mysql_type';
 
 import {
   _arrayIndex,
@@ -8,7 +9,6 @@ import {
   compileDocument,
   compileJsonArgs,
   compileNodeConverters,
-  requireMysqlType,
 } from './func_json_common';
 
 import type { GetValueResult } from '../evaluate';
@@ -30,8 +30,8 @@ function modifyHandler(fnName: string, mode: AssignMode): FunctionHandler {
         args: [fnName.toUpperCase()],
       });
     }
-    requireMysqlType(expr, state);
-    const toDoc = compileDocument(requireMysqlType(args[0], state), fnName, 1);
+    getExprMysqlType(expr, state);
+    const toDoc = compileDocument(getExprMysqlType(args[0], state), fnName, 1);
     const toNodes = compileNodeConverters(args, state, 2);
     return compileJsonArgs(args, state, (values) => {
       const hasNullPath = values.some(
@@ -58,9 +58,9 @@ function removeHandler(
 ): GetValueResult {
   assertArgCount(expr, 2, Infinity);
   const args = expr.args.value;
-  requireMysqlType(expr, state);
+  getExprMysqlType(expr, state);
   const toDoc = compileDocument(
-    requireMysqlType(args[0], state),
+    getExprMysqlType(args[0], state),
     'json_remove',
     1
   );

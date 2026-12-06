@@ -51,9 +51,6 @@ export function createDistinctKey(
     const read: RowFunc =
       operand.kind === 'static' ? () => operand.value : operand.func;
     const info = getExprMysqlType(arg, state);
-    if (!info) {
-      throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-    }
     const family = FAMILY_BY_MYSQL_TYPE[info.type];
     let toKey: (value: unknown) => string | null;
     if (family && INTEGER_FAMILIES.has(family)) {
@@ -146,9 +143,6 @@ function count(expr: AggrFunc, state: CompileState): AccumulatorFactory {
 
 function avg(expr: AggrFunc, state: CompileState): AccumulatorFactory {
   const info = getExprMysqlType(expr, state);
-  if (!info) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
   const scale = info.type === 'DECIMAL' ? info.scale : undefined;
   const operand = getValue(expr.args.expr, state);
   const constant = operand.kind === 'static' ? convertNum(operand.value) : null;
@@ -210,9 +204,6 @@ function minMax(
   pickGreater: boolean
 ): AccumulatorFactory {
   const info = getExprMysqlType(expr, state);
-  if (!info) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
   const family = MINMAX_FAMILY_BY_TYPE[info.type];
   const operand = getValue(expr.args.expr, state);
   const read: RowFunc =

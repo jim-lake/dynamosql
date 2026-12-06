@@ -66,7 +66,7 @@ function eltRule(args: unknown[], state: EvaluationState): MysqlTypeInfo {
 
 function makeSetRule(args: unknown[], state: EvaluationState): MysqlTypeInfo {
   const elements = args.slice(1).map((arg) => getExprMysqlType(arg, state));
-  if (elements.every((info) => info?.type === 'NULL')) {
+  if (elements.every((info) => info.type === 'NULL')) {
     return { type: 'VARBINARY', length: elements.length - 1 };
   }
   const lengths = elements.map(concatPartLength);
@@ -106,16 +106,16 @@ function insertRule(args: unknown[], state: EvaluationState): MysqlTypeInfo {
   const strInfo = getExprMysqlType(strArg, state);
   const newInfo = getExprMysqlType(newArg, state);
   const length = (armBytes(strInfo) ?? 0) + (armBytes(newInfo) ?? 0);
-  if (strInfo?.type === 'BLOB') {
+  if (strInfo.type === 'BLOB') {
     return { type: 'BLOB', length };
   }
-  if (strInfo?.type === 'TEXT') {
+  if (strInfo.type === 'TEXT') {
     return { type: 'TEXT', length };
   }
   if (hasBlobText([strInfo, newInfo])) {
     return { type: 'LONGTEXT', length };
   }
-  if (newInfo?.type === 'TEXT' || newInfo?.type === 'BLOB') {
+  if (newInfo.type === 'TEXT' || newInfo.type === 'BLOB') {
     return { type: 'TEXT', length };
   }
   return { type: 'VARCHAR', length };

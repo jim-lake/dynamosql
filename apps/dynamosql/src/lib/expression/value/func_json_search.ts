@@ -1,6 +1,7 @@
 import { SQLError } from '../../../error';
 import { assertArgCount } from '../../helpers/arg_count';
 import { SQLJson } from '../../types/sql_json';
+import { getExprMysqlType } from '../mysql_type';
 
 import {
   NOT_FOUND,
@@ -9,7 +10,6 @@ import {
   _parsePath,
   compileDocument,
   compileJsonArgs,
-  requireMysqlType,
 } from './func_json_common';
 
 import type { GetValueResult } from '../evaluate';
@@ -30,9 +30,9 @@ function jsonSearchHandler(
 ): GetValueResult {
   assertArgCount(expr, 3, Infinity);
   const args = expr.args.value;
-  requireMysqlType(expr, state);
+  getExprMysqlType(expr, state);
   const toDoc = compileDocument(
-    requireMysqlType(args[0], state),
+    getExprMysqlType(args[0], state),
     'json_search',
     1
   );

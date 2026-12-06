@@ -25,7 +25,7 @@ function textArg(
   state: CompileState,
   nullable = false
 ): ArgSpec {
-  const decimals = getExprMysqlType(argExpr, state)?.scale;
+  const decimals = getExprMysqlType(argExpr, state).scale;
   const { timeZone } = state.session;
   return [
     argExpr,
@@ -51,9 +51,7 @@ function compileArgs(
   specs: ArgSpec[],
   compute: (values: unknown[]) => unknown
 ): GetValueResult {
-  if (!getExprMysqlType(expr, state)) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
+  getExprMysqlType(expr, state);
   const statics: unknown[] = [];
   const readers: Reader[] = [];
   let allStatic = true;

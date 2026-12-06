@@ -19,7 +19,7 @@ export interface UserVariable {
 
 export function toUserVariable(
   value: unknown,
-  info: MysqlTypeInfo | null,
+  info: MysqlTypeInfo,
   collation: COLLATIONS | null,
   session: Session
 ): UserVariable {
@@ -33,7 +33,7 @@ export function toUserVariable(
   if (Buffer.isBuffer(value)) {
     return { value, collation: COLLATIONS.BINARY, mysqlType: 'LONGBLOB' };
   }
-  const family = info ? FAMILY_BY_MYSQL_TYPE[info.type] : undefined;
+  const family = FAMILY_BY_MYSQL_TYPE[info.type];
   if (family && INTEGER_FAMILIES.has(family)) {
     return {
       value: typeof value === 'bigint' ? value : Number(value),
@@ -52,7 +52,7 @@ export function toUserVariable(
     return {
       value: convertString({
         value,
-        decimals: info?.scale,
+        decimals: info.scale,
         timeZone: session.timeZone,
       }),
       collation: COLLATIONS.LATIN1_SWEDISH_CI,

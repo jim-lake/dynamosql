@@ -35,9 +35,7 @@ function compileArgs(
   operands: Operand[],
   compute: (values: unknown[]) => unknown
 ): GetValueResult {
-  if (!getExprMysqlType(expr, state)) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
+  getExprMysqlType(expr, state);
   const values: unknown[] = [];
   const rowOperands: RowOperand[] = [];
   for (const [index, operand] of operands.entries()) {
@@ -82,9 +80,6 @@ function compileArgs(
 function fspDecimals(expr: FunctionExpr, state: CompileState): number {
   assertArgCount(expr, 0, 1);
   const info = getExprMysqlType(expr, state);
-  if (!info) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
   const decimals = info.scale ?? 0;
   if (decimals > 6) {
     throw new SQLError({ err: 'ER_TOO_BIG_PRECISION' });
@@ -119,11 +114,11 @@ function fromUnixtimeHandler(
   const argInfo = getExprMysqlType(unixArg, state);
   const { timeZone } = state.session;
   let decimals = 0;
-  if (argInfo?.type === 'DECIMAL') {
+  if (argInfo.type === 'DECIMAL') {
     decimals = Math.min(argInfo.scale ?? 0, 6);
-  } else if (argInfo?.type === 'DOUBLE') {
+  } else if (argInfo.type === 'DOUBLE') {
     decimals = 6;
-  } else if (argInfo?.type === 'CHAR' || argInfo?.type === 'VARCHAR') {
+  } else if (argInfo.type === 'CHAR' || argInfo.type === 'VARCHAR') {
     decimals = 6;
   }
   const operands: Operand[] = [
@@ -207,7 +202,7 @@ function unixTimestampHandler(
     ],
     (values) => {
       const seconds = values[0] as number;
-      return info?.type === 'DECIMAL'
+      return info.type === 'DECIMAL'
         ? roundDecimalText(seconds, info.scale ?? 0)
         : BigInt(Math.floor(seconds));
     }

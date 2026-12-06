@@ -34,12 +34,12 @@ function sum(
   }
   const info = getExprMysqlType(expr, state);
   const frame = resolveFrame(expr);
-  if (!info || !frame) {
+  if (!frame) {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
   const sliding = frame.start !== 'unbounded';
   const arg = getValue(expr.args.expr, state);
-  if (getExprMysqlType(expr.args.expr, state)?.type === 'BIGINT') {
+  if (getExprMysqlType(expr.args.expr, state).type === 'BIGINT') {
     const constantInt = arg.kind === 'static' ? convertBigInt(arg.value) : null;
     const readInt: (
       runState: EvaluationState,

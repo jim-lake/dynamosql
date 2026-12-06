@@ -19,7 +19,6 @@ import {
 import {
   compileJsonText,
   compileNode,
-  requireMysqlType,
   TEXT_FAMILIES,
 } from './func_json_common';
 import { getValue } from './get_value';
@@ -45,11 +44,8 @@ export function castHandler(
   state: CompileState
 ): GetValueResult {
   const info = getExprMysqlType(expr, state);
-  if (!info) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
   const target: CastTarget | undefined = expr.target[0];
-  const operandInfo = requireMysqlType(expr.expr, state);
+  const operandInfo = getExprMysqlType(expr.expr, state);
   const operandFamily = FAMILY_BY_MYSQL_TYPE[operandInfo.type];
   const timeZone = state.session.timeZone;
   const fsp = target?.length ?? 0;

@@ -3,7 +3,6 @@ import { randomBytes } from 'node:crypto';
 import { SQLError } from '../../../error';
 import { assertArgCount } from '../../helpers/arg_count';
 import { convertNum, convertString } from '../../helpers/sql_conversion';
-import { getExprMysqlType } from '../mysql_type';
 
 import { getValue } from './get_value';
 
@@ -76,9 +75,6 @@ function convertConv(args: unknown[], timeZone: string): string | null {
 
 function compileConv(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 3);
-  if (!getExprMysqlType(expr, state)) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
   const { timeZone } = state.session;
   const operands = expr.args.value.map((arg) => getValue(arg, state));
   const staticValues = operands.flatMap((operand) =>
@@ -144,9 +140,6 @@ function randSeed(value: unknown): number {
 
 function compileRand(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 0, 1);
-  if (!getExprMysqlType(expr, state)) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
   const operands = expr.args.value.map((arg) => getValue(arg, state));
   const [seed] = operands;
   if (!seed) {

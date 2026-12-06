@@ -37,17 +37,6 @@ export const TEXT_FAMILIES: ReadonlySet<Family> = new Set<Family>([
   'text',
 ]);
 
-export function requireMysqlType(
-  expr: unknown,
-  state: CompileState
-): MysqlTypeInfo {
-  const info = getExprMysqlType(expr, state);
-  if (!info) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
-  return info;
-}
-
 export function compileJsonArgs(
   argExprs: unknown[],
   state: CompileState,
@@ -125,7 +114,7 @@ export function compileNodeConverters(
 ): ((value: unknown) => unknown)[] {
   const converters: ((value: unknown) => unknown)[] = [];
   for (let index = start; index < argExprs.length; index += 2) {
-    const info = requireMysqlType(argExprs[index], state);
+    const info = getExprMysqlType(argExprs[index], state);
     converters.push(compileNode(info, state.session.timeZone));
   }
   return converters;

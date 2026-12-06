@@ -1,6 +1,7 @@
 import { SQLError } from '../../../error';
 import { assertArgCount } from '../../helpers/arg_count';
 import { SQLJson } from '../../types/sql_json';
+import { getExprMysqlType } from '../mysql_type';
 
 import {
   _arrayIndex,
@@ -9,7 +10,6 @@ import {
   compileJsonArgs,
   compileNode,
   compileNodeConverters,
-  requireMysqlType,
 } from './func_json_common';
 
 import type { GetValueResult } from '../evaluate';
@@ -25,7 +25,7 @@ function jsonArrayHandler(
   const args = expr.args.value;
   const { timeZone } = state.session;
   const converters = args.map((arg) =>
-    compileNode(requireMysqlType(arg, state), timeZone)
+    compileNode(getExprMysqlType(arg, state), timeZone)
   );
   return compileJsonArgs(
     args,
@@ -48,7 +48,7 @@ function jsonArrayAppendHandler(
     });
   }
   const toDoc = compileDocument(
-    requireMysqlType(args[0], state),
+    getExprMysqlType(args[0], state),
     'json_array_append',
     1
   );
@@ -82,7 +82,7 @@ function jsonArrayInsertHandler(
     });
   }
   const toDoc = compileDocument(
-    requireMysqlType(args[0], state),
+    getExprMysqlType(args[0], state),
     'json_array_insert',
     1
   );

@@ -1,6 +1,7 @@
 import { FAMILY_BY_MYSQL_TYPE } from '../../../constants/mysql_type';
 import { assertArgCount } from '../../helpers/arg_count';
 import { SQLJson } from '../../types/sql_json';
+import { getExprMysqlType } from '../mysql_type';
 
 import {
   NOT_FOUND,
@@ -10,7 +11,6 @@ import {
   _parsePath,
   compileDocument,
   compileJsonArgs,
-  requireMysqlType,
 } from './func_json_common';
 
 import type { GetValueResult } from '../evaluate';
@@ -24,7 +24,7 @@ function jsonLengthHandler(
   assertArgCount(expr, 1, 2);
   const args = expr.args.value;
   const toDoc = compileDocument(
-    requireMysqlType(args[0], state),
+    getExprMysqlType(args[0], state),
     'json_length',
     1
   );
@@ -52,7 +52,7 @@ function jsonDepthHandler(
   assertArgCount(expr, 1, 1);
   const args = expr.args.value;
   const toDoc = compileDocument(
-    requireMysqlType(args[0], state),
+    getExprMysqlType(args[0], state),
     'json_depth',
     1
   );
@@ -81,7 +81,7 @@ function jsonValidHandler(
 ): GetValueResult {
   assertArgCount(expr, 1, 1);
   const args = expr.args.value;
-  const family = FAMILY_BY_MYSQL_TYPE[requireMysqlType(args[0], state).type];
+  const family = FAMILY_BY_MYSQL_TYPE[getExprMysqlType(args[0], state).type];
   const is_json = family === 'json';
   const is_text = family !== undefined && TEXT_FAMILIES.has(family);
   return compileJsonArgs(args, state, ([doc]) => {
@@ -110,7 +110,7 @@ function jsonKeysHandler(
   assertArgCount(expr, 1, 2);
   const args = expr.args.value;
   const toDoc = compileDocument(
-    requireMysqlType(args[0], state),
+    getExprMysqlType(args[0], state),
     'json_keys',
     1
   );
@@ -137,7 +137,7 @@ function jsonTypeHandler(
   assertArgCount(expr, 1, 1);
   const args = expr.args.value;
   const toDoc = compileDocument(
-    requireMysqlType(args[0], state),
+    getExprMysqlType(args[0], state),
     'json_type',
     1
   );
@@ -172,7 +172,7 @@ function jsonStorageSizeHandler(
   assertArgCount(expr, 1, 1);
   const args = expr.args.value;
   const toDoc = compileDocument(
-    requireMysqlType(args[0], state),
+    getExprMysqlType(args[0], state),
     'json_storage_size',
     1
   );
@@ -188,7 +188,7 @@ function jsonStorageFreeHandler(
   assertArgCount(expr, 1, 1);
   const args = expr.args.value;
   const toDoc = compileDocument(
-    requireMysqlType(args[0], state),
+    getExprMysqlType(args[0], state),
     'json_storage_free',
     1
   );

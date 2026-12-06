@@ -3,7 +3,6 @@ import { toBigInt } from '@/tools/safe_convert';
 import { SQLError } from '../../../error';
 import { getFunctionName } from '../../helpers/ast_helper';
 import { isSelectSubquery, unescapeLiteral } from '../evaluate';
-import { getExprMysqlType } from '../mysql_type';
 
 import { AggregateFunctions } from './aggregates';
 import { castHandler } from './cast';
@@ -79,7 +78,7 @@ export function compileAsync(
 
 function compileNode(expr: unknown, state: CompileState): GetValueResult {
   if (isSelectSubquery(expr) && state.subqueryValues?.has(expr)) {
-    return { kind: 'static', value: state.subqueryValues.get(expr) };
+    return { kind: 'static', value: state.subqueryValues.get(expr)?.value };
   }
   if (typeof expr !== 'object' || expr === null || !('type' in expr)) {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
@@ -122,8 +121,7 @@ function compileNode(expr: unknown, state: CompileState): GetValueResult {
       return { kind: 'static', value };
     }
     case 'number': {
-      const info = getExprMysqlType(expr, state);
-      if (!info || !('value' in expr)) {
+      if (!('value' in expr)) {
         throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
       }
       return { kind: 'static', value: Number(expr.value) };
@@ -147,9 +145,8 @@ function compileNode(expr: unknown, state: CompileState): GetValueResult {
           func: (_state, row) => row.result?.[resultIndex] ?? null,
         };
       }
-      const info = getExprMysqlType(column, state);
       const from = refInfo?.from;
-      if (!info || !from) {
+      if (!from) {
         throw new SQLError({ err: 'column_not_found', args: [name] });
       }
       const columnName =

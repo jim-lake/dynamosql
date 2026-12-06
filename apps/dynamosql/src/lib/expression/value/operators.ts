@@ -53,9 +53,6 @@ type Num = bigint | number;
 
 function plus(expr: Binary, state: CompileState): GetValueResult {
   const info = getExprMysqlType(expr, state);
-  if (!info) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
   const leftInterval =
     'type' in expr.left && expr.left.type === 'interval' ? expr.left : null;
   const rightInterval =
@@ -66,7 +63,7 @@ function plus(expr: Binary, state: CompileState): GetValueResult {
   if (leftInterval ?? rightInterval) {
     const { timeZone } = state.session;
     const baseExpr = rightInterval ? expr.left : expr.right;
-    const baseType = getExprMysqlType(baseExpr, state)?.type ?? 'NULL';
+    const baseType = getExprMysqlType(baseExpr, state).type;
     const unit = (rightInterval ?? leftInterval)?.unit ?? '';
     const toBase: (value: unknown) => unknown = [
       'DATE',
@@ -181,9 +178,6 @@ function plus(expr: Binary, state: CompileState): GetValueResult {
 
 function minus(expr: Binary, state: CompileState): GetValueResult {
   const info = getExprMysqlType(expr, state);
-  if (!info) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
   const rightInterval =
     'type' in expr.right && expr.right.type === 'interval' ? expr.right : null;
   let convertLeft: (value: unknown) => unknown;
@@ -192,7 +186,7 @@ function minus(expr: Binary, state: CompileState): GetValueResult {
   if (rightInterval) {
     const { timeZone } = state.session;
     const { unit } = rightInterval;
-    const baseType = getExprMysqlType(expr.left, state)?.type ?? 'NULL';
+    const baseType = getExprMysqlType(expr.left, state).type;
     convertLeft = ['DATE', 'DATETIME', 'TIMESTAMP', 'TIME'].includes(baseType)
       ? (value) => value
       : (value) =>
@@ -302,7 +296,6 @@ function minus(expr: Binary, state: CompileState): GetValueResult {
 function multiply(expr: Binary, state: CompileState): GetValueResult {
   const info = getExprMysqlType(expr, state);
   if (
-    !info ||
     ['DATE', 'DATETIME', 'TIME', 'TIMESTAMP'].includes(info.type) ||
     ('type' in expr.right && expr.right.type === 'interval')
   ) {
@@ -393,7 +386,6 @@ function multiply(expr: Binary, state: CompileState): GetValueResult {
 function divide(expr: Binary, state: CompileState): GetValueResult {
   const info = getExprMysqlType(expr, state);
   if (
-    !info ||
     ['DATE', 'DATETIME', 'TIME', 'TIMESTAMP'].includes(info.type) ||
     ('type' in expr.right && expr.right.type === 'interval')
   ) {
@@ -475,7 +467,6 @@ function divide(expr: Binary, state: CompileState): GetValueResult {
 function intDivide(expr: Binary, state: CompileState): GetValueResult {
   const info = getExprMysqlType(expr, state);
   if (
-    !info ||
     ['DATE', 'DATETIME', 'TIME', 'TIMESTAMP'].includes(info.type) ||
     ('type' in expr.right && expr.right.type === 'interval')
   ) {
@@ -485,7 +476,7 @@ function intDivide(expr: Binary, state: CompileState): GetValueResult {
   let convert: (value: unknown) => Num | null;
   let quotientOf: (a: Num, b: Num) => Num | null;
   const fractionalOperand = [expr.left, expr.right].some((operand) => {
-    const type = getExprMysqlType(operand, state)?.type;
+    const type = getExprMysqlType(operand, state).type;
     return type === 'DECIMAL' || type === 'DOUBLE';
   });
   if (info.type === 'BIGINT' && fractionalOperand) {
@@ -597,7 +588,6 @@ function intDivide(expr: Binary, state: CompileState): GetValueResult {
 function modulo(expr: Binary, state: CompileState): GetValueResult {
   const info = getExprMysqlType(expr, state);
   if (
-    !info ||
     ['DATE', 'DATETIME', 'TIME', 'TIMESTAMP'].includes(info.type) ||
     ('type' in expr.right && expr.right.type === 'interval')
   ) {

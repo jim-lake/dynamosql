@@ -3,8 +3,9 @@ import { convertNum, convertString } from '../../helpers/sql_conversion';
 import { compareKeyValues } from '../../helpers/stage_keys';
 import { SQLJson } from '../../types/sql_json';
 import { getExprCollation } from '../collation';
+import { getExprMysqlType } from '../mysql_type';
 
-import { compileNode, requireMysqlType } from './func_json_common';
+import { compileNode } from './func_json_common';
 import { getValue } from './get_value';
 
 import type { SourceRow } from '../../handler_types';
@@ -27,7 +28,7 @@ function statsAggregate(
   root: boolean
 ): AccumulatorFactory {
   rejectDistinctOrOrder(expr);
-  requireMysqlType(expr, state);
+  getExprMysqlType(expr, state);
   const arg = getValue(expr.args.expr, state);
   const constant = arg.kind === 'static' ? convertNum(arg.value) : null;
   const readArg: (runState: EvaluationState, row: SourceRow) => number | null =
@@ -75,8 +76,8 @@ function bitAggregate(
   combine: (total: bigint, bits: bigint) => bigint
 ): AccumulatorFactory {
   rejectDistinctOrOrder(expr);
-  requireMysqlType(expr, state);
-  const argType = requireMysqlType(expr.args.expr, state).type;
+  getExprMysqlType(expr, state);
+  const argType = getExprMysqlType(expr.args.expr, state).type;
   const arg = getValue(expr.args.expr, state);
   function roundToBits(num: number): number {
     if (argType === 'DECIMAL') {
@@ -111,7 +112,7 @@ function bitAggregate(
 function jsonArrayAgg(expr: AggrFunc, state: CompileState): AccumulatorFactory {
   rejectDistinctOrOrder(expr);
   const converter = compileNode(
-    requireMysqlType(expr.args.expr, state),
+    getExprMysqlType(expr.args.expr, state),
     state.session.timeZone
   );
   const arg = getValue(expr.args.expr, state);
@@ -143,7 +144,7 @@ function jsonObjectAgg(
   }
   const [keyExpr, valueExpr] = pair.value;
   const converter = compileNode(
-    requireMysqlType(valueExpr, state),
+    getExprMysqlType(valueExpr, state),
     state.session.timeZone
   );
   const key = getValue(keyExpr, state);
@@ -178,7 +179,7 @@ function jsonObjectAgg(
 function groupConcat(expr: AggrFunc, state: CompileState): AccumulatorFactory {
   const { timeZone } = state.session;
   const valueExpr = expr.args.expr;
-  const valueInfo = requireMysqlType(valueExpr, state);
+  const valueInfo = getExprMysqlType(valueExpr, state);
   const decimals = valueInfo.type === 'DECIMAL' ? valueInfo.scale : undefined;
   const valueFn = getValue(valueExpr, state);
   const readValue: (

@@ -2,7 +2,13 @@ import { walkColumnRefs } from './ast_helper';
 import { evaluateCell } from './run_value';
 
 import type { Session } from '../../session';
-import type { CellRow, CellValue, EngineValue, Row } from '../engine';
+import type {
+  CellRow,
+  CellValue,
+  ColumnDef,
+  EngineValue,
+  Row,
+} from '../engine';
 import type { ColumnRefInfo } from './column_ref_helper';
 import type {
   BaseFrom,
@@ -41,9 +47,11 @@ export async function evaluateDuplicateUpdate(params: {
   set: SetList[];
   existing: Row;
   inserted: CellRow;
+  columns: readonly ColumnDef[];
   isIgnore?: boolean;
 }): Promise<DuplicateSetValue[]> {
-  const { session, signal, set, existing, inserted, isIgnore } = params;
+  const { session, signal, set, existing, inserted, columns, isIgnore } =
+    params;
   const from = { db: null, table: null, as: null } as unknown as BaseFrom;
   const columnRefMap = buildSetReferences(set, from);
   const row = {
@@ -54,7 +62,17 @@ export async function evaluateDuplicateUpdate(params: {
     result: null,
   };
   const tableInfoMap = new Map([
-    [from, { isCaseSensitive: false, is_open: true, columns: [] }],
+    [
+      from,
+      {
+        isCaseSensitive: false,
+        is_open: columns.length === 0,
+        columns: columns.map((column) => ({
+          ...column,
+          name_lc: column.name.toLowerCase(),
+        })),
+      },
+    ],
   ]);
   const insertRow = lowerKeys(inserted);
   const state = {

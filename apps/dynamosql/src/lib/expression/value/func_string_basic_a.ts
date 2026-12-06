@@ -23,7 +23,7 @@ interface RowOperand {
 
 function stringOperand(expr: unknown, state: CompileState): Operand {
   const info = getExprMysqlType(expr, state);
-  const decimals = info?.type === 'DECIMAL' ? info.scale : undefined;
+  const decimals = info.type === 'DECIMAL' ? info.scale : undefined;
   const { timeZone } = state.session;
   return {
     expr,
@@ -61,9 +61,7 @@ function compileOperands(
   operands: Operand[],
   compute: (values: unknown[]) => unknown
 ): GetValueResult {
-  if (!getExprMysqlType(expr, state)) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
+  getExprMysqlType(expr, state);
   const values: unknown[] = [];
   const rowOperands: RowOperand[] = [];
   for (const [index, operand] of operands.entries()) {

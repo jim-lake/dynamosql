@@ -9,6 +9,7 @@ import {
   roundDecimalText,
 } from '../../helpers/sql_conversion';
 import { SQLJson } from '../../types/sql_json';
+import { getExprMysqlType } from '../mysql_type';
 
 import {
   NOT_FOUND,
@@ -19,7 +20,6 @@ import {
   compileDocument,
   compileJsonArgs,
   compileNode,
-  requireMysqlType,
 } from './func_json_common';
 
 import type { GetValueResult } from '../evaluate';
@@ -59,14 +59,14 @@ function compileContains(
 ): GetValueResult {
   assertArgCount(expr, 2, 3);
   const args = expr.args.value;
-  requireMysqlType(expr, state);
+  getExprMysqlType(expr, state);
   const toDoc = compileDocument(
-    requireMysqlType(args[0], state),
+    getExprMysqlType(args[0], state),
     'json_contains',
     1
   );
   const toCandidate = compileDocument(
-    requireMysqlType(args[1], state),
+    getExprMysqlType(args[1], state),
     'json_contains',
     2
   );
@@ -92,9 +92,9 @@ function compileContainsPath(
 ): GetValueResult {
   assertArgCount(expr, 3, Infinity);
   const args = expr.args.value;
-  requireMysqlType(expr, state);
+  getExprMysqlType(expr, state);
   const toDoc = compileDocument(
-    requireMysqlType(args[0], state),
+    getExprMysqlType(args[0], state),
     'json_contains_path',
     1
   );
@@ -133,14 +133,14 @@ function compileOverlaps(
 ): GetValueResult {
   assertArgCount(expr, 2, 2);
   const args = expr.args.value;
-  requireMysqlType(expr, state);
+  getExprMysqlType(expr, state);
   const toLeft = compileDocument(
-    requireMysqlType(args[0], state),
+    getExprMysqlType(args[0], state),
     'json_overlaps',
     1
   );
   const toRight = compileDocument(
-    requireMysqlType(args[1], state),
+    getExprMysqlType(args[1], state),
     'json_overlaps',
     2
   );
@@ -175,9 +175,9 @@ function compileExtract(
   state: CompileState,
   unquote: boolean
 ): GetValueResult {
-  requireMysqlType(expr, state);
+  getExprMysqlType(expr, state);
   const toDoc = compileDocument(
-    requireMysqlType(args[0], state),
+    getExprMysqlType(args[0], state),
     'json_extract',
     1
   );
@@ -225,7 +225,7 @@ const JSON_VALUE_TYPES = new Set([
 function compileValue(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 2, 2);
   const args = expr.args.value;
-  requireMysqlType(expr, state);
+  getExprMysqlType(expr, state);
   const { timeZone } = state.session;
   const returning = (expr as ReturningFunction).returning;
   const type = returning?.dataType.toUpperCase();
@@ -233,7 +233,7 @@ function compileValue(expr: FunctionExpr, state: CompileState): GetValueResult {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
   const toNode = compileDocument(
-    requireMysqlType(args[0], state),
+    getExprMysqlType(args[0], state),
     'json_value',
     1
   );
@@ -360,13 +360,13 @@ export function memberOfOperator(
   if (!right_items || right_items.length !== 1) {
     throw new SQLError({ err: 'syntax_err', args: ['MEMBER OF'] });
   }
-  requireMysqlType(expr, state);
+  getExprMysqlType(expr, state);
   const toCandidate = compileNode(
-    requireMysqlType(expr.left, state),
+    getExprMysqlType(expr.left, state),
     state.session.timeZone
   );
   const toArray = compileDocument(
-    requireMysqlType(right_items[0], state),
+    getExprMysqlType(right_items[0], state),
     'member of',
     2
   );

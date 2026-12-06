@@ -3,12 +3,12 @@ import { Validator } from '@cfworker/json-schema';
 import { SQLError } from '../../../error';
 import { assertArgCount } from '../../helpers/arg_count';
 import { SQLJson } from '../../types/sql_json';
+import { getExprMysqlType } from '../mysql_type';
 
 import {
   _isRecord,
   compileDocument,
   compileJsonArgs,
-  requireMysqlType,
 } from './func_json_common';
 
 import type { GetValueResult } from '../evaluate';
@@ -41,10 +41,10 @@ function compileValidation(
 ): GetValueResult {
   assertArgCount(expr, 2, 2);
   const args = expr.args.value;
-  requireMysqlType(expr, state);
-  const toSchema = compileDocument(requireMysqlType(args[0], state), fnName, 1);
+  getExprMysqlType(expr, state);
+  const toSchema = compileDocument(getExprMysqlType(args[0], state), fnName, 1);
   const toInstance = compileDocument(
-    requireMysqlType(args[1], state),
+    getExprMysqlType(args[1], state),
     fnName,
     2
   );

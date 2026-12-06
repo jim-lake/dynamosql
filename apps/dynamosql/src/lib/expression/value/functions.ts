@@ -24,6 +24,7 @@ import { StringBasicAFunctions } from './func_string_basic_a';
 import { StringBasicBFunctions } from './func_string_basic_b';
 import { StringEncodingFunctions } from './func_string_encoding';
 import { TimeFunctions } from './func_time';
+import { ValuesFunctions } from './func_values';
 import { getValue } from './get_value';
 
 import type { EvaluationState, GetValueResult } from '../evaluate';
@@ -84,6 +85,7 @@ export const FunctionHandlers: Record<string, FunctionHandler> = {
   ...StringBasicBFunctions,
   ...StringEncodingFunctions,
   ...TimeFunctions,
+  ...ValuesFunctions,
   convert: convertHandler,
   sleep: sleepHandler,
 };

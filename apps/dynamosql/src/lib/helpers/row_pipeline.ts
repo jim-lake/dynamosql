@@ -1,4 +1,3 @@
-import { SQLError } from '../../error';
 import { getExprCollation } from '../expression/collation';
 import { getExprMysqlType } from '../expression/mysql_type';
 import { mysqlStringToValueType } from '../types/value_type';
@@ -15,9 +14,6 @@ export function columnDefs(
 ): ColumnDef[] {
   return queryColumns.map((column) => {
     const typeInfo = getExprMysqlType(column.expr, state);
-    if (!typeInfo) {
-      throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-    }
     return {
       name: column.result.name ?? '',
       type: mysqlStringToValueType(typeInfo.type),

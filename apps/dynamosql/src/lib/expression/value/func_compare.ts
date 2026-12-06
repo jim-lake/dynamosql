@@ -2,7 +2,6 @@ import {
   NUMERIC_FAMILIES,
   FAMILY_BY_MYSQL_TYPE,
 } from '../../../constants/mysql_type';
-import { SQLError } from '../../../error';
 import { assertArgCount } from '../../helpers/arg_count';
 import { stringCompare } from '../../helpers/collation';
 import { convertNum, convertTruthValue } from '../../helpers/sql_conversion';
@@ -30,14 +29,13 @@ import type {
 
 function coerceResult(
   arm: GetValueResult,
-  from: MysqlTypeInfo | null,
+  from: MysqlTypeInfo,
   to: MysqlTypeInfo,
   timeZone: string
 ): GetValueResult {
   if (
-    !from ||
-    (from.type === to.type &&
-      (to.type !== 'DECIMAL' || from.scale === to.scale))
+    from.type === to.type &&
+    (to.type !== 'DECIMAL' || from.scale === to.scale)
   ) {
     return arm;
   }
@@ -82,8 +80,7 @@ function compileEquals(
   state: CompileState
 ): (a: unknown, b: unknown) => boolean {
   const numeric = [leftExpr, rightExpr].some((operand) => {
-    const info = getExprMysqlType(operand, state);
-    const family = info ? FAMILY_BY_MYSQL_TYPE[info.type] : undefined;
+    const family = FAMILY_BY_MYSQL_TYPE[getExprMysqlType(operand, state).type];
     return family !== undefined && NUMERIC_FAMILIES.has(family);
   });
   if (numeric) {
@@ -156,9 +153,6 @@ function ifHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 3);
   const [condExpr, thenExpr, elseExpr] = expr.args.value;
   const to = getExprMysqlType(expr, state);
-  if (!to) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
   const cond = getValueAsync(condExpr, state);
   if (cond.kind === 'static') {
     return compileArm(
@@ -202,9 +196,6 @@ function ifnullHandler(
 ): GetValueResult {
   assertArgCount(expr, 2);
   const to = getExprMysqlType(expr, state);
-  if (!to) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
   return firstNonNull(expr.args.value, state, to);
 }
 
@@ -214,9 +205,6 @@ function coalesceHandler(
 ): GetValueResult {
   assertArgCount(expr, 1, Infinity);
   const to = getExprMysqlType(expr, state);
-  if (!to) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
   return firstNonNull(expr.args.value, state, to);
 }
 
@@ -230,9 +218,6 @@ type Match = (
 
 export function caseHandler(expr: Case, state: CompileState): GetValueResult {
   const to = getExprMysqlType(expr, state);
-  if (!to) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
   const whenArgs = expr.args.filter(
     (arg): arg is WhenArg => arg.type === 'when'
   );
@@ -269,7 +254,8 @@ export function caseHandler(expr: Case, state: CompileState): GetValueResult {
     } else {
       const whenInfo = getExprMysqlType(whenArg.cond, state);
       const numeric = [operandInfo, whenInfo].some((info) => {
-        const family = info ? FAMILY_BY_MYSQL_TYPE[info.type] : undefined;
+        const family =
+          info === null ? undefined : FAMILY_BY_MYSQL_TYPE[info.type];
         return family !== undefined && NUMERIC_FAMILIES.has(family);
       });
       if (numeric) {
@@ -475,9 +461,6 @@ function inHandler(
   state: CompileState,
   negate: boolean
 ): GetValueResult {
-  if (!getExprMysqlType(expr, state)) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
   const list: unknown = expr.right;
   const itemExprs =
     typeof list === 'object' &&
@@ -507,9 +490,6 @@ export function notInOperator(
 
 function fieldHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 2, Infinity);
-  if (!getExprMysqlType(expr, state)) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
   const [searchExpr, ...itemExprs] = expr.args.value;
   return compileSearch(searchExpr, itemExprs, state, {
     leftNull: 0n,
@@ -524,9 +504,6 @@ function logicOperator(
   state: CompileState,
   decisive: 0 | 1
 ): GetValueResult {
-  if (!getExprMysqlType(expr, state)) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
   function combine(left: number | null, right: number | null): number | null {
     if (right === decisive) {
       return decisive;
@@ -610,9 +587,6 @@ function nullifHandler(
 ): GetValueResult {
   assertArgCount(expr, 2);
   const to = getExprMysqlType(expr, state);
-  if (!to) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
   const [leftExpr, rightExpr] = expr.args.value;
   const collation = getExprCollation(expr.args.value, state);
   const equals = compileEquals(leftExpr, rightExpr, collation, state);
@@ -672,9 +646,6 @@ function nullifHandler(
 function eltHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 2, Infinity);
   const to = getExprMysqlType(expr, state);
-  if (!to) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
   const [indexExpr, ...armExprs] = expr.args.value;
   const index = getValueAsync(indexExpr, state);
   if (index.kind === 'static') {

@@ -85,9 +85,6 @@ function notHandler(expr: Unary, state: CompileState): GetValueResult {
 
 function negateHandler(expr: Unary, state: CompileState): GetValueResult {
   const info = getExprMysqlType(expr, state);
-  if (!info) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
   let negate: (value: unknown) => unknown;
   if (info.type === 'BIGINT') {
     negate = (value) => {

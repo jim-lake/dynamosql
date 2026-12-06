@@ -83,22 +83,16 @@ function staticOrThrow(compute: () => unknown): GetValueResult {
   }
 }
 
-function requireMysqlType(expr: unknown, state: CompileState): void {
-  if (!getExprMysqlType(expr, state)) {
-    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-  }
-}
-
 function bytesOf(
   expr: unknown,
   state: CompileState
 ): (value: unknown) => Buffer | null {
   const info = getExprMysqlType(expr, state);
   const { timeZone } = state.session;
-  if (info && FAMILY_BY_MYSQL_TYPE[info.type] === 'binary') {
+  if (FAMILY_BY_MYSQL_TYPE[info.type] === 'binary') {
     return (value) => (value === null ? null : Buffer.from(value as string));
   }
-  const decimals = info?.type === 'DECIMAL' ? info.scale : undefined;
+  const decimals = info.type === 'DECIMAL' ? info.scale : undefined;
   return (value) => {
     const text = convertString({ value, decimals, timeZone });
     return text === null ? null : Buffer.from(text, 'utf8');
@@ -111,7 +105,7 @@ function compileUnary(
   convert: (value: unknown) => unknown
 ): GetValueResult {
   assertArgCount(expr, 1);
-  requireMysqlType(expr, state);
+  getExprMysqlType(expr, state);
   const arg = getValue(expr.args.value[0], state);
   if (arg.kind === 'static') {
     return { kind: 'static', value: convert(arg.value) };
@@ -140,7 +134,7 @@ function digest(
 function hex(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 1);
   const operand = getExprMysqlType(expr.args.value[0], state);
-  const family = operand && FAMILY_BY_MYSQL_TYPE[operand.type];
+  const family = FAMILY_BY_MYSQL_TYPE[operand.type];
   if (family && NUMERIC_FAMILIES.has(family)) {
     const toInteger = INTEGER_FAMILIES.has(family)
       ? convertBigInt
@@ -183,7 +177,7 @@ function operandCollationName(
   operand: ExprArgument,
   state: CompileState
 ): string {
-  if (getExprMysqlType(operand, state)?.type === 'JSON') {
+  if (getExprMysqlType(operand, state).type === 'JSON') {
     return 'binary';
   }
   const coll = getExprCollation(operand, state);
@@ -195,7 +189,7 @@ function operandCollationName(
 
 function charset(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 1);
-  requireMysqlType(expr, state);
+  getExprMysqlType(expr, state);
   const operand = expr.args.value[0];
   return staticOrThrow(() =>
     operandCollationName(operand, state).replace(/_.*/, '')
@@ -204,14 +198,14 @@ function charset(expr: FunctionExpr, state: CompileState): GetValueResult {
 
 function collation(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 1);
-  requireMysqlType(expr, state);
+  getExprMysqlType(expr, state);
   const operand = expr.args.value[0];
   return staticOrThrow(() => operandCollationName(operand, state));
 }
 
 function coercibility(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 1);
-  requireMysqlType(expr, state);
+  getExprMysqlType(expr, state);
   return staticOrThrow(() =>
     BigInt(getExprCoercibility(expr.args.value[0], state))
   );
@@ -256,7 +250,7 @@ function quote(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 1);
   const { timeZone } = state.session;
   const info = getExprMysqlType(expr.args.value[0], state);
-  const decimals = info?.type === 'DECIMAL' ? info.scale : undefined;
+  const decimals = info.type === 'DECIMAL' ? info.scale : undefined;
   return compileUnary(expr, state, (value) => {
     const text = convertString({ value, decimals, timeZone });
     if (text === null) {
@@ -272,7 +266,7 @@ function quote(expr: FunctionExpr, state: CompileState): GetValueResult {
 
 function sha2(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 2);
-  requireMysqlType(expr, state);
+  getExprMysqlType(expr, state);
   const toBytes = bytesOf(expr.args.value[0], state);
   const text = getValue(expr.args.value[0], state);
   const bits = getValue(expr.args.value[1], state);
@@ -348,7 +342,7 @@ function fromBase64(expr: FunctionExpr, state: CompileState): GetValueResult {
 
 function uuid(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 0);
-  requireMysqlType(expr, state);
+  getExprMysqlType(expr, state);
   return { kind: 'row', func: () => randomUUID() };
 }
 

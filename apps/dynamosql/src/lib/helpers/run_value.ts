@@ -22,10 +22,7 @@ export async function evaluateCell(
         ? compiled.func(state, row)
         : await compiled.func(state, row);
   const info = getExprMysqlType(expr, state);
-  return {
-    value: value ?? null,
-    type: info ? mysqlStringToValueType(info.type) : 'null',
-  };
+  return { value: value ?? null, type: mysqlStringToValueType(info.type) };
 }
 
 export function staticCell(
@@ -36,10 +33,7 @@ export function staticCell(
     const result = compileAsync(expr, state);
     const info = getExprMysqlType(expr, state);
     return result.kind === 'static'
-      ? {
-          value: result.value,
-          type: info ? mysqlStringToValueType(info.type) : 'null',
-        }
+      ? { value: result.value, type: mysqlStringToValueType(info.type) }
       : null;
   } catch (err) {
     if (err instanceof SQLError) {

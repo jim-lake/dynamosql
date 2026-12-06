@@ -74,12 +74,11 @@ export async function iterUnion(
   const mergedTypes = first.queryColumns.map((_column, index) => {
     const branchInfos = results.map((result) => {
       const branchColumn = result.queryColumns[index];
-      const info = branchColumn
-        ? getExprMysqlType(branchColumn.expr, result.state)
-        : null;
-      return info
-        ? { ...info, type: info.wireType ?? info.type, wireType: undefined }
-        : null;
+      if (!branchColumn) {
+        return null;
+      }
+      const info = getExprMysqlType(branchColumn.expr, result.state);
+      return { ...info, type: info.wireType ?? info.type, wireType: undefined };
     });
     const merged = mergeTypes(branchInfos, true);
     return merged

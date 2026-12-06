@@ -48,7 +48,7 @@ async function _handleAssignment(
   const { session, signal } = params;
   const { left, right } = expr;
   let value: unknown;
-  let info: MysqlTypeInfo | null;
+  let info: MysqlTypeInfo;
   let collation: COLLATIONS | null = null;
   if (isSelectSubquery(right)) {
     const { rows, queryColumns, state } = await SelectHandler.internalQuery({
@@ -57,7 +57,10 @@ async function _handleAssignment(
     });
     value = rows[0]?.[0] ?? null;
     const column = queryColumns[0];
-    info = column ? getExprMysqlType(column.expr, state) : null;
+    if (!column) {
+      throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+    }
+    info = getExprMysqlType(column.expr, state);
   } else {
     const state = { session, signal };
     const compiled = compileAsync(right, state);

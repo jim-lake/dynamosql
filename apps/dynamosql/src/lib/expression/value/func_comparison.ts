@@ -46,10 +46,10 @@ const COMPARE_FAMILY_BY_TYPE: Record<string, Family> = {
 
 function familyOf(expr: ExprArgument, state: CompileState): Family | 'null' {
   const info = getExprMysqlType(expr, state);
-  if (info?.type === 'NULL') {
+  if (info.type === 'NULL') {
     return 'null';
   }
-  const family = info ? COMPARE_FAMILY_BY_TYPE[info.type] : undefined;
+  const family = COMPARE_FAMILY_BY_TYPE[info.type];
   if (family === undefined) {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
