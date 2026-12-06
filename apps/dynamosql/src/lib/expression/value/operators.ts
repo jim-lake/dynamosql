@@ -391,7 +391,8 @@ function divide(expr: Binary, state: CompileState): GetValueResult {
   ) {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
-  const failOnZero = state.isWrite === true && state.session.strictMode;
+  const failOnZero =
+    state.isWrite === true && state.session.strictMode && state.isIgnore !== true;
   const scale = info.type === 'DECIMAL' ? info.scale : undefined;
   function quotientOf(a: Num, b: Num): Num | null {
     if (Number(b) === 0) {
@@ -472,7 +473,8 @@ function intDivide(expr: Binary, state: CompileState): GetValueResult {
   ) {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
-  const failOnZero = state.isWrite === true && state.session.strictMode;
+  const failOnZero =
+    state.isWrite === true && state.session.strictMode && state.isIgnore !== true;
   let convert: (value: unknown) => Num | null;
   let quotientOf: (a: Num, b: Num) => Num | null;
   const fractionalOperand = [expr.left, expr.right].some((operand) => {
@@ -593,7 +595,8 @@ function modulo(expr: Binary, state: CompileState): GetValueResult {
   ) {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
-  const failOnZero = state.isWrite === true && state.session.strictMode;
+  const failOnZero =
+    state.isWrite === true && state.session.strictMode && state.isIgnore !== true;
   let convert: (value: unknown) => Num | null;
   let remainderOf: (a: Num, b: Num) => Num | null;
   if (info.type === 'BIGINT') {
