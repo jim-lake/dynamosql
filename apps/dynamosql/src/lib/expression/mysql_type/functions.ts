@@ -33,6 +33,9 @@ import {
   isNullLiteral,
   targetMysqlType,
 } from './mysql_type_expression';
+import { MiscRules } from './rules_misc';
+import { StringARules } from './rules_string_a';
+import { StringBRules } from './rules_string_b';
 
 import type { Family } from '../../../constants/mysql_type';
 import type { MysqlType } from '../../types/value_type';
@@ -637,6 +640,9 @@ export function lagLeadRule(
 }
 
 export const functionRules: Record<string, FunctionRule> = {
+  ...MiscRules,
+  ...StringARules,
+  ...StringBRules,
   lower: sameLengthVarchar,
   lcase: sameLengthVarchar,
   upper: sameLengthVarchar,

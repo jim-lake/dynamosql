@@ -1,0 +1,13 @@
+CREATE DATABASE IF NOT EXISTS function_sha2;
+DROP TEMPORARY TABLE IF EXISTS function_sha2.enc_input;
+CREATE TEMPORARY TABLE function_sha2.enc_input (id INT PRIMARY KEY, v VARCHAR(20), c CHAR(5), t TEXT, b BLOB, vb VARBINARY(8), i INT, d DECIMAL(10,2), dt DATE);
+INSERT INTO function_sha2.enc_input VALUES (1, 'hello', 'ab', 'long text value', 'blob', 'bin', 42, 12.5, '2024-01-15'), (2, '', '', '', '', '', 0, 0, '2000-01-01'), (3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL), (4, 'O''Reilly', 'a\b', 'Robert', 'Rupert', 'x', -7, -1.25, '1999-12-31');
+SELECT SHA2('abc', 0) AS sha2_zero;
+SELECT SHA2('abc', 1) AS sha2_bad_bits;
+SELECT SHA2('', 256) AS sha2_empty;
+SELECT SHA2(123, 256) AS sha2_number;
+SELECT SHA2(v, 224) AS sha2_224, SHA2(v, 256) AS sha2_256, SHA2(v, 384) AS sha2_384, SHA2(v, 512) AS sha2_512 FROM function_sha2.enc_input ORDER BY id;
+SELECT SHA2(t, 256) AS sha2_text, SHA2(b, 256) AS sha2_blob, SHA2(i, 256) AS sha2_int FROM function_sha2.enc_input ORDER BY id;
+SELECT SHA2('abc', i) AS sha2_column_bits FROM function_sha2.enc_input ORDER BY id;
+SELECT SUM(LENGTH(SHA2(v, 512))) AS sha2_sum FROM function_sha2.enc_input;
+SELECT IF(1, SHA2('a', 256), SHA2(SLEEP(5), 256)) AS sha2_skipped_arm;

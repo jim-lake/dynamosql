@@ -96,10 +96,11 @@ function bytesOf(
   const info = getExprMysqlType(expr, state);
   const { timeZone } = state.session;
   if (info && FAMILY_BY_MYSQL_TYPE[info.type] === 'binary') {
-    return (value) => (value === null ? null : (value as Buffer));
+    return (value) => (value === null ? null : Buffer.from(value as string));
   }
+  const decimals = info?.type === 'DECIMAL' ? info.scale : undefined;
   return (value) => {
-    const text = convertString({ value, timeZone });
+    const text = convertString({ value, decimals, timeZone });
     return text === null ? null : Buffer.from(text, 'utf8');
   };
 }
@@ -233,18 +234,17 @@ function soundex(expr: FunctionExpr, state: CompileState): GetValueResult {
     if (text === null) {
       return null;
     }
-    const str = text.toUpperCase();
-    if (str.length === 0) {
+    const letters = text.toUpperCase().replace(/[^A-Z]/g, '');
+    const first = letters[0];
+    if (first === undefined) {
       return '';
     }
-    let result = str[0] ?? '';
-    let prev = SOUNDEX_CODES[str[0] ?? ''] ?? '';
-    for (let i = 1; i < str.length && result.length < 4; i++) {
-      const code = SOUNDEX_CODES[str[i] ?? ''];
+    let result = first;
+    let prev = SOUNDEX_CODES[first] ?? '';
+    for (const letter of letters.slice(1)) {
+      const code = SOUNDEX_CODES[letter];
       if (code && code !== prev) {
         result += code;
-      }
-      if (code) {
         prev = code;
       }
     }
@@ -255,8 +255,10 @@ function soundex(expr: FunctionExpr, state: CompileState): GetValueResult {
 function quote(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 1);
   const { timeZone } = state.session;
+  const info = getExprMysqlType(expr.args.value[0], state);
+  const decimals = info?.type === 'DECIMAL' ? info.scale : undefined;
   return compileUnary(expr, state, (value) => {
-    const text = convertString({ value, timeZone });
+    const text = convertString({ value, decimals, timeZone });
     if (text === null) {
       return 'NULL';
     }

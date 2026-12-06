@@ -1,0 +1,13 @@
+CREATE DATABASE IF NOT EXISTS uuid_version;
+USE uuid_version;
+SELECT LENGTH(UUID()) AS uuid_len;
+SELECT IS_UUID(UUID()) AS uuid_is_uuid;
+SELECT ISNULL(UUID()) AS uuid_is_null;
+SELECT CHAR_LENGTH(UUID()) AS uuid_chars;
+SELECT IS_UUID(UUID()) AS uuid_shape;
+SELECT ISNULL(VERSION()) AS version_is_null;
+SELECT SIGN(LENGTH(VERSION())) AS version_len_sign;
+SELECT ISNULL(CONNECTION_ID()) AS connection_null;
+SELECT SIGN(CONNECTION_ID()) AS connection_sign;
+SELECT LENGTH(UUID()) + 0 AS uuid_len_plus;
+DROP DATABASE uuid_version;

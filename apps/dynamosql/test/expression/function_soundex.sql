@@ -1,0 +1,18 @@
+CREATE DATABASE IF NOT EXISTS function_soundex;
+DROP TEMPORARY TABLE IF EXISTS function_soundex.enc_input;
+CREATE TEMPORARY TABLE function_soundex.enc_input (id INT PRIMARY KEY, v VARCHAR(20), c CHAR(5), t TEXT, b BLOB, vb VARBINARY(8), i INT, d DECIMAL(10,2), dt DATE);
+INSERT INTO function_soundex.enc_input VALUES (1, 'hello', 'ab', 'long text value', 'blob', 'bin', 42, 12.5, '2024-01-15'), (2, '', '', '', '', '', 0, 0, '2000-01-01'), (3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL), (4, 'O''Reilly', 'a\b', 'Robert', 'Rupert', 'x', -7, -1.25, '1999-12-31');
+SELECT SOUNDEX('Robert') AS soundex_robert;
+SELECT SOUNDEX('Rupert') AS soundex_rupert;
+SELECT SOUNDEX('Tymczak') AS soundex_tymczak;
+SELECT SOUNDEX('Pfister') AS soundex_pfister;
+SELECT SOUNDEX('Quadratically') AS soundex_long;
+SELECT SOUNDEX('') AS soundex_empty;
+SELECT SOUNDEX(NULL) AS soundex_null;
+SELECT SOUNDEX('123') AS soundex_digits;
+SELECT SOUNDEX('a b c') AS soundex_spaces;
+SELECT SOUNDEX(v) AS soundex_varchar, SOUNDEX(c) AS soundex_char, SOUNDEX(t) AS soundex_text FROM function_soundex.enc_input ORDER BY id;
+SELECT SOUNDEX(b) AS soundex_blob, SOUNDEX(vb) AS soundex_varbinary FROM function_soundex.enc_input ORDER BY id;
+SELECT SOUNDEX(i) AS soundex_int FROM function_soundex.enc_input ORDER BY id;
+SELECT SUM(LENGTH(SOUNDEX(v))) AS soundex_sum FROM function_soundex.enc_input;
+SELECT IF(1, SOUNDEX('a'), SOUNDEX(SLEEP(5))) AS soundex_skipped_arm;

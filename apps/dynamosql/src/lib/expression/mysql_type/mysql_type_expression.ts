@@ -161,6 +161,8 @@ const PROPAGATING_FUNCTIONS: ReadonlySet<string> = new Set([
   'json_schema_valid',
   'unix_timestamp',
   'pi',
+  'rand',
+  'make_set',
 ]);
 
 const NEVER_NULL_FUNCTIONS: ReadonlySet<string> = new Set([

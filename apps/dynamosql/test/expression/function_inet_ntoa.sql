@@ -1,0 +1,12 @@
+CREATE DATABASE IF NOT EXISTS function_inet_ntoa;
+DROP TEMPORARY TABLE IF EXISTS function_inet_ntoa.enc_input;
+CREATE TEMPORARY TABLE function_inet_ntoa.enc_input (id INT PRIMARY KEY, v VARCHAR(20), c CHAR(5), t TEXT, b BLOB, vb VARBINARY(8), i INT, d DECIMAL(10,2), dt DATE);
+INSERT INTO function_inet_ntoa.enc_input VALUES (1, 'hello', 'ab', 'long text value', 'blob', 'bin', 42, 12.5, '2024-01-15'), (2, '', '', '', '', '', 0, 0, '2000-01-01'), (3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL), (4, 'O''Reilly', 'a\b', 'Robert', 'Rupert', 'x', -7, -1.25, '1999-12-31');
+SELECT INET_NTOA(1) AS inet_ntoa_one;
+SELECT INET_NTOA(16909060) AS inet_ntoa_bytes;
+SELECT INET_NTOA(4294967295.4) AS inet_ntoa_round_down;
+SELECT INET_NTOA(1.6) AS inet_ntoa_round_up;
+SELECT INET_NTOA('16909060') AS inet_ntoa_string;
+SELECT INET_NTOA(i) AS inet_ntoa_int, INET_NTOA(d) AS inet_ntoa_decimal FROM function_inet_ntoa.enc_input ORDER BY id;
+SELECT SUM(LENGTH(INET_NTOA(i))) AS inet_ntoa_sum FROM function_inet_ntoa.enc_input;
+SELECT IF(1, INET_NTOA(1), INET_NTOA(SLEEP(5))) AS inet_ntoa_skipped_arm;

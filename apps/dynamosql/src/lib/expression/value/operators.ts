@@ -10,6 +10,12 @@ import { createSQLInterval } from '../../types/sql_interval';
 import { getExprMysqlType } from '../mysql_type';
 
 import {
+  andOperator,
+  inOperator,
+  notInOperator,
+  orOperator,
+} from './func_compare';
+import {
   jsonExtractOperator,
   jsonUnquoteExtractOperator,
   memberOfOperator,
@@ -681,6 +687,12 @@ export const OperatorHandlers: Record<string, OperatorHandler> = {
   DIV: intDivide,
   MOD: modulo,
   '%': modulo,
+  AND: andOperator,
+  '&&': andOperator,
+  OR: orOperator,
+  '||': orOperator,
+  IN: inOperator,
+  'NOT IN': notInOperator,
   '->': jsonExtractOperator,
   '->>': jsonUnquoteExtractOperator,
   'MEMBER OF': memberOfOperator,

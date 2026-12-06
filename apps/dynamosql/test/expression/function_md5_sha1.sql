@@ -1,0 +1,14 @@
+CREATE DATABASE IF NOT EXISTS function_md5_sha1;
+DROP TEMPORARY TABLE IF EXISTS function_md5_sha1.enc_input;
+CREATE TEMPORARY TABLE function_md5_sha1.enc_input (id INT PRIMARY KEY, v VARCHAR(20), c CHAR(5), t TEXT, b BLOB, vb VARBINARY(8), i INT, d DECIMAL(10,2), dt DATE);
+INSERT INTO function_md5_sha1.enc_input VALUES (1, 'hello', 'ab', 'long text value', 'blob', 'bin', 42, 12.5, '2024-01-15'), (2, '', '', '', '', '', 0, 0, '2000-01-01'), (3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL), (4, 'O''Reilly', 'a\b', 'Robert', 'Rupert', 'x', -7, -1.25, '1999-12-31');
+SELECT MD5('Hello World') AS md5_hello;
+SELECT MD5(1.5) AS md5_decimal;
+SELECT MD5(v) AS md5_varchar, MD5(c) AS md5_char, MD5(t) AS md5_text FROM function_md5_sha1.enc_input ORDER BY id;
+SELECT MD5(b) AS md5_blob, MD5(vb) AS md5_varbinary FROM function_md5_sha1.enc_input ORDER BY id;
+SELECT MD5(i) AS md5_int, MD5(d) AS md5_decimal_col, MD5(dt) AS md5_date FROM function_md5_sha1.enc_input ORDER BY id;
+SELECT SHA1('Hello World') AS sha1_hello;
+SELECT SHA1(v) AS sha1_varchar, SHA(t) AS sha_text, SHA1(b) AS sha1_blob FROM function_md5_sha1.enc_input ORDER BY id;
+SELECT SHA1(i) AS sha1_int, SHA1(dt) AS sha1_date FROM function_md5_sha1.enc_input ORDER BY id;
+SELECT SUM(LENGTH(MD5(v))) AS md5_sum, SUM(LENGTH(SHA1(v))) AS sha1_sum FROM function_md5_sha1.enc_input;
+SELECT IF(1, MD5('a'), MD5(SLEEP(5))) AS md5_skipped_arm;

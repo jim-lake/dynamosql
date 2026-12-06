@@ -23,17 +23,16 @@ import type {
 import type { MysqlTypeInfo } from '../mysql_type';
 import type { CompileState, FunctionHandler } from './types';
 import type {
+  Binary,
   Case,
   Function as FunctionExpr,
 } from 'node-sql-parser/build/mysql';
 
-function compileArm(
-  armExpr: unknown,
-  state: CompileState,
+function coerceResult(
+  arm: GetValueResult,
+  from: MysqlTypeInfo | null,
   to: MysqlTypeInfo
 ): GetValueResult {
-  const arm = getValueAsync(armExpr, state);
-  const from = getExprMysqlType(armExpr, state);
   if (
     !from ||
     (from.type === to.type &&
@@ -56,6 +55,38 @@ function compileArm(
     func: async (runState, row) =>
       coerceValue(await func(runState, row), from, to),
   };
+}
+
+function compileArm(
+  armExpr: unknown,
+  state: CompileState,
+  to: MysqlTypeInfo
+): GetValueResult {
+  return coerceResult(
+    getValueAsync(armExpr, state),
+    getExprMysqlType(armExpr, state),
+    to
+  );
+}
+
+function compileEquals(
+  leftExpr: unknown,
+  rightExpr: unknown,
+  collation: ReturnType<typeof getExprCollation>,
+  state: CompileState
+): (a: unknown, b: unknown) => boolean {
+  const numeric = [leftExpr, rightExpr].some((operand) => {
+    const info = getExprMysqlType(operand, state);
+    const family = info ? FAMILY_BY_MYSQL_TYPE[info.type] : undefined;
+    return family !== undefined && NUMERIC_FAMILIES.has(family);
+  });
+  if (numeric) {
+    return (a, b) => {
+      const num = convertNum(a);
+      return num !== null && num === convertNum(b);
+    };
+  }
+  return (a, b) => stringCompare(String(a), String(b), collation) === 0;
 }
 
 function firstNonNull(
@@ -323,8 +354,367 @@ export function caseHandler(expr: Case, state: CompileState): GetValueResult {
   };
 }
 
+interface SearchResults {
+  leftNull: unknown;
+  found: (position: number) => unknown;
+  missing: unknown;
+  missingAfterNull: unknown;
+}
+
+interface SearchItem {
+  func: RowFunc | AsyncFunc;
+  equals: (a: unknown, b: unknown) => boolean;
+  position: number;
+}
+
+function compileSearch(
+  leftExpr: unknown,
+  itemExprs: unknown[],
+  state: CompileState,
+  results: SearchResults
+): GetValueResult {
+  const left = getValueAsync(leftExpr, state);
+  if (left.kind === 'static' && left.value === null) {
+    return { kind: 'static', value: results.leftNull };
+  }
+  const collation = getExprCollation(
+    [leftExpr, ...itemExprs] as ExprArgument[],
+    state
+  );
+  const items: SearchItem[] = [];
+  let sawNull = false;
+  let isAsync = left.kind === 'async';
+  for (const [index, itemExpr] of itemExprs.entries()) {
+    const item = getValueAsync(itemExpr, state);
+    const equals = compileEquals(leftExpr, itemExpr, collation, state);
+    const position = index + 1;
+    if (item.kind !== 'static') {
+      isAsync ||= item.kind === 'async';
+      items.push({ func: item.func, equals, position });
+      continue;
+    }
+    const { value } = item;
+    if (value === null) {
+      sawNull = true;
+      continue;
+    }
+    if (left.kind === 'static') {
+      if (!equals(left.value, value)) {
+        continue;
+      }
+      if (items.length === 0) {
+        return { kind: 'static', value: results.found(position) };
+      }
+      items.push({ func: () => value, equals, position });
+      break;
+    }
+    items.push({ func: () => value, equals, position });
+  }
+  if (left.kind === 'static' && items.length === 0) {
+    return {
+      kind: 'static',
+      value: sawNull ? results.missingAfterNull : results.missing,
+    };
+  }
+  const leftFunc: RowFunc | AsyncFunc =
+    left.kind === 'static' ? () => left.value : left.func;
+  if (!isAsync) {
+    return {
+      kind: 'row',
+      func: (runState, row) => {
+        const leftValue = leftFunc(runState, row);
+        if (leftValue === null) {
+          return results.leftNull;
+        }
+        let sawRowNull = sawNull;
+        for (const item of items) {
+          const value = item.func(runState, row);
+          if (value === null) {
+            sawRowNull = true;
+          } else if (item.equals(leftValue, value)) {
+            return results.found(item.position);
+          }
+        }
+        return sawRowNull ? results.missingAfterNull : results.missing;
+      },
+    };
+  }
+  return {
+    kind: 'async',
+    func: async (runState, row) => {
+      const leftResult: unknown = leftFunc(runState, row);
+      const leftValue: unknown =
+        leftResult instanceof Promise ? await leftResult : leftResult;
+      if (leftValue === null) {
+        return results.leftNull;
+      }
+      let sawRowNull = sawNull;
+      for (const item of items) {
+        const result: unknown = item.func(runState, row);
+        const value: unknown =
+          result instanceof Promise ? await result : result;
+        if (value === null) {
+          sawRowNull = true;
+        } else if (item.equals(leftValue, value)) {
+          return results.found(item.position);
+        }
+      }
+      return sawRowNull ? results.missingAfterNull : results.missing;
+    },
+  };
+}
+
+function inHandler(
+  expr: Binary,
+  state: CompileState,
+  negate: boolean
+): GetValueResult {
+  if (!getExprMysqlType(expr, state)) {
+    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+  }
+  const list: unknown = expr.right;
+  const itemExprs =
+    typeof list === 'object' &&
+    list !== null &&
+    'value' in list &&
+    Array.isArray(list.value)
+      ? (list.value as unknown[])
+      : [];
+  return compileSearch(expr.left, itemExprs, state, {
+    leftNull: null,
+    found: () => (negate ? 0 : 1),
+    missing: negate ? 1 : 0,
+    missingAfterNull: null,
+  });
+}
+
+export function inOperator(expr: Binary, state: CompileState): GetValueResult {
+  return inHandler(expr, state, false);
+}
+
+export function notInOperator(
+  expr: Binary,
+  state: CompileState
+): GetValueResult {
+  return inHandler(expr, state, true);
+}
+
+function fieldHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
+  assertArgCount(expr, 2, Infinity);
+  if (!getExprMysqlType(expr, state)) {
+    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+  }
+  const [searchExpr, ...itemExprs] = expr.args.value;
+  return compileSearch(searchExpr, itemExprs, state, {
+    leftNull: 0n,
+    found: (position) => BigInt(position),
+    missing: 0n,
+    missingAfterNull: 0n,
+  });
+}
+
+function logicOperator(
+  expr: Binary,
+  state: CompileState,
+  decisive: 0 | 1
+): GetValueResult {
+  if (!getExprMysqlType(expr, state)) {
+    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+  }
+  function combine(left: number | null, right: number | null): number | null {
+    if (right === decisive) {
+      return decisive;
+    }
+    return left === null || right === null ? null : 1 - decisive;
+  }
+  const left = getValueAsync(expr.left, state);
+  if (left.kind === 'static') {
+    const leftTruth = convertTruthValue(left.value);
+    if (leftTruth === decisive) {
+      return { kind: 'static', value: decisive };
+    }
+    const right = getValueAsync(expr.right, state);
+    if (right.kind === 'static') {
+      return {
+        kind: 'static',
+        value: combine(leftTruth, convertTruthValue(right.value)),
+      };
+    }
+    const { func } = right;
+    if (right.kind === 'row') {
+      return {
+        kind: 'row',
+        func: (runState, row) =>
+          combine(leftTruth, convertTruthValue(func(runState, row))),
+      };
+    }
+    return {
+      kind: 'async',
+      func: async (runState, row) =>
+        combine(leftTruth, convertTruthValue(await func(runState, row))),
+    };
+  }
+  const right = getValueAsync(expr.right, state);
+  const rightFunc: RowFunc | AsyncFunc =
+    right.kind === 'static' ? () => right.value : right.func;
+  const leftFunc = left.func;
+  if (left.kind === 'row' && right.kind !== 'async') {
+    return {
+      kind: 'row',
+      func: (runState, row) => {
+        const leftTruth = convertTruthValue(leftFunc(runState, row));
+        return leftTruth === decisive
+          ? decisive
+          : combine(leftTruth, convertTruthValue(rightFunc(runState, row)));
+      },
+    };
+  }
+  return {
+    kind: 'async',
+    func: async (runState, row) => {
+      const leftResult: unknown = leftFunc(runState, row);
+      const leftTruth = convertTruthValue(
+        leftResult instanceof Promise ? await leftResult : leftResult
+      );
+      if (leftTruth === decisive) {
+        return decisive;
+      }
+      const rightResult: unknown = rightFunc(runState, row);
+      return combine(
+        leftTruth,
+        convertTruthValue(
+          rightResult instanceof Promise ? await rightResult : rightResult
+        )
+      );
+    },
+  };
+}
+
+export function andOperator(expr: Binary, state: CompileState): GetValueResult {
+  return logicOperator(expr, state, 0);
+}
+
+export function orOperator(expr: Binary, state: CompileState): GetValueResult {
+  return logicOperator(expr, state, 1);
+}
+
+function nullifHandler(
+  expr: FunctionExpr,
+  state: CompileState
+): GetValueResult {
+  assertArgCount(expr, 2);
+  const to = getExprMysqlType(expr, state);
+  if (!to) {
+    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+  }
+  const [leftExpr, rightExpr] = expr.args.value;
+  const collation = getExprCollation(expr.args.value, state);
+  const equals = compileEquals(leftExpr, rightExpr, collation, state);
+  const left = getValueAsync(leftExpr, state);
+  const right = getValueAsync(rightExpr, state);
+  const from = getExprMysqlType(leftExpr, state);
+  function pick(leftValue: unknown, rightValue: unknown): unknown {
+    return leftValue === null ||
+      (rightValue !== null && equals(leftValue, rightValue))
+      ? null
+      : leftValue;
+  }
+  const leftFunc: RowFunc | AsyncFunc =
+    left.kind === 'static' ? () => left.value : left.func;
+  const rightFunc: RowFunc | AsyncFunc =
+    right.kind === 'static' ? () => right.value : right.func;
+  if (left.kind === 'static' && right.kind === 'static') {
+    return coerceResult(
+      { kind: 'static', value: pick(left.value, right.value) },
+      from,
+      to
+    );
+  }
+  if (left.kind !== 'async' && right.kind !== 'async') {
+    return coerceResult(
+      {
+        kind: 'row',
+        func: (runState, row) =>
+          pick(leftFunc(runState, row), rightFunc(runState, row)),
+      },
+      from,
+      to
+    );
+  }
+  return coerceResult(
+    {
+      kind: 'async',
+      func: async (runState, row) => {
+        const leftResult: unknown = leftFunc(runState, row);
+        const leftValue: unknown =
+          leftResult instanceof Promise ? await leftResult : leftResult;
+        const rightResult: unknown = rightFunc(runState, row);
+        return pick(
+          leftValue,
+          rightResult instanceof Promise ? await rightResult : rightResult
+        );
+      },
+    },
+    from,
+    to
+  );
+}
+
+function eltHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
+  assertArgCount(expr, 2, Infinity);
+  const to = getExprMysqlType(expr, state);
+  if (!to) {
+    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+  }
+  const [indexExpr, ...armExprs] = expr.args.value;
+  const index = getValueAsync(indexExpr, state);
+  if (index.kind === 'static') {
+    const position = convertNum(index.value);
+    const selected =
+      position === null ? undefined : armExprs[Math.round(position) - 1];
+    return selected === undefined
+      ? { kind: 'static', value: null }
+      : compileArm(selected, state, to);
+  }
+  const arms = armExprs.map((armExpr) => compileArm(armExpr, state, to));
+  const armFuncs: (RowFunc | AsyncFunc)[] = arms.map((arm) =>
+    arm.kind === 'static' ? () => arm.value : arm.func
+  );
+  const indexFunc = index.func;
+  const isAsync =
+    index.kind === 'async' || arms.some((arm) => arm.kind === 'async');
+  if (!isAsync) {
+    return {
+      kind: 'row',
+      func: (runState, row) => {
+        const position = convertNum(indexFunc(runState, row));
+        const arm =
+          position === null ? undefined : armFuncs[Math.round(position) - 1];
+        return arm === undefined ? null : arm(runState, row);
+      },
+    };
+  }
+  return {
+    kind: 'async',
+    func: async (runState, row) => {
+      const position = convertNum(await indexFunc(runState, row));
+      const arm =
+        position === null ? undefined : armFuncs[Math.round(position) - 1];
+      if (arm === undefined) {
+        return null;
+      }
+      const result: unknown = arm(runState, row);
+      const value: unknown = result instanceof Promise ? await result : result;
+      return value;
+    },
+  };
+}
+
 export const CompareFunctions: Record<string, FunctionHandler> = {
   if: ifHandler,
   ifnull: ifnullHandler,
   coalesce: coalesceHandler,
+  nullif: nullifHandler,
+  elt: eltHandler,
+  field: fieldHandler,
 };

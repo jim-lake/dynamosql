@@ -16,6 +16,7 @@ import { JsonSearchFunctions } from './func_json_search';
 import { JsonValidationFunctions } from './func_json_validation';
 import { MathAdvancedFunctions } from './func_math_advanced';
 import { MathBasicFunctions } from './func_math_basic';
+import { MathExtraFunctions } from './func_math_extra';
 import { MiscFunctions } from './func_misc';
 import { StringAdvancedFunctions } from './func_string_advanced';
 import { StringBasicAFunctions } from './func_string_basic_a';
@@ -75,6 +76,7 @@ export const FunctionHandlers: Record<string, FunctionHandler> = {
   ...JsonValidationFunctions,
   ...MathAdvancedFunctions,
   ...MathBasicFunctions,
+  ...MathExtraFunctions,
   ...MiscFunctions,
   ...StringAdvancedFunctions,
   ...StringBasicAFunctions,

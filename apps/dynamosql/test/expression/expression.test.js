@@ -637,4 +637,56 @@ describe('Expression', function () {
   runTests('round_decimal.sql', path.join(__dirname, 'round_decimal.sql'), {
     verify_field_types: true,
   });
+  runTests(
+    'function_uuid_version.sql',
+    path.join(__dirname, 'function_uuid_version.sql'),
+    { verify_field_types: true }
+  );
+  runTests('function_conv.sql', path.join(__dirname, 'function_conv.sql'), {
+    verify_field_types: true,
+  });
+  runTests('function_rand.sql', path.join(__dirname, 'function_rand.sql'), {
+    verify_field_types: true,
+  });
+  runTests('function_char.sql', path.join(__dirname, 'function_char.sql'), {
+    verify_field_types: true,
+  });
+  runTests('function_elt.sql', path.join(__dirname, 'function_elt.sql'), {
+    verify_field_types: true,
+  });
+  runTests('function_insert.sql', path.join(__dirname, 'function_insert.sql'), {
+    verify_field_types: true,
+  });
+  runTests(
+    'function_make_set_export_set.sql',
+    path.join(__dirname, 'function_make_set_export_set.sql'),
+    { verify_field_types: true }
+  );
+  runTests('function_format.sql', path.join(__dirname, 'function_format.sql'), {
+    verify_field_types: true,
+  });
+  runTests(
+    'function_md5_sha1.sql',
+    path.join(__dirname, 'function_md5_sha1.sql'),
+    { verify_field_types: true }
+  );
+  runTests('function_sha2.sql', path.join(__dirname, 'function_sha2.sql'), {
+    verify_field_types: true,
+  });
+  runTests('function_base64.sql', path.join(__dirname, 'function_base64.sql'), {
+    verify_field_types: true,
+  });
+  runTests('function_quote.sql', path.join(__dirname, 'function_quote.sql'), {
+    verify_field_types: true,
+  });
+  runTests(
+    'function_soundex.sql',
+    path.join(__dirname, 'function_soundex.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_inet_ntoa.sql',
+    path.join(__dirname, 'function_inet_ntoa.sql'),
+    { verify_field_types: true }
+  );
 });

@@ -1,0 +1,17 @@
+CREATE DATABASE IF NOT EXISTS function_quote;
+DROP TEMPORARY TABLE IF EXISTS function_quote.enc_input;
+CREATE TEMPORARY TABLE function_quote.enc_input (id INT PRIMARY KEY, v VARCHAR(20), c CHAR(5), t TEXT, b BLOB, vb VARBINARY(8), i INT, d DECIMAL(10,2), dt DATE);
+INSERT INTO function_quote.enc_input VALUES (1, 'hello', 'ab', 'long text value', 'blob', 'bin', 42, 12.5, '2024-01-15'), (2, '', '', '', '', '', 0, 0, '2000-01-01'), (3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL), (4, 'O''Reilly', 'a\b', 'Robert', 'Rupert', 'x', -7, -1.25, '1999-12-31');
+SELECT QUOTE('abc') AS quote_basic;
+SELECT QUOTE('') AS quote_empty;
+SELECT QUOTE(NULL) AS quote_null;
+SELECT QUOTE('Don''t') AS quote_single;
+SELECT QUOTE('a\\b') AS quote_backslash;
+SELECT QUOTE('é') AS quote_multibyte;
+SELECT QUOTE(123) AS quote_number;
+SELECT QUOTE(1.5) AS quote_decimal;
+SELECT QUOTE(v) AS quote_varchar, QUOTE(c) AS quote_char FROM function_quote.enc_input ORDER BY id;
+SELECT QUOTE(t) AS quote_text, QUOTE(b) AS quote_blob, QUOTE(vb) AS quote_varbinary FROM function_quote.enc_input ORDER BY id;
+SELECT QUOTE(i) AS quote_int, QUOTE(d) AS quote_decimal_col, QUOTE(dt) AS quote_date FROM function_quote.enc_input ORDER BY id;
+SELECT SUM(LENGTH(QUOTE(v))) AS quote_sum FROM function_quote.enc_input;
+SELECT IF(1, QUOTE('a'), QUOTE(SLEEP(5))) AS quote_skipped_arm;
