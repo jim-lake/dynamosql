@@ -68,7 +68,8 @@ function chooseTemporalCompare(
   leftFamily: Family,
   rightFamily: Family,
   collation: ReturnType<typeof getExprCollation>,
-  timeZone: string
+  timeZone: string,
+  timeColumnScale: number | undefined
 ): Compare {
   const leftTime = leftFamily === 'time';
   const rightTime = rightFamily === 'time';
@@ -90,12 +91,28 @@ function chooseTemporalCompare(
         );
       };
     }
-    return (a, b) => {
+    function compareAsText(a: unknown, b: unknown): number | null {
       const left = convertString({ value: a, timeZone });
       const right = convertString({ value: b, timeZone });
       return left === null || right === null
         ? null
         : stringCompare(left, right, collation);
+    }
+    if (timeColumnScale === undefined) {
+      return compareAsText;
+    }
+    return (a, b) => {
+      const left = convertTime({ value: a, decimals: timeColumnScale });
+      const right = convertTime({ value: b, decimals: timeColumnScale });
+      if (left === null || right === null) {
+        return compareAsText(a, b);
+      }
+      return sign(
+        left.getTime() +
+          left.getFraction() -
+          right.getTime() -
+          right.getFraction()
+      );
     };
   }
   return (a, b) => {
@@ -112,7 +129,7 @@ function _jsonNode(value: unknown): unknown {
   return value instanceof SQLJson ? value.node : value;
 }
 
-function chooseCompare(
+export function chooseCompare(
   leftExpr: ExprArgument,
   rightExpr: ExprArgument,
   state: CompileState
@@ -134,11 +151,24 @@ function chooseCompare(
   }
   const collation = getExprCollation([leftExpr, rightExpr], state);
   if (TEMPORAL_FAMILIES.has(leftFamily) || TEMPORAL_FAMILIES.has(rightFamily)) {
+    const timeColumn =
+      leftFamily === 'time' &&
+      (leftExpr as { type?: string }).type === 'column_ref'
+        ? leftExpr
+        : rightFamily === 'time' &&
+            (rightExpr as { type?: string }).type === 'column_ref'
+          ? rightExpr
+          : null;
+    const timeColumnScale =
+      timeColumn === null
+        ? undefined
+        : getExprMysqlType(timeColumn, state).scale;
     return chooseTemporalCompare(
       leftFamily,
       rightFamily,
       collation,
-      state.session.timeZone
+      state.session.timeZone,
+      timeColumnScale
     );
   }
   return (a, b) => stringCompare(String(a), String(b), collation);

@@ -77,28 +77,36 @@ function compileArgs(
   };
 }
 
-function fspDecimals(expr: FunctionExpr, state: CompileState): number {
+function fspDecimals(expr: FunctionExpr): number {
   assertArgCount(expr, 0, 1);
-  const info = getExprMysqlType(expr, state);
-  const decimals = info.scale ?? 0;
-  if (decimals > 6) {
+  const [arg] = expr.args.value;
+  if (arg === undefined) {
+    return 0;
+  }
+  const literal = arg as { type?: unknown; value?: unknown };
+  if (
+    literal.type !== 'number' ||
+    typeof literal.value !== 'number' ||
+    !Number.isInteger(literal.value) ||
+    literal.value < 0
+  ) {
+    throw new SQLError({ err: 'ER_PARSE_ERROR' });
+  }
+  if (literal.value > 6) {
     throw new SQLError({ err: 'ER_TOO_BIG_PRECISION' });
   }
-  return decimals;
+  return literal.value;
 }
 
 function nowHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
-  const decimals = fspDecimals(expr, state);
+  const decimals = fspDecimals(expr);
   return compileArgs(expr, state, [], () => {
     return new SQLDateTime({ time: state.session.timestamp, decimals });
   });
 }
 
-function sysdateHandler(
-  expr: FunctionExpr,
-  state: CompileState
-): GetValueResult {
-  const decimals = fspDecimals(expr, state);
+function sysdateHandler(expr: FunctionExpr): GetValueResult {
+  const decimals = fspDecimals(expr);
   return {
     kind: 'row',
     func: () => new SQLDateTime({ time: Date.now() / 1000, decimals }),
@@ -244,7 +252,7 @@ function utcTimestampHandler(
   expr: FunctionExpr,
   state: CompileState
 ): GetValueResult {
-  const decimals = fspDecimals(expr, state);
+  const decimals = fspDecimals(expr);
   return compileArgs(expr, state, [], () => {
     return new SQLDateTime({ time: state.session.timestamp, decimals });
   });

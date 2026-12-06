@@ -331,7 +331,10 @@ function weekHandler(
   const [dateExpr, modeExpr] = expr.args.value;
   const operands: Operand[] = [dateOperand(dateExpr, timeZone)];
   if (modeExpr !== undefined) {
-    operands.push(roundedIntegerOperand(modeExpr));
+    operands.push({
+      expr: modeExpr,
+      convert: (value) => Math.round(convertNum(value) ?? 0),
+    });
   }
   return compileOperands(expr, state, operands, (values) => {
     const mode = values.length > 1 ? (values[1] as number) & 7 : 0;

@@ -20,8 +20,11 @@ export class SQLTime {
   private readonly _decimals: number;
 
   constructor(params: SQLTimeConstructorParams) {
-    this._time = params.time;
     this._decimals = params.decimals ?? 0;
+    this._time =
+      params.decimals === undefined
+        ? params.time
+        : parseFloat(params.time.toFixed(params.decimals));
   }
   getType(): string {
     return 'time';

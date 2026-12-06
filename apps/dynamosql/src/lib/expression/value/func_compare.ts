@@ -12,6 +12,7 @@ import { getExprCollation } from '../collation';
 import { getExprMysqlType } from '../mysql_type';
 
 import { coerceValue } from './convert';
+import { chooseCompare } from './func_comparison';
 import { getValueAsync } from './get_value';
 
 import type { SourceRow } from '../../handler_types';
@@ -79,7 +80,6 @@ function compileArm(
 function compileEquals(
   leftExpr: unknown,
   rightExpr: unknown,
-  collation: ReturnType<typeof getExprCollation>,
   state: CompileState
 ): (a: unknown, b: unknown) => boolean {
   const families = [leftExpr, rightExpr].map(
@@ -101,7 +101,12 @@ function compileEquals(
       return num !== null && num === convertNum(b);
     };
   }
-  return (a, b) => stringCompare(String(a), String(b), collation) === 0;
+  const compare = chooseCompare(
+    leftExpr as ExprArgument,
+    rightExpr as ExprArgument,
+    state
+  );
+  return (a, b) => compare(a, b) === 0;
 }
 
 function firstNonNull(
@@ -381,16 +386,12 @@ function compileSearch(
   if (left.kind === 'static' && left.value === null) {
     return { kind: 'static', value: results.leftNull };
   }
-  const collation = getExprCollation(
-    [leftExpr, ...itemExprs] as ExprArgument[],
-    state
-  );
   const items: SearchItem[] = [];
   let sawNull = false;
   let isAsync = left.kind === 'async';
   for (const [index, itemExpr] of itemExprs.entries()) {
     const item = getValueAsync(itemExpr, state);
-    const equals = compileEquals(leftExpr, itemExpr, collation, state);
+    const equals = compileEquals(leftExpr, itemExpr, state);
     const position = index + 1;
     if (item.kind !== 'static') {
       isAsync ||= item.kind === 'async';
@@ -600,8 +601,7 @@ function nullifHandler(
   assertArgCount(expr, 2);
   const to = getExprMysqlType(expr, state);
   const [leftExpr, rightExpr] = expr.args.value;
-  const collation = getExprCollation(expr.args.value, state);
-  const equals = compileEquals(leftExpr, rightExpr, collation, state);
+  const equals = compileEquals(leftExpr, rightExpr, state);
   const left = getValueAsync(leftExpr, state);
   const right = getValueAsync(rightExpr, state);
   const from = getExprMysqlType(leftExpr, state);
