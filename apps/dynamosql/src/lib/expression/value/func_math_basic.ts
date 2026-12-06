@@ -261,7 +261,9 @@ function modHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 2);
   const info = getExprMysqlType(expr, state);
   const failOnZero =
-    state.isWrite === true && state.session.strictMode && state.isIgnore !== true;
+    state.isWrite === true &&
+    state.session.strictMode &&
+    state.isIgnore !== true;
   const left = getValue(expr.args.value[0], state);
   const right = getValue(expr.args.value[1], state);
   if (info.type === 'BIGINT') {

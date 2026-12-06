@@ -145,7 +145,10 @@ export async function iterUnion(
     return {
       name: column.result.name ?? '',
       mysqlType: merged?.type === 'NULL' || !merged ? 'VARCHAR' : merged.type,
-      precision: hasDecimal ? intDigits + maxScale : undefined,
+      precision:
+        hasDecimal && merged?.type === 'DECIMAL'
+          ? intDigits + maxScale
+          : undefined,
       length: type === 'string' || !hasDecimal ? textWidth : undefined,
       scale: defs.some((def) => def.scale !== undefined) ? maxScale : undefined,
       fsp: Math.max(0, ...defs.map((def) => def.scale ?? 0)),
@@ -288,7 +291,6 @@ export async function iterUnion(
     if (merged?.precision !== undefined) {
       column.result.precision = merged.precision;
       column.result.scale = merged.scale;
-      column.result.mysqlType = 'DECIMAL';
     }
   }
   return {
