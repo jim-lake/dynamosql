@@ -714,4 +714,19 @@ describe('Expression', function () {
   runTests('leaf_values.sql', path.join(__dirname, 'leaf_values.sql'), {
     verify_field_types: true,
   });
+  runTests(
+    'collation_temporal_misc.sql',
+    path.join(__dirname, 'collation_temporal_misc.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'collation_strings.sql',
+    path.join(__dirname, 'collation_strings.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'collation_general_ci.sql',
+    path.join(__dirname, 'collation_general_ci.sql'),
+    { verify_field_types: true }
+  );
 });

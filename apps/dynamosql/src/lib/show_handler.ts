@@ -8,10 +8,8 @@ import { SQLError } from '../error';
 import GlobalSettings from '../global_settings';
 import { Types } from '../types';
 
-import {
-  CHARSET_DEFAULT_COLLATION_MAP,
-  COLLATION_CHARSET_MAP,
-} from './helpers/charset';
+import { COLLATION_CHARSET_MAP, charsetName } from './helpers/charset';
+import { collationName } from './helpers/collation';
 import { convertType } from './helpers/column_type_helper';
 import { likeToRegExp } from './helpers/like_helper';
 import { convertString } from './helpers/sql_conversion';
@@ -199,9 +197,9 @@ export async function query(params: HandlerParams<Show>): Promise<ShowResult> {
       }
       const row: (string | null)[] = [col.name, _columnType(col)];
       if (detail.full) {
-        const collation =
-          col.collation === undefined ? null : COLLATIONS[col.collation];
-        row.push(collation?.toLowerCase() ?? null);
+        row.push(
+          col.collation === undefined ? null : collationName(col.collation)
+        );
       }
       row.push(
         nullable.has(col.name) ? 'YES' : 'NO',
@@ -322,12 +320,13 @@ export async function query(params: HandlerParams<Show>): Promise<ShowResult> {
     const lines: string[] = [];
     for (const col of info.column_list) {
       let line = `  \`${col.name}\` ${_columnType(col)}`;
-      if (col.collation !== undefined && col.collation !== collation) {
+      if (
+        col.collation !== undefined &&
+        col.collation !== collation &&
+        col.collation !== COLLATIONS.BINARY
+      ) {
         const col_charset = COLLATION_CHARSET_MAP[col.collation];
-        line += ` CHARACTER SET ${col_charset.toLowerCase()}`;
-        if (col.collation !== CHARSET_DEFAULT_COLLATION_MAP[col_charset]) {
-          line += ` COLLATE ${COLLATIONS[col.collation].toLowerCase()}`;
-        }
+        line += ` CHARACTER SET ${charsetName(col_charset)} COLLATE ${collationName(col.collation)}`;
       }
       const isNullable = nullable.has(col.name);
       line += isNullable ? '' : ' NOT NULL';
@@ -359,14 +358,14 @@ export async function query(params: HandlerParams<Show>): Promise<ShowResult> {
         `  ${def}${index.type ? ` USING ${index.type.toUpperCase()}` : ''}`
       );
     }
-    const charset = COLLATION_CHARSET_MAP[collation].toLowerCase();
+    const charset = charsetName(COLLATION_CHARSET_MAP[collation]);
     const engine =
       database.toLowerCase() === '_dynamodb' && !temp ? 'RAW' : 'MEMORY';
     const body = lines.join(',\n');
     const text = [
       `CREATE ${temp ? 'TEMPORARY ' : ''}TABLE \`${info.table}\` (`,
       body,
-      `) ENGINE=${engine} DEFAULT CHARSET=${charset} COLLATE=${COLLATIONS[collation].toLowerCase()}`,
+      `) ENGINE=${engine} DEFAULT CHARSET=${charset} COLLATE=${collationName(collation)}`,
     ].join('\n');
     const columns = [_stringColumn('Table'), _stringColumn('Create Table')];
     return { rows: [[info.table, text]], columns };

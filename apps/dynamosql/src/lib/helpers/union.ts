@@ -1,3 +1,4 @@
+import { COLLATIONS } from '../../constants/mysql';
 import { MAX_LONGBLOB_BYTES } from '../../constants/mysql_type';
 import { SQLError } from '../../error';
 import { Types } from '../../types';
@@ -261,7 +262,8 @@ export async function iterUnion(
             first.queryColumns[index]?.result.mysqlType === 'DECIMAL'
               ? 'number'
               : undefined,
-          collation: first.queryColumns[index]?.result.collation ?? null,
+          collation:
+            first.queryColumns[index]?.result.collation ?? COLLATIONS.BINARY,
           descending: order.type === 'DESC',
         };
       }),

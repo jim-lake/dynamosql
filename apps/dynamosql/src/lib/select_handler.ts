@@ -2,7 +2,7 @@ import { SQLError } from '../error';
 import { Types } from '../types';
 
 import { isSelectSubquery } from './expression';
-import { getExprCollation } from './expression/collation';
+import { getExprCoercibility, getExprCollation } from './expression/collation';
 import { getExprMysqlType } from './expression/mysql_type';
 import { getExprName } from './expression/name';
 import { compileAsync } from './expression/value';
@@ -144,6 +144,10 @@ async function _collectScalarSubqueries(
       values.set(operand, {
         value: rows[0]?.[0] ?? null,
         type: getExprMysqlType(firstColumn.expr, state),
+        collation: [
+          getExprCollation(firstColumn.expr, state),
+          getExprCoercibility(firstColumn.expr, state),
+        ],
       });
     } else {
       await _collectScalarSubqueries(operand, params, values);

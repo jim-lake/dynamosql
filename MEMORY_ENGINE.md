@@ -13,6 +13,7 @@ Memory table columns support only these collations:
 - `utf8mb4_0900_ai_ci`
 - `utf8mb4_0900_as_cs`
 - `utf8mb4_0900_bin`
+- `utf8mb3_general_ci`
 - `binary` (binary strings, such as `VARBINARY` and `BLOB` columns)
 
 Any other column collation fails with `ER_UNKNOWN_COLLATION` and the message `Engine doesn't support collation '<name>'`. This applies to `CREATE TEMPORARY TABLE`, `ENGINE=MEMORY` tables, and `ALTER TABLE ... ADD COLUMN`. MySQL accepts the other collations, so this is a design choice, not a match to MySQL.

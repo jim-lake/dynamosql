@@ -119,7 +119,7 @@ async function main(): Promise<void> {
         const param = expression.includes('$v') ? '(value: unknown)' : '()';
         return [
           label,
-          `return ${param} => ${guard('value', expression.replaceAll('$v', 'value').replaceAll('$c', 'collations[i] ?? null').replaceAll('$s', 'scales[i]'))};`,
+          `return ${param} => ${guard('value', expression.replaceAll('$v', 'value').replaceAll('$c', 'collations[i] ?? COLLATIONS.BINARY').replaceAll('$s', 'scales[i]'))};`,
         ];
       })
     );
@@ -133,7 +133,7 @@ async function main(): Promise<void> {
                 `values[${i}]`,
                 expression
                   .replaceAll('$v', `values[${i}]`)
-                  .replaceAll('$c', `collations[${i}] ?? null`)
+                  .replaceAll('$c', `collations[${i}] ?? COLLATIONS.BINARY`)
                   .replaceAll('$s', `scales[${i}]`)
               )
             );
@@ -166,7 +166,7 @@ async function main(): Promise<void> {
       "import type { ColumnDef } from '../engine';",
       "import { foldString } from './collation';",
       "import { SQLJson } from '../types/sql_json';",
-      "import type { COLLATIONS } from '../../constants/mysql';",
+      "import { COLLATIONS } from '../../constants/mysql';",
       ...keyImports,
       "import type { SQLDate } from '../types/sql_date';",
       "import type { SQLDateTime } from '../types/sql_datetime';",
@@ -177,7 +177,7 @@ async function main(): Promise<void> {
       '',
       ...nonNullAssumption,
       `export function ${nullable ? 'createConvertKeyNullable' : 'createConvertKey'}(columns: ColumnDef[], types: HashUniqueKeyType[]): ${convertKeyFunction} {`,
-      'const collations = columns.map((column): COLLATIONS | null => column.collation ?? null);',
+      'const collations = columns.map((column): COLLATIONS => column.collation ?? COLLATIONS.BINARY);',
       'const scales = columns.map((column): number | null => column.scale ?? null);',
       `if (types.length > ${HARDCODED_MAX_KEYS}) {`,
       'const kinds = types.slice();',

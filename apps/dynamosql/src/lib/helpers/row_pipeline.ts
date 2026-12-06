@@ -23,9 +23,7 @@ export function columnDefs(
       precision: typeInfo.precision,
       scale: typeInfo.scale,
       collation:
-        column.result.collation ??
-        getExprCollation(column.expr, state) ??
-        undefined,
+        column.result.collation ?? getExprCollation(column.expr, state),
     };
   });
 }

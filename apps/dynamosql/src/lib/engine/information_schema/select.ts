@@ -13,9 +13,13 @@ import {
   COLUMN_PRIVILEGES_INFO,
   USER_PRIVILEGES_INFO,
 } from '../../../constants/information_schema';
-import { COLLATIONS, CHARSETS } from '../../../constants/mysql';
 import { SQLError } from '../../../error';
-import { COLLATION_CHARSET_MAP, CHARSET_BYTE_MAP } from '../../helpers/charset';
+import {
+  COLLATION_CHARSET_MAP,
+  CHARSET_BYTE_MAP,
+  charsetName,
+} from '../../helpers/charset';
+import { collationName } from '../../helpers/collation';
 import {
   getEngine,
   getDatabaseList,
@@ -138,8 +142,8 @@ function _dbToSchemata(database: string): Row {
   if (!db) {
     throw new Error('bad_database');
   }
-  const collation = COLLATIONS[db.collation].toLowerCase();
-  const charset = CHARSETS[COLLATION_CHARSET_MAP[db.collation]].toLowerCase();
+  const collation = collationName(db.collation);
+  const charset = charsetName(COLLATION_CHARSET_MAP[db.collation]);
   return {
     catalog_name: { value: 'def', type: 'string' },
     schema_name: { value: database, type: 'string' },
@@ -188,12 +192,12 @@ function _columnToColumns(
   column: ColumnDef
 ): Row {
   const collation_name = column.collation
-    ? COLLATIONS[column.collation].toLowerCase()
+    ? collationName(column.collation)
     : null;
   const charset = column.collation
     ? COLLATION_CHARSET_MAP[column.collation]
     : null;
-  const charset_name = charset ? CHARSETS[charset].toLowerCase() : null;
+  const charset_name = charset ? charsetName(charset) : null;
   let character_maximum_length: number | null = null;
   let charset_size: number | null = null;
   let numeric_precision: number | null = null;

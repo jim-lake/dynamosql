@@ -87,6 +87,7 @@ const MEMORY_ENGINE_COLLATIONS: ReadonlySet<COLLATIONS> = new Set([
   COLLATIONS.UTF8MB4_0900_AI_CI,
   COLLATIONS.UTF8MB4_0900_AS_CS,
   COLLATIONS.UTF8MB4_0900_BIN,
+  COLLATIONS.UTF8_GENERAL_CI,
   COLLATIONS.BINARY,
 ]);
 export async function createTable(params: CreateTableParams): Promise<void> {

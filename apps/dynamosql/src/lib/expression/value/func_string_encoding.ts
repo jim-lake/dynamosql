@@ -8,6 +8,7 @@ import {
 } from '../../../constants/mysql_type';
 import { SQLError } from '../../../error';
 import { assertArgCount } from '../../helpers/arg_count';
+import { collationName } from '../../helpers/collation';
 import {
   convertBigInt,
   convertNum,
@@ -26,10 +27,6 @@ import type { Function as FunctionExpr } from 'node-sql-parser/build/mysql';
 const UUID_BODY =
   '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const UUID_PATTERN = new RegExp(`^(${UUID_BODY}|\\{${UUID_BODY}\\})$`, 'i');
-
-const COLLATION_NAMES: Partial<Record<COLLATIONS, string>> = {
-  [COLLATIONS.UTF8_GENERAL_CI]: 'utf8mb3_general_ci',
-};
 
 const QUOTE_ESCAPES: Partial<Record<string, string>> = {
   '\0': '\\0',
@@ -177,14 +174,15 @@ function operandCollationName(
   operand: ExprArgument,
   state: CompileState
 ): string {
-  if (getExprMysqlType(operand, state).type === 'JSON') {
-    return 'binary';
-  }
-  const coll = getExprCollation(operand, state);
-  if (coll === null) {
-    return 'binary';
-  }
-  return COLLATION_NAMES[coll] ?? COLLATIONS[coll].toLowerCase();
+  const isJsonColumn =
+    operand !== undefined &&
+    'type' in operand &&
+    operand.type === 'column_ref' &&
+    getExprMysqlType(operand, state).type === 'JSON';
+  const coll = isJsonColumn
+    ? COLLATIONS.BINARY
+    : getExprCollation(operand, state);
+  return collationName(coll);
 }
 
 function charset(expr: FunctionExpr, state: CompileState): GetValueResult {

@@ -28,7 +28,7 @@ export type ExprArgument =
   | FulltextSearch
   | undefined;
 
-export type ExprResult = [COLLATIONS | null, COERCIBILITY];
+export type ExprResult = [COLLATIONS, COERCIBILITY];
 
 export type CollateArgs = (
   expr: ExprArgument | ExprArgument[],

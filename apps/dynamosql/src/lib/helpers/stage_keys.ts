@@ -1,12 +1,13 @@
+import { COLLATIONS } from '../../constants/mysql';
+
 import { foldString, stringCompare } from './collation';
 
-import type { COLLATIONS } from '../../constants/mysql';
 import type { EvaluationState, GetValueResult } from '../expression';
 import type { SourceRow } from '../handler_types';
 
 export interface StageKey {
   result: GetValueResult;
-  collation: COLLATIONS | null;
+  collation: COLLATIONS;
 }
 
 export function evaluateKeys(
@@ -38,7 +39,7 @@ export function keyString(values: unknown[], keys: StageKey[]): string {
       value === null
         ? '\u0001'
         : typeof value === 'string'
-          ? foldString(value, keys[index]?.collation ?? null)
+          ? foldString(value, keys[index]?.collation ?? COLLATIONS.BINARY)
           : String(value)
     )
     .join('\u0000');
@@ -47,7 +48,7 @@ export function keyString(values: unknown[], keys: StageKey[]): string {
 export function compareKeyValues(
   a: unknown,
   b: unknown,
-  collation: COLLATIONS | null
+  collation: COLLATIONS
 ): number {
   if (a === null || b === null) {
     return a === b ? 0 : a === null ? -1 : 1;

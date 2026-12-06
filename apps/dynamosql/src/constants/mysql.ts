@@ -415,7 +415,7 @@ export enum CHARSETS {
   UTF16 = 'UTF16',
   UTF16LE = 'UTF16LE',
   UTF32 = 'UTF32',
-  UTF8 = 'UTF8',
+  UTF8MB3 = 'UTF8MB3',
   UTF8MB4 = 'UTF8MB4',
 }
 export enum CODE_ERRNO {

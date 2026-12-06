@@ -135,6 +135,10 @@ describe('Temp', function () {
     path.join(__dirname, 'memory_json_collation.sql'),
     { checkChanged: true, verify_field_types: true }
   );
+  runTests('memory_utf8mb3.sql', path.join(__dirname, 'memory_utf8mb3.sql'), {
+    checkChanged: true,
+    verify_field_types: true,
+  });
   runTests(
     'memory_json_collation_error.sql',
     path.join(__dirname, 'memory_json_collation_error.sql'),

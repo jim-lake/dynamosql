@@ -8,6 +8,7 @@ import type {
   SourceRowResultGroup,
 } from '../handler_types';
 import type { ColumnRefInfo } from '../helpers/column_ref_helper';
+import type { ExprResult } from './collation/types';
 import type { MysqlTypeInfo } from './mysql_type';
 import type {
   AggrFunc,
@@ -69,7 +70,7 @@ export interface Frame {
 }
 export interface WindowKey {
   result: GetValueResult;
-  collation: COLLATIONS | null;
+  collation: COLLATIONS;
   descending: boolean;
 }
 export interface AggregateRegistration {
@@ -103,7 +104,7 @@ export function isSelectSubquery(expr: unknown): expr is SelectSubquery {
 }
 export type SubqueryValues = Map<
   SelectSubquery,
-  { value: unknown; type: MysqlTypeInfo }
+  { value: unknown; type: MysqlTypeInfo; collation: ExprResult }
 >;
 
 const LITERAL_ESCAPES: Record<string, string> = {

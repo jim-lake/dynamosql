@@ -13,7 +13,7 @@ import type { OrderBy } from 'node-sql-parser/build/mysql';
 export interface SortKey {
   value: (row: SourceRow) => unknown;
   type: FieldInfo | string | undefined;
-  collation: COLLATIONS | null;
+  collation: COLLATIONS;
   descending: boolean;
 }
 export interface SortParams {
@@ -72,7 +72,7 @@ function _asc(
   a: unknown,
   b: unknown,
   column: FieldInfo | string | undefined,
-  collation: COLLATIONS | null
+  collation: COLLATIONS
 ): number {
   if (a === b) {
     return 0;

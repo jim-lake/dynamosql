@@ -1,4 +1,12 @@
-import { COLLATIONS } from '../../../constants/mysql';
+import { CHARSETS, COLLATIONS } from '../../../constants/mysql';
+import {
+  CHARSET_DEFAULT_COLLATION_MAP,
+  getCharset,
+} from '../../helpers/charset';
+import {
+  getExprMysqlType,
+  getUsingCharset,
+} from '../mysql_type/mysql_type_expression';
 
 import { COERCIBILITY } from './types';
 
@@ -41,14 +49,21 @@ function stringResult(
   collate: CollateArgs
 ): ExprResult {
   const [coll, coer] = collate(args, state);
-  if (
-    coll === null ||
-    coer === COERCIBILITY.NUMERIC ||
-    coer === COERCIBILITY.IGNORABLE
-  ) {
+  if (coer === COERCIBILITY.NUMERIC) {
     return connectionCollation(args, state);
   }
   return [coll, coer];
+}
+
+function quoteResult(
+  args: ExprArgument[],
+  state: EvaluationState,
+  collate: CollateArgs
+): ExprResult {
+  const [coll, coer] = stringResult(args, state, collate);
+  return coer === COERCIBILITY.IGNORABLE
+    ? [state.session.collationConnection, coer]
+    : [coll, coer];
 }
 
 // Result takes the collation of all arguments combined (MySQL aggregation).
@@ -57,11 +72,7 @@ function aggregateResult(
   state: EvaluationState,
   collate: CollateArgs
 ): ExprResult {
-  const [coll, coer] = collate(args, state);
-  if (coll === null) {
-    return BINARY_NUMERIC;
-  }
-  return [coll, coer];
+  return collate(args, state);
 }
 
 // Position-returning functions: the result is a number, but MySQL reports the string coercibility.
@@ -76,6 +87,56 @@ function positionResult(
       ? COERCIBILITY.STRING
       : coer;
   return [COLLATIONS.BINARY, coercibility];
+}
+
+// CONVERT(x USING cs) takes the default collation of cs; CONVERT(x, type) acts like CAST(x AS type).
+const CONVERT_USING_COLLATION: Partial<Record<CHARSETS, COLLATIONS>> = {
+  [CHARSETS.LATIN1]: COLLATIONS.LATIN1_SWEDISH_CI,
+  [CHARSETS.UTF8MB4]: COLLATIONS.UTF8MB4_0900_AI_CI,
+};
+
+function convertResult(
+  args: ExprArgument[],
+  state: EvaluationState
+): ExprResult {
+  const [value, target] = args;
+  const charset = getUsingCharset(value);
+  if (charset) {
+    const charsetId = getCharset(charset);
+    return [
+      CONVERT_USING_COLLATION[charsetId] ??
+        CHARSET_DEFAULT_COLLATION_MAP[charsetId],
+      COERCIBILITY.COLUMN_TYPE,
+    ];
+  }
+  const dataType = target && 'dataType' in target ? target.dataType : undefined;
+  switch (dataType?.toUpperCase()) {
+    case 'CHAR':
+      return [state.session.collationConnection, COERCIBILITY.COLUMN_TYPE];
+    case 'BINARY':
+      return [COLLATIONS.BINARY, COERCIBILITY.COLUMN_TYPE];
+    case 'JSON':
+      return [COLLATIONS.UTF8MB4_BIN, COERCIBILITY.COLUMN_TYPE];
+    default:
+      return BINARY_NUMERIC;
+  }
+}
+
+const TEMPORAL_TYPES = new Set<string>([
+  'DATE',
+  'DATETIME',
+  'TIMESTAMP',
+  'TIME',
+]);
+
+function dateArithmeticResult(
+  args: ExprArgument[],
+  state: EvaluationState
+): ExprResult {
+  if (TEMPORAL_TYPES.has(getExprMysqlType(args[0], state).type)) {
+    return numeric();
+  }
+  return connectionCollation(args, state);
 }
 
 export const functionRules: Record<string, FunctionRule | undefined> = {
@@ -151,6 +212,48 @@ export const functionRules: Record<string, FunctionRule | undefined> = {
   timestampdiff: numeric,
   connection_id: numeric,
   inet_aton: numeric,
+  collation: constant(COLLATIONS.UTF8_GENERAL_CI, COERCIBILITY.STRING),
+  coercibility: numeric,
+  bin: connectionCollation,
+  oct: connectionCollation,
+  conv: connectionCollation,
+  space: connectionCollation,
+  format: connectionCollation,
+  quote: quoteResult,
+  soundex: stringResult,
+  inet_ntoa: connectionCollation,
+  sha: connectionCollation,
+  convert: convertResult,
+  any_value: aggregateResult,
+  values: aggregateResult,
+  database: constant(COLLATIONS.UTF8_GENERAL_CI, COERCIBILITY.SYSTEM),
+  schema: constant(COLLATIONS.UTF8_GENERAL_CI, COERCIBILITY.SYSTEM),
+  user: constant(COLLATIONS.UTF8_GENERAL_CI, COERCIBILITY.SYSTEM),
+  current_user: constant(COLLATIONS.UTF8_GENERAL_CI, COERCIBILITY.SYSTEM),
+  session_user: constant(COLLATIONS.UTF8_GENERAL_CI, COERCIBILITY.SYSTEM),
+  system_user: constant(COLLATIONS.UTF8_GENERAL_CI, COERCIBILITY.SYSTEM),
+  adddate: dateArithmeticResult,
+  date_add: dateArithmeticResult,
+  date_sub: dateArithmeticResult,
+  subdate: dateArithmeticResult,
+  date: numeric,
+  time: numeric,
+  last_day: numeric,
+  makedate: numeric,
+  maketime: numeric,
+  sec_to_time: numeric,
+  from_days: numeric,
+  week: numeric,
+  weekofyear: numeric,
+  yearweek: numeric,
+  isnull: numeric,
+  not: numeric,
+  sleep: numeric,
+  get_lock: numeric,
+  release_lock: numeric,
+  is_free_lock: numeric,
+  is_used_lock: numeric,
+  release_all_locks: numeric,
   is_uuid: numeric,
   locate: positionResult,
   position: positionResult,
@@ -247,4 +350,7 @@ export const aggregateRules: Record<string, FunctionRule | undefined> = {
   bit_xor: numeric,
   min: aggregateResult,
   max: aggregateResult,
+  group_concat: stringResult,
+  json_arrayagg: jsonColumn,
+  json_objectagg: jsonColumn,
 };

@@ -2,6 +2,7 @@ import { COLLATIONS } from '../../../constants/mysql';
 import { SQLError } from '../../../error';
 import { getFunctionName } from '../../helpers/ast_helper';
 import { getCollation } from '../../helpers/collation';
+import { isSelectSubquery } from '../evaluate';
 
 import { aggregateRules, functionRules } from './functions';
 import { COERCIBILITY } from './types';
@@ -28,7 +29,7 @@ const ASCII_FUNCTIONS = new Set([
 export function getExprCollation(
   expr: ExprArgument | ExprArgument[],
   state: EvaluationState
-): COLLATIONS | null {
+): COLLATIONS {
   return _getExprCollation(expr, state)[0];
 }
 
@@ -39,7 +40,10 @@ export function getExprCoercibility(
   return _getExprCollation(expr, state)[1];
 }
 
-const UTF8MB4_BIN_COLLATIONS = new Set<COLLATIONS | null>([
+const IGNORABLE: ExprResult = [COLLATIONS.BINARY, COERCIBILITY.IGNORABLE];
+const NUMERIC: ExprResult = [COLLATIONS.BINARY, COERCIBILITY.NUMERIC];
+
+const UTF8MB4_BIN_COLLATIONS = new Set<COLLATIONS>([
   COLLATIONS.UTF8MB4_BIN,
   COLLATIONS.UTF8MB4_0900_BIN,
 ]);
@@ -50,11 +54,11 @@ export function _getExprCollation(
   strict = true
 ): ExprResult {
   if (!expr) {
-    return [null, COERCIBILITY.IGNORABLE];
+    return IGNORABLE;
   }
   if (Array.isArray(expr)) {
     if (expr.length === 0) {
-      return [null, COERCIBILITY.IGNORABLE];
+      return IGNORABLE;
     }
     const operands: Operand[] = expr
       .map((e) => ({
@@ -96,11 +100,9 @@ export function _getExprCollation(
         current = current.ascii ? next : current;
         continue;
       }
-      const cur_coll: COLLATIONS | null = current.result[0];
-      const next_coll: COLLATIONS | null = next.result[0];
+      const cur_coll: COLLATIONS = current.result[0];
+      const next_coll: COLLATIONS = next.result[0];
       if (
-        cur_coll !== null &&
-        next_coll !== null &&
         COLLATIONS[cur_coll].startsWith('UTF8MB4') &&
         COLLATIONS[next_coll].startsWith('UTF8MB4') &&
         UTF8MB4_BIN_COLLATIONS.has(cur_coll) !==
@@ -110,10 +112,8 @@ export function _getExprCollation(
         continue;
       }
       if (current.ascii && next.ascii) {
-        const utf8mb4: Operand | undefined = [current, next].find(
-          (op) =>
-            op.result[0] !== null &&
-            COLLATIONS[op.result[0]].startsWith('UTF8MB4')
+        const utf8mb4: Operand | undefined = [current, next].find((op) =>
+          COLLATIONS[op.result[0]].startsWith('UTF8MB4')
         );
         if (utf8mb4) {
           current = utf8mb4;
@@ -126,15 +126,13 @@ export function _getExprCollation(
           args: [current.result[0], next.result[0]],
         });
       }
-      const mixed: COLLATIONS =
-        current.result[0] !== null &&
-        UTF8MB4_BIN_COLLATIONS.has(current.result[0])
-          ? current.result[0]
-          : COLLATIONS.UTF8MB4_BIN;
+      const mixed: COLLATIONS = UTF8MB4_BIN_COLLATIONS.has(current.result[0])
+        ? current.result[0]
+        : COLLATIONS.UTF8MB4_BIN;
       current = { result: [mixed, COERCIBILITY.NO_COLLATION], ascii: false };
     }
     if (current === undefined) {
-      return [null, COERCIBILITY.IGNORABLE];
+      return IGNORABLE;
     }
     if (
       strict &&
@@ -143,7 +141,7 @@ export function _getExprCollation(
     ) {
       throw new SQLError({
         err: 'ER_CANT_AGGREGATE_2COLLATIONS',
-        args: [current.result[0], operands[1]?.result[0] ?? null],
+        args: [current.result[0], operands[1]?.result[0]],
       });
     }
     return current.result;
@@ -155,8 +153,15 @@ export function _getExprCollation(
       return [getCollation(name), COERCIBILITY.EXPLICIT];
     }
   }
+  if (isSelectSubquery(expr)) {
+    const subquery = state.subqueryValues?.get(expr);
+    if (!subquery) {
+      throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+    }
+    return subquery.collation;
+  }
   if (!('type' in expr)) {
-    return [null, COERCIBILITY.IGNORABLE];
+    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
   switch (expr.type) {
     case 'column_ref': {
@@ -182,7 +187,7 @@ export function _getExprCollation(
       } else if (ref_info?.column?.expr) {
         return _getExprCollation(ref_info.column.expr, state);
       }
-      return [null, COERCIBILITY.IGNORABLE];
+      throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
     }
     case 'binary_expr':
       if (expr.operator === '->') {
@@ -191,21 +196,23 @@ export function _getExprCollation(
       if (expr.operator === '->>') {
         return [COLLATIONS.UTF8MB4_BIN, COERCIBILITY.STRING];
       }
-      return [COLLATIONS.BINARY, COERCIBILITY.NUMERIC];
+      return NUMERIC;
     case 'function': {
       const rule = functionRules[getFunctionName(expr.name).toLowerCase()];
       const args = expr.args?.value ?? [];
-      return rule
-        ? rule(args, state, (e, s) => _getExprCollation(e, s, false))
-        : [null, COERCIBILITY.IGNORABLE];
+      if (!rule) {
+        throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+      }
+      return rule(args, state, (e, s) => _getExprCollation(e, s, false));
     }
     case 'aggr_func': {
       const rule = aggregateRules[getFunctionName(expr.name).toLowerCase()];
-      return rule
-        ? rule([expr.args.expr], state, (e, s) =>
-            _getExprCollation(e, s, false)
-          )
-        : [null, COERCIBILITY.IGNORABLE];
+      if (!rule) {
+        throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+      }
+      return rule([expr.args.expr], state, (e, s) =>
+        _getExprCollation(e, s, false)
+      );
     }
     case 'case': {
       const results = expr.args.map((item) => item.result);
@@ -224,7 +231,7 @@ export function _getExprCollation(
         case 'JSON':
           return [COLLATIONS.UTF8MB4_BIN, COERCIBILITY.COLUMN_TYPE];
         default:
-          return [COLLATIONS.BINARY, COERCIBILITY.NUMERIC];
+          return NUMERIC;
       }
     }
     case 'single_quote_string':
@@ -236,8 +243,11 @@ export function _getExprCollation(
       return [state.session.collationConnection, COERCIBILITY.STRING];
     }
     case 'var': {
+      if (expr.prefix === '@@') {
+        return [COLLATIONS.UTF8_GENERAL_CI, COERCIBILITY.SYSTEM];
+      }
       if (expr.prefix !== '@' || expr.members.length > 0) {
-        return [null, COERCIBILITY.IGNORABLE];
+        throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
       }
       const variable = state.session.getVariable(expr.name);
       return [
@@ -245,10 +255,23 @@ export function _getExprCollation(
         COERCIBILITY.COLUMN_TYPE,
       ];
     }
+    case 'expr_list':
+      return _getExprCollation(expr.value as ExprArgument[], state, false);
     case 'number':
+    case 'bigint':
+    case 'bool':
     case 'unary_expr':
-      return [COLLATIONS.BINARY, COERCIBILITY.NUMERIC];
+      return NUMERIC;
+    case 'null':
+    case 'origin':
+      return IGNORABLE;
+    case 'hex_string':
+    case 'full_hex_string':
+    case 'bit_string':
+      return [COLLATIONS.BINARY, COERCIBILITY.STRING];
+    case 'natural_string':
+      return [COLLATIONS.UTF8_GENERAL_CI, COERCIBILITY.STRING];
     default:
-      return [null, COERCIBILITY.IGNORABLE];
+      throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
 }

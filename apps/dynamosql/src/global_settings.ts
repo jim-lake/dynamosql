@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { COLLATIONS } from './constants/mysql';
 import { SYSTEM_VARIABLE_TYPES } from './constants/system_variables';
 import { SQLError } from './error';
-import { getCollation } from './lib/helpers/collation';
+import { collationName, getCollation } from './lib/helpers/collation';
 
 const SYSTEM_TIME_ZONE = _getSystemTimezone();
 const SERVER_UUID = randomUUID();
@@ -46,7 +46,7 @@ class GlobalSettings {
     }
     switch (name_uc) {
       case 'COLLATION_CONNECTION':
-        return COLLATIONS[this.collationConnection].toLowerCase();
+        return collationName(this.collationConnection);
       case 'DIV_PRECISION_INCREMENT':
         return this.divPrecisionIncrement;
       case 'GROUP_CONCAT_MAX_LEN':

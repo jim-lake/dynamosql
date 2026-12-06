@@ -1,10 +1,13 @@
+import { COLLATIONS } from '../../../constants/mysql';
 import {
   NUMERIC_FAMILIES,
   FAMILY_BY_MYSQL_TYPE,
 } from '../../../constants/mysql_type';
 import { assertArgCount } from '../../helpers/arg_count';
 import { stringCompare } from '../../helpers/collation';
+import { jsonCompare } from '../../helpers/json_compare';
 import { convertNum, convertTruthValue } from '../../helpers/sql_conversion';
+import { SQLJson } from '../../types/sql_json';
 import { getExprCollation } from '../collation';
 import { getExprMysqlType } from '../mysql_type';
 
@@ -79,10 +82,19 @@ function compileEquals(
   collation: ReturnType<typeof getExprCollation>,
   state: CompileState
 ): (a: unknown, b: unknown) => boolean {
-  const numeric = [leftExpr, rightExpr].some((operand) => {
-    const family = FAMILY_BY_MYSQL_TYPE[getExprMysqlType(operand, state).type];
-    return family !== undefined && NUMERIC_FAMILIES.has(family);
-  });
+  const families = [leftExpr, rightExpr].map(
+    (operand) => FAMILY_BY_MYSQL_TYPE[getExprMysqlType(operand, state).type]
+  );
+  if (families.includes('json')) {
+    return (a, b) =>
+      jsonCompare(
+        a instanceof SQLJson ? a.node : a,
+        b instanceof SQLJson ? b.node : b
+      ) === 0;
+  }
+  const numeric = families.some(
+    (family) => family !== undefined && NUMERIC_FAMILIES.has(family)
+  );
   if (numeric) {
     return (a, b) => {
       const num = convertNum(a);
@@ -229,7 +241,7 @@ export function caseHandler(expr: Case, state: CompileState): GetValueResult {
     operandExpr === null ? null : getExprMysqlType(operandExpr, state);
   const collation =
     operandExpr === null
-      ? null
+      ? COLLATIONS.BINARY
       : getExprCollation(
           [
             operandExpr as ExprArgument,

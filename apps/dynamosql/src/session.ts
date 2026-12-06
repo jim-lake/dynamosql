@@ -3,16 +3,16 @@ import { hostname } from 'node:os';
 import { logger } from '@dynamosql/shared';
 import * as SqlString from 'sql-escaper';
 
-import { COLLATIONS } from './constants/mysql';
 import { SQLError } from './error';
 import GlobalSettings from './global_settings';
 import * as DynamoDB from './lib/dynamodb';
-import { getCollation } from './lib/helpers/collation';
+import { collationName, getCollation } from './lib/helpers/collation';
 import { SQLMode } from './lib/helpers/sql_mode';
 import { offsetAtTime } from './lib/helpers/timezone';
 import * as Lock from './lib/lock';
 import { Query } from './query';
 
+import type { COLLATIONS } from './constants/mysql';
 import type { DynamoDBWithCacheConstructorParams } from './lib/dynamodb';
 import type { UserVariable } from './lib/helpers/user_variable';
 import type { HeldLease } from './lib/lock';
@@ -180,7 +180,7 @@ export class Session extends SQLMode implements PoolConnection {
     const name_uc = name.toUpperCase();
     switch (name_uc) {
       case 'COLLATION_CONNECTION':
-        return COLLATIONS[this.collationConnection].toLowerCase();
+        return collationName(this.collationConnection);
       case 'DIV_PRECISION_INCREMENT':
         return this.divPrecisionIncrement;
       case 'GROUP_CONCAT_MAX_LEN':

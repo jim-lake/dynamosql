@@ -9,7 +9,8 @@ import { compileNode } from './func_json_common';
 import { getValue } from './get_value';
 
 import type { SourceRow } from '../../handler_types';
-import type { AccumulatorFactory, EvaluationState } from '../evaluate';
+import type { ExprArgument } from '../collation';
+import type { AccumulatorFactory, EvaluationState, RowFunc } from '../evaluate';
 import type { AggregateFunction, CompileState } from './types';
 import type { AggrFunc } from 'node-sql-parser/build/mysql';
 
@@ -178,22 +179,38 @@ function jsonObjectAgg(
 
 function groupConcat(expr: AggrFunc, state: CompileState): AccumulatorFactory {
   const { timeZone } = state.session;
-  const valueExpr = expr.args.expr;
-  const valueInfo = getExprMysqlType(valueExpr, state);
-  const decimals = valueInfo.type === 'DECIMAL' ? valueInfo.scale : undefined;
-  const valueFn = getValue(valueExpr, state);
-  const readValue: (
-    runState: EvaluationState,
-    row: SourceRow
-  ) => string | null =
-    valueFn.kind === 'static'
-      ? () => convertString({ value: valueFn.value, decimals, timeZone })
-      : (runState, row) =>
-          convertString({
-            value: valueFn.func(runState, row),
-            decimals,
-            timeZone,
-          });
+  const argExpr: unknown = expr.args.expr;
+  const valueExprs =
+    typeof argExpr === 'object' &&
+    argExpr !== null &&
+    'type' in argExpr &&
+    argExpr.type === 'expr_list' &&
+    'value' in argExpr &&
+    Array.isArray(argExpr.value)
+      ? (argExpr.value as unknown[])
+      : [argExpr];
+  const parts = valueExprs.map((valueExpr) => {
+    const info = getExprMysqlType(valueExpr, state);
+    const decimals = info.type === 'DECIMAL' ? info.scale : undefined;
+    const fn = getValue(valueExpr, state);
+    const read: RowFunc = fn.kind === 'static' ? () => fn.value : fn.func;
+    return { read, decimals };
+  });
+  function readValue(runState: EvaluationState, row: SourceRow): string | null {
+    let text = '';
+    for (const { read, decimals } of parts) {
+      const part = convertString({
+        value: read(runState, row),
+        decimals,
+        timeZone,
+      });
+      if (part === null) {
+        return null;
+      }
+      text += part;
+    }
+    return text;
+  }
   const orderItems = expr.args.orderby ?? [];
   const readOrder = orderItems.map((item) => {
     const fn = getValue(item.expr, state);
@@ -206,7 +223,7 @@ function groupConcat(expr: AggrFunc, state: CompileState): AccumulatorFactory {
     { value: { value: unknown } } | undefined;
   const separator = separatorNode ? String(separatorNode.value.value) : ',';
   const maxBytes = state.session.groupConcatMaxLen;
-  const collation = getExprCollation(valueExpr, state);
+  const collation = getExprCollation(valueExprs as ExprArgument[], state);
   const distinct = Boolean(expr.args.distinct);
   return () => {
     const items: { text: string; keys: unknown[] }[] = [];
