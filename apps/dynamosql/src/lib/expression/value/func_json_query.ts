@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 
+import { FAMILY_BY_MYSQL_TYPE } from '../../../constants/mysql_type';
 import { SQLError } from '../../../error';
 import { assertArgCount } from '../../helpers/arg_count';
 import {
@@ -13,6 +14,7 @@ import { getExprMysqlType } from '../mysql_type';
 
 import {
   NOT_FOUND,
+  TEXT_FAMILIES,
   _isRecord,
   _lookup,
   _parsePath,
@@ -232,11 +234,18 @@ function compileValue(expr: FunctionExpr, state: CompileState): GetValueResult {
   if (type !== undefined && !JSON_VALUE_TYPES.has(type)) {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
-  const toNode = compileDocument(
-    getExprMysqlType(args[0], state),
-    'json_value',
-    1
-  );
+  const docInfo = getExprMysqlType(args[0], state);
+  const docFamily = FAMILY_BY_MYSQL_TYPE[docInfo.type];
+  const toNode =
+    docFamily !== undefined && TEXT_FAMILIES.has(docFamily)
+      ? (value: unknown): unknown => {
+          try {
+            return JSON.parse(String(value));
+          } catch {
+            return NOT_FOUND;
+          }
+        }
+      : compileDocument(docInfo, 'json_value', 1);
   const length = returning?.length;
   const decimals = length ?? 0;
   const scale = returning?.scale ?? 0;
@@ -387,8 +396,10 @@ export function memberOfOperator(
 export const JsonQueryFunctions: Record<string, FunctionHandler> = {
   json_contains: compileContains,
   json_contains_path: compileContainsPath,
-  json_extract: (expr, state) =>
-    compileExtract(expr, expr.args?.value ?? [], state, false),
+  json_extract: (expr, state) => {
+    assertArgCount(expr, 2, Infinity);
+    return compileExtract(expr, expr.args.value, state, false);
+  },
   json_overlaps: compileOverlaps,
   json_value: compileValue,
 };

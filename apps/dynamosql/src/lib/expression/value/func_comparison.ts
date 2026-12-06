@@ -8,6 +8,7 @@ import { isCaseInsensitive, stringCompare } from '../../helpers/collation';
 import { jsonCompare } from '../../helpers/json_compare';
 import { likeToRegExp } from '../../helpers/like_helper';
 import {
+  convertBooleanValue,
   convertDateTimeOrDate,
   convertNum,
   convertString,
@@ -140,7 +141,16 @@ export function chooseCompare(
     return () => null;
   }
   if (leftFamily === 'json' || rightFamily === 'json') {
-    return (a, b) => jsonCompare(_jsonNode(a), _jsonNode(b));
+    function toBoolean(value: unknown): boolean {
+      return convertBooleanValue(value) === 1;
+    }
+    const toLeft = getExprMysqlType(leftExpr, state).isBoolean
+      ? toBoolean
+      : _jsonNode;
+    const toRight = getExprMysqlType(rightExpr, state).isBoolean
+      ? toBoolean
+      : _jsonNode;
+    return (a, b) => jsonCompare(toLeft(a), toRight(b));
   }
   if (NUMERIC_FAMILIES.has(leftFamily) || NUMERIC_FAMILIES.has(rightFamily)) {
     return (a, b) => {

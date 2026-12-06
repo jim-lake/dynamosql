@@ -166,17 +166,37 @@ function firstNonNull(
   };
 }
 
+function compileConditionTruth(
+  condExpr: unknown,
+  state: CompileState
+): (value: unknown) => number | null {
+  if (getExprMysqlType(condExpr, state).type !== 'JSON') {
+    return convertTruthValue;
+  }
+  return (value) => {
+    if (value === null) {
+      return null;
+    }
+    const node = (value as SQLJson).node;
+    if (typeof node === 'boolean') {
+      return node ? 1 : 0;
+    }
+    const num =
+      typeof node === 'number' || typeof node === 'string'
+        ? convertNum(node)
+        : 0;
+    return num ? 1 : 0;
+  };
+}
+
 function ifHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 3);
   const [condExpr, thenExpr, elseExpr] = expr.args.value;
   const to = getExprMysqlType(expr, state);
+  const truth = compileConditionTruth(condExpr, state);
   const cond = getValueAsync(condExpr, state);
   if (cond.kind === 'static') {
-    return compileArm(
-      convertTruthValue(cond.value) === 1 ? thenExpr : elseExpr,
-      state,
-      to
-    );
+    return compileArm(truth(cond.value) === 1 ? thenExpr : elseExpr, state, to);
   }
   const thenArm = compileArm(thenExpr, state, to);
   const elseArm = compileArm(elseExpr, state, to);
@@ -193,7 +213,7 @@ function ifHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
     return {
       kind: 'row',
       func: (runState, row) =>
-        convertTruthValue(condFunc(runState, row)) === 1
+        truth(condFunc(runState, row)) === 1
           ? thenFunc(runState, row)
           : elseFunc(runState, row),
     };
@@ -201,7 +221,7 @@ function ifHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
   return {
     kind: 'async',
     func: async (runState, row) =>
-      convertTruthValue(await condFunc(runState, row)) === 1
+      truth(await condFunc(runState, row)) === 1
         ? thenFunc(runState, row)
         : elseFunc(runState, row),
   };
@@ -266,7 +286,7 @@ export function caseHandler(expr: Case, state: CompileState): GetValueResult {
     let key: (value: unknown) => unknown;
     let compare: (a: unknown, b: unknown) => boolean;
     if (operandExpr === null) {
-      key = convertTruthValue;
+      key = compileConditionTruth(whenArg.cond, state);
       compare = (_a, b) => b === 1;
     } else {
       const whenInfo = getExprMysqlType(whenArg.cond, state);

@@ -115,6 +115,7 @@ export interface MysqlTypeInfo {
   scale?: number;
   unsigned?: boolean;
   nullable?: boolean;
+  isBoolean?: boolean;
   wireType?: MysqlType;
 }
 
@@ -141,7 +142,47 @@ export function getExprMysqlType(
     ...typed,
     unsigned: typed.type === 'YEAR' ? true : typed.unsigned,
     nullable: _exprNullable(expr, state),
+    isBoolean: _isBooleanExpr(expr),
   };
+}
+
+const BOOLEAN_FUNCTIONS: ReadonlySet<string> = new Set([
+  'isnull',
+  'json_valid',
+  'json_contains',
+  'json_contains_path',
+  'json_overlaps',
+  'json_schema_valid',
+  'strcmp',
+  'is_uuid',
+  'is_ipv4',
+  'is_ipv6',
+  'is_ipv4_compat',
+  'is_ipv4_mapped',
+]);
+
+function _isBooleanExpr(expr: unknown): boolean {
+  if (typeof expr !== 'object' || expr === null || !('type' in expr)) {
+    return false;
+  }
+  switch (expr.type) {
+    case 'bool':
+      return true;
+    case 'binary_expr': {
+      const operator = String((expr as Binary).operator).toUpperCase();
+      return BOOLEAN_OPERATORS.has(operator) || operator === 'IS';
+    }
+    case 'unary_expr': {
+      const operator = String((expr as { operator?: string }).operator);
+      return operator.toUpperCase() === 'NOT' || operator === '!';
+    }
+    case 'function':
+      return BOOLEAN_FUNCTIONS.has(
+        getFunctionName((expr as FunctionExpr).name).toLowerCase()
+      );
+    default:
+      return false;
+  }
 }
 
 const PROPAGATING_FUNCTIONS: ReadonlySet<string> = new Set([
@@ -423,7 +464,7 @@ function _exprMysqlType(
     case 'bit_string': {
       const digits = String((expr as { value?: unknown }).value ?? '').length;
       const bytes = Math.ceil(digits / (expr.type === 'bit_string' ? 8 : 2));
-      return { type: 'VARCHAR', length: Math.ceil(bytes / 4) };
+      return { type: 'VARBINARY', length: bytes };
     }
     case 'var': {
       const { prefix, members, name } = expr as Var;

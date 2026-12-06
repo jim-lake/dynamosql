@@ -84,7 +84,7 @@ export function compileNode(
   if (family === 'json') {
     return (value) => (value === null ? null : (value as SQLJson).node);
   }
-  if (family === 'bool') {
+  if (family === 'bool' || info.isBoolean) {
     return (value) =>
       value === null ? null : convertBooleanValue(value) === 1;
   }
@@ -149,6 +149,7 @@ export function compileDocument(
   const family = FAMILY_BY_MYSQL_TYPE[info.type];
   if (
     family === 'json' ||
+    info.type === 'LONGTEXT' ||
     (family !== undefined && TEXT_FAMILIES.has(family))
   ) {
     return compileJsonText(info, fnName, position);
