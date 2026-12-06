@@ -283,7 +283,7 @@ function greatestLeastHandler(
     convert = (value) => convertString({ value, timeZone });
     better = (candidate, best) => {
       const cmp = stringCompare(candidate as string, best as string, collation);
-      return pickGreater ? cmp > 0 : cmp < 0;
+      return pickGreater ? cmp >= 0 : cmp < 0;
     };
   } else if (family && INTEGER_FAMILIES.has(family)) {
     convert = (value) => convertBigInt(value);

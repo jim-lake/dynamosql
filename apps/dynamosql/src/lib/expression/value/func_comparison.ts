@@ -19,6 +19,7 @@ import { SQLJson } from '../../types/sql_json';
 import { getExprCollation } from '../collation';
 import { getExprMysqlType } from '../mysql_type';
 
+import { TEXT_FAMILIES } from './func_json_common';
 import { getValue } from './get_value';
 
 import type { SQLDate } from '../../types/sql_date';
@@ -35,14 +36,6 @@ type Apply = (left: unknown, right: unknown) => unknown;
 const COMPARE_FAMILY_BY_TYPE: Record<string, Family> = {
   ...FAMILY_BY_MYSQL_TYPE,
   FLOAT: 'double',
-  TINYTEXT: 'text',
-  MEDIUMTEXT: 'text',
-  LONGTEXT: 'text',
-  BINARY: 'binary',
-  TINYBLOB: 'binary',
-  BLOB: 'binary',
-  MEDIUMBLOB: 'binary',
-  LONGBLOB: 'binary',
 };
 
 function familyOf(expr: ExprArgument, state: CompileState): Family | 'null' {
@@ -141,6 +134,9 @@ export function chooseCompare(
     return () => null;
   }
   if (leftFamily === 'json' || rightFamily === 'json') {
+    if (TEXT_FAMILIES.has(leftFamily) || TEXT_FAMILIES.has(rightFamily)) {
+      getExprCollation([leftExpr, rightExpr], state);
+    }
     function toBoolean(value: unknown): boolean {
       return convertBooleanValue(value) === 1;
     }

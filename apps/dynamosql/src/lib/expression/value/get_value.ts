@@ -2,7 +2,9 @@ import { toBigInt } from '@/tools/safe_convert';
 
 import { SQLError } from '../../../error';
 import { getFunctionName } from '../../helpers/ast_helper';
+import { convertString } from '../../helpers/sql_conversion';
 import { isSelectSubquery, unescapeLiteral } from '../evaluate';
+import { getExprMysqlType } from '../mysql_type/mysql_type_expression';
 
 import { AggregateFunctions } from './aggregates';
 import { castHandler } from './cast';
@@ -223,7 +225,33 @@ export function getValueAsync(
 ): GetValueResult {
   const outerOperands = state.operands;
   state.operands = [];
-  const result = compileNode(expr, state);
+  let result = compileNode(expr, state);
+  if (
+    (expr as { collate?: unknown }).collate &&
+    getExprMysqlType(expr, state).type === 'LONGTEXT'
+  ) {
+    const { timeZone } = state.session;
+    if (result.kind === 'static') {
+      result = {
+        kind: 'static',
+        value: convertString({ value: result.value, timeZone }),
+      };
+    } else if (result.kind === 'row') {
+      const { func } = result;
+      result = {
+        kind: 'row',
+        func: (runState, row) =>
+          convertString({ value: func(runState, row), timeZone }),
+      };
+    } else {
+      const { func } = result;
+      result = {
+        kind: 'async',
+        func: async (runState, row) =>
+          convertString({ value: await func(runState, row), timeZone }),
+      };
+    }
+  }
   const operands = state.operands;
   state.operands = outerOperands;
   if (operands.length === 0) {
