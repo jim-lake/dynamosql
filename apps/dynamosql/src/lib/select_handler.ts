@@ -31,6 +31,7 @@ import type { ColumnDef, OrderBySpec, SourceMap, TableInfoMap } from './engine';
 import type {
   AggregateRegistration,
   EvaluationState,
+  SubqueryTypes,
   SubqueryValues,
   WindowRegistration,
 } from './expression';
@@ -111,7 +112,8 @@ function _isPlainNode(value: unknown): value is PlainNode {
 async function _collectScalarSubqueries(
   expr: unknown,
   params: InternalQueryParams,
-  values: SubqueryValues
+  values: SubqueryValues,
+  types: SubqueryTypes
 ): Promise<void> {
   if (!_isPlainNode(expr) || expr.type !== 'binary_expr') {
     return;
@@ -119,7 +121,7 @@ async function _collectScalarSubqueries(
   for (const side of ['left', 'right']) {
     const operand = expr[side];
     if (isSelectSubquery(operand)) {
-      const { rows, columns } = await internalQuery({
+      const { rows, columns, queryColumns, state } = await internalQuery({
         dynamodb: params.dynamodb,
         session: params.session,
         signal: params.signal,
@@ -138,8 +140,13 @@ async function _collectScalarSubqueries(
         });
       }
       values.set(operand, rows[0]?.[0] ?? null);
+      const [firstColumn] = queryColumns;
+      types.set(
+        operand,
+        firstColumn ? getExprMysqlType(firstColumn.expr, state) : null
+      );
     } else {
-      await _collectScalarSubqueries(operand, params, values);
+      await _collectScalarSubqueries(operand, params, values, types);
     }
   }
 }
@@ -166,9 +173,20 @@ async function _iterQuery(
     ast.from = null;
   }
   const subqueryValues: SubqueryValues = new Map();
-  await _collectScalarSubqueries(ast.where, params, subqueryValues);
+  const subqueryTypes: SubqueryTypes = new Map();
+  await _collectScalarSubqueries(
+    ast.where,
+    params,
+    subqueryValues,
+    subqueryTypes
+  );
   if (ast.type === 'select') {
-    await _collectScalarSubqueries(ast.having, params, subqueryValues);
+    await _collectScalarSubqueries(
+      ast.having,
+      params,
+      subqueryValues,
+      subqueryTypes
+    );
   }
 
   const current_database = session.getCurrentDatabase();
@@ -199,6 +217,7 @@ async function _iterQuery(
     requestSets,
     columnRefMap,
     subqueryValues,
+    subqueryTypes,
     iterOrder,
   });
 }
@@ -212,6 +231,7 @@ interface EvaluateReturnParams {
   requestSets: Map<From, Set<string>>;
   columnRefMap: Map<ColumnRef, ColumnRefInfo>;
   subqueryValues: SubqueryValues;
+  subqueryTypes: SubqueryTypes;
   iterOrder: OrderBySpec | undefined;
 }
 const COMPUTED_STRING_TYPES = new Set<MysqlType>([
@@ -233,6 +253,7 @@ async function _evaluateReturn(
     columnRefMap,
     tableInfoMap,
     subqueryValues,
+    subqueryTypes,
     iterOrder,
   } = params;
   for (const [ref, info] of columnRefMap) {
@@ -296,6 +317,7 @@ async function _evaluateReturn(
     columnRefMap,
     tableInfoMap,
     subqueryValues,
+    subqueryTypes,
     signal,
   };
   const blockState: EvaluationState = { ...state, aggregates, windows };
@@ -334,7 +356,9 @@ async function _evaluateReturn(
       collation: getExprCollation(expr, state),
     };
   });
-  const havingFilter = having ? compileAsync(having, blockState) : null;
+  const havingFilter = having
+    ? compileAsync(having, { ...blockState, beforeProjection: true })
+    : null;
   const orderKeys = (ast.orderby ?? []).map((order) => {
     const { expr } = order;
     const position =
@@ -556,6 +580,8 @@ async function _evaluateReturn(
           column.result.computedTextWire = Types.MEDIUM_BLOB;
         } else if (typeInfo.wireType === 'LONGTEXT') {
           column.result.computedTextWire = Types.LONG_BLOB;
+        } else if (typeInfo.wireType === 'TEXT') {
+          column.result.computedTextWire = Types.BLOB;
         } else if (typeInfo.wireType === 'VARCHAR' && !isMaterializedComputed) {
           column.result.computedTextWire = Types.VAR_STRING;
         } else if (isMaterializedComputed && bytes > 2048) {

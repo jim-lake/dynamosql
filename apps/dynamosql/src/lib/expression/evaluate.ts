@@ -8,6 +8,7 @@ import type {
   SourceRowResultGroup,
 } from '../handler_types';
 import type { ColumnRefInfo } from '../helpers/column_ref_helper';
+import type { MysqlTypeInfo } from './mysql_type';
 import type {
   AggrFunc,
   ColumnRef,
@@ -22,9 +23,11 @@ export interface EvaluationState {
   tableInfoMap?: TableInfoMap;
   insertRow?: Record<string, unknown>;
   subqueryValues?: SubqueryValues;
+  subqueryTypes?: SubqueryTypes;
   isWrite?: boolean;
   isIgnore?: boolean;
   isImplicitGroup?: boolean;
+  beforeProjection?: boolean;
   signal: AbortSignal;
   aggregates?: AggregateRegistration[];
   windows?: WindowRegistration[];
@@ -100,6 +103,7 @@ export function isSelectSubquery(expr: unknown): expr is SelectSubquery {
   return typeof expr === 'object' && expr !== null && 'ast' in expr;
 }
 export type SubqueryValues = Map<SelectSubquery, unknown>;
+export type SubqueryTypes = Map<SelectSubquery, MysqlTypeInfo | null>;
 
 const LITERAL_ESCAPES: Record<string, string> = {
   '0': '\0',

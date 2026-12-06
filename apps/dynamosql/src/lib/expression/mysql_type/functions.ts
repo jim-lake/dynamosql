@@ -249,6 +249,9 @@ function minMaxRule(
   state: EvaluationState
 ): MysqlTypeInfo | null {
   const info = getExprMysqlType(args[0], state);
+  if (info?.type === 'TEXT' || info?.type === 'LONGTEXT') {
+    return { ...info, wireType: 'TEXT' };
+  }
   if (!info || !INTEGER_RANK.includes(info.type)) {
     return info;
   }

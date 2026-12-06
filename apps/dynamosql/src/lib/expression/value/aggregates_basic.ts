@@ -4,10 +4,13 @@ import {
 } from '../../../constants/mysql_type';
 import { SQLError } from '../../../error';
 import { foldString, stringCompare } from '../../helpers/collation';
+import { jsonCompare } from '../../helpers/json_compare';
 import {
   convertBigInt,
+  convertDateTimeOrDate,
   convertNum,
   convertString,
+  convertTime,
   roundDecimalText,
 } from '../../helpers/sql_conversion';
 import { getExprCollation } from '../collation/collation_expression';
@@ -16,9 +19,28 @@ import { getExprMysqlType } from '../mysql_type';
 import { getValue } from './get_value';
 
 import type { SourceRow } from '../../handler_types';
+import type { SQLDate } from '../../types/sql_date';
+import type { SQLDateTime } from '../../types/sql_datetime';
+import type { SQLJson } from '../../types/sql_json';
+import type { SQLTime } from '../../types/sql_time';
 import type { AccumulatorFactory, EvaluationState, RowFunc } from '../evaluate';
 import type { AggregateFunction, CompileState } from './types';
 import type { AggrFunc, ExpressionValue } from 'node-sql-parser/build/mysql';
+
+type Family = (typeof FAMILY_BY_MYSQL_TYPE)[string];
+
+const MINMAX_FAMILY_BY_TYPE: Record<string, Family> = {
+  ...FAMILY_BY_MYSQL_TYPE,
+  FLOAT: 'double',
+  TINYTEXT: 'text',
+  MEDIUMTEXT: 'text',
+  LONGTEXT: 'text',
+  BINARY: 'binary',
+  TINYBLOB: 'binary',
+  BLOB: 'binary',
+  MEDIUMBLOB: 'binary',
+  LONGBLOB: 'binary',
+};
 
 export function createDistinctKey(
   args: unknown[],
@@ -191,7 +213,7 @@ function minMax(
   if (!info) {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
-  const family = FAMILY_BY_MYSQL_TYPE[info.type];
+  const family = MINMAX_FAMILY_BY_TYPE[info.type];
   const operand = getValue(expr.args.expr, state);
   const read: RowFunc =
     operand.kind === 'static' ? () => operand.value : operand.func;
@@ -205,12 +227,37 @@ function minMax(
       const cmp = stringCompare(candidate as string, best as string, collation);
       return pickGreater ? cmp > 0 : cmp < 0;
     };
-  } else if (family === 'date' || family === 'datetime' || family === 'time') {
-    convert = (value) => convertString({ value, timeZone });
-    better = (candidate, best) =>
-      pickGreater
-        ? (candidate as string) > (best as string)
-        : (candidate as string) < (best as string);
+  } else if (family === 'binary') {
+    convert = (value) => (value === null ? null : Buffer.from(value as string));
+    better = (candidate, best) => {
+      const cmp = Buffer.compare(candidate as Buffer, best as Buffer);
+      return pickGreater ? cmp > 0 : cmp < 0;
+    };
+  } else if (family === 'json') {
+    convert = (value) => value;
+    better = (candidate, best) => {
+      const cmp = jsonCompare(
+        (candidate as SQLJson).node,
+        (best as SQLJson).node
+      );
+      return pickGreater ? cmp > 0 : cmp < 0;
+    };
+  } else if (family === 'date' || family === 'datetime') {
+    convert = (value) => convertDateTimeOrDate({ value, timeZone });
+    better = (candidate, best) => {
+      const a = candidate as SQLDate | SQLDateTime;
+      const b = best as SQLDate | SQLDateTime;
+      const cmp = a.getTime() + a.getFraction() - b.getTime() - b.getFraction();
+      return pickGreater ? cmp > 0 : cmp < 0;
+    };
+  } else if (family === 'time') {
+    convert = (value) => convertTime({ value, timeZone });
+    better = (candidate, best) => {
+      const a = candidate as SQLTime;
+      const b = best as SQLTime;
+      const cmp = a.getTime() + a.getFraction() - b.getTime() - b.getFraction();
+      return pickGreater ? cmp > 0 : cmp < 0;
+    };
   } else if (family && INTEGER_FAMILIES.has(family)) {
     convert = (value) => convertBigInt(value);
     better = (candidate, best) =>

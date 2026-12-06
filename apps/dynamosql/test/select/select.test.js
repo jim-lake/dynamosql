@@ -15,6 +15,11 @@ describe('Select', function () {
     allowedErrors: 'SAME_CODE',
     verify_field_types: true,
   });
+  runTests(
+    'order_by_expr_types.sql',
+    path.join(__dirname, 'order_by_expr_types.sql'),
+    { verify_field_types: true }
+  );
   runTests('distinct.sql', path.join(__dirname, 'distinct.sql'), {
     verify_field_types: true,
   });

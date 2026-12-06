@@ -11,6 +11,7 @@ import {
 import { SYSTEM_VARIABLE_TYPES } from '../../../constants/system_variables';
 import { getFunctionName } from '../../helpers/ast_helper';
 import { integerDigits, integerInfo } from '../../helpers/merge_types';
+import { isSelectSubquery } from '../evaluate';
 
 import { aggregateRules, functionRules } from './functions';
 
@@ -326,6 +327,9 @@ function _exprMysqlType(
   expr: unknown,
   state: EvaluationState
 ): MysqlTypeInfo | null {
+  if (isSelectSubquery(expr)) {
+    return state.subqueryTypes?.get(expr) ?? null;
+  }
   if (typeof expr !== 'object' || expr === null || !('type' in expr)) {
     return null;
   }
@@ -826,6 +830,9 @@ function _columnRefMysqlType(
   state: EvaluationState
 ): MysqlTypeInfo | null {
   const refInfo = state.columnRefMap?.get(expr);
+  if (refInfo?.resultIndex !== undefined) {
+    return refInfo.column ? getExprMysqlType(refInfo.column.expr, state) : null;
+  }
   if (!refInfo?.from) {
     return null;
   }

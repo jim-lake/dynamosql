@@ -2,7 +2,7 @@ import { toBigInt } from '@/tools/safe_convert';
 
 import { SQLError } from '../../../error';
 import { getFunctionName } from '../../helpers/ast_helper';
-import { unescapeLiteral } from '../evaluate';
+import { isSelectSubquery, unescapeLiteral } from '../evaluate';
 import { getExprMysqlType } from '../mysql_type';
 
 import { AggregateFunctions } from './aggregates';
@@ -78,6 +78,9 @@ export function compileAsync(
 }
 
 function compileNode(expr: unknown, state: CompileState): GetValueResult {
+  if (isSelectSubquery(expr) && state.subqueryValues?.has(expr)) {
+    return { kind: 'static', value: state.subqueryValues.get(expr) };
+  }
   if (typeof expr !== 'object' || expr === null || !('type' in expr)) {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
@@ -130,6 +133,14 @@ function compileNode(expr: unknown, state: CompileState): GetValueResult {
       const name = String(column.column);
       const refInfo = state.columnRefMap?.get(column);
       const resultIndex = refInfo?.resultIndex;
+      if (
+        resultIndex !== undefined &&
+        resultIndex >= 0 &&
+        state.beforeProjection &&
+        refInfo?.column
+      ) {
+        return getValueAsync(refInfo.column.expr, state);
+      }
       if (resultIndex !== undefined && resultIndex >= 0) {
         return {
           kind: 'row',

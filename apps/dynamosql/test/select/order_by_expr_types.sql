@@ -1,0 +1,33 @@
+-- ORDER BY keys over source columns, select aliases, positions, and GROUP BY groups
+CREATE DATABASE IF NOT EXISTS obx;
+DROP TEMPORARY TABLE IF EXISTS obx.t;
+CREATE TEMPORARY TABLE obx.t (id INT PRIMARY KEY, other INT NOT NULL, comment VARCHAR(20), grp VARCHAR(5), amount DECIMAL(6,2)) ENGINE=MEMORY;
+INSERT INTO obx.t (id, other, comment, grp, amount) VALUES (1, 30, 'pear', 'a', 1.50), (2, 10, 'Apple', 'b', 2.25), (3, 20, 'fig', 'a', 0.75), (4, 40, NULL, 'b', 4.00), (5, 20, 'banana', 'c', 3.00);
+
+SELECT id FROM obx.t ORDER BY CAST(id AS CHAR);
+SELECT id FROM obx.t ORDER BY CAST(id AS CHAR) DESC LIMIT 2;
+SELECT id, comment FROM obx.t ORDER BY UPPER(comment), id;
+SELECT id, comment FROM obx.t ORDER BY LENGTH(comment) DESC, id;
+SELECT id FROM obx.t ORDER BY other + 1, id;
+SELECT id FROM obx.t ORDER BY other * -1, id;
+SELECT id, comment FROM obx.t ORDER BY 2, id;
+SELECT id, comment FROM obx.t ORDER BY 2 DESC, id;
+SELECT id, comment FROM obx.t ORDER BY 1 DESC;
+SELECT UPPER(comment) AS u FROM obx.t ORDER BY u;
+SELECT other AS o, id FROM obx.t ORDER BY o DESC, id;
+SELECT id FROM obx.t ORDER BY comment, id;
+SELECT id, other AS comment FROM obx.t ORDER BY comment, id;
+SELECT id, amount FROM obx.t ORDER BY amount * 2, id;
+SELECT id FROM obx.t ORDER BY CAST(amount AS CHAR), id;
+SELECT id FROM obx.t ORDER BY CAST(other AS DECIMAL(10,2)) DESC, id;
+SELECT id, CONCAT(grp, '-', id) AS k FROM obx.t ORDER BY CONCAT(grp, '-', id) DESC;
+SELECT grp, COUNT(*) AS n FROM obx.t GROUP BY grp ORDER BY UPPER(grp) DESC;
+SELECT grp, SUM(other) AS total FROM obx.t GROUP BY grp ORDER BY 2 DESC, grp;
+SELECT grp, SUM(other) AS total FROM obx.t GROUP BY grp ORDER BY total + 0, grp;
+SELECT grp, MAX(comment) AS m FROM obx.t GROUP BY grp ORDER BY CAST(grp AS CHAR);
+SELECT grp, AVG(amount) AS a FROM obx.t GROUP BY grp ORDER BY a DESC, grp;
+SELECT grp AS g, COUNT(*) AS n FROM obx.t GROUP BY grp ORDER BY CAST(g AS CHAR);
+SELECT id FROM (SELECT '1' id) t ORDER BY CAST(id AS CHAR);
+SELECT id FROM (SELECT 2 id, 'b' comment UNION ALL SELECT 1, 'a') t ORDER BY CAST(id AS CHAR);
+SELECT id, comment FROM (SELECT 2 id, 'abc' comment UNION ALL SELECT 1, 'z') t ORDER BY LENGTH(comment) DESC;
+DROP TEMPORARY TABLE IF EXISTS obx.t;
