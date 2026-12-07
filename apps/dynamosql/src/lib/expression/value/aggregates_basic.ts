@@ -32,14 +32,6 @@ type Family = (typeof FAMILY_BY_MYSQL_TYPE)[string];
 const MINMAX_FAMILY_BY_TYPE: Record<string, Family> = {
   ...FAMILY_BY_MYSQL_TYPE,
   FLOAT: 'double',
-  TINYTEXT: 'text',
-  MEDIUMTEXT: 'text',
-  LONGTEXT: 'text',
-  BINARY: 'binary',
-  TINYBLOB: 'binary',
-  BLOB: 'binary',
-  MEDIUMBLOB: 'binary',
-  LONGBLOB: 'binary',
 };
 
 export function createDistinctKey(
@@ -249,13 +241,17 @@ export function minMaxComparison(
       const cmp = a.getTime() + a.getFraction() - b.getTime() - b.getFraction();
       return pickGreater ? cmp > 0 : cmp < 0;
     };
-  } else if (family && INTEGER_FAMILIES.has(family)) {
+  } else if (info.type === 'BIGINT') {
     convert = (value) => convertBigInt(value);
     better = (candidate, best) =>
       pickGreater
         ? (candidate as bigint) > (best as bigint)
         : (candidate as bigint) < (best as bigint);
-  } else if (family === 'decimal' || family === 'double') {
+  } else if (
+    (family && INTEGER_FAMILIES.has(family)) ||
+    family === 'decimal' ||
+    family === 'double'
+  ) {
     convert = (value) => convertNum(value);
     better = (candidate, best) =>
       pickGreater

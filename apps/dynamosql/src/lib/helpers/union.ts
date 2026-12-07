@@ -6,9 +6,6 @@ import { getExprMysqlType } from '../expression/mysql_type';
 import { mysqlStringToValueType } from '../types/value_type';
 
 import { isColumnRef } from './ast_helper';
-import { createConvertKeyNullable } from './convert_key_nullable';
-import { createHashDistinctMakeKey } from './hash_distinct_index';
-import { getKeyTypes } from './key_type_convert';
 import { mergeTypes } from './merge_types';
 import { columnDefs, dedupRows, makeLimit } from './row_pipeline';
 import { sort } from './sort';
@@ -162,9 +159,6 @@ export async function iterUnion(
       column.result.mysqlType = 'BIGINT';
     }
   }
-  const keyTypes = getKeyTypes(unionColumns);
-  const convertKey = createConvertKeyNullable(unionColumns, keyTypes);
-  const makeKey = createHashDistinctMakeKey(keyTypes);
 
   const branchIters = results.map((result) =>
     (async function* () {
@@ -214,9 +208,7 @@ export async function iterUnion(
     branchIters.slice(0, dedupCount)
   );
   if (dedupCount > 1) {
-    resultIter = dedupRows(resultIter, (row) =>
-      makeKey(convertKey(row.result ?? []))
-    );
+    resultIter = dedupRows(resultIter, unionColumns);
   }
   resultIter = concatIters([resultIter, ...branchIters.slice(dedupCount)]);
   if (orderby) {

@@ -204,9 +204,7 @@ function collation(expr: FunctionExpr, state: CompileState): GetValueResult {
 function coercibility(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 1);
   getExprMysqlType(expr, state);
-  return staticOrThrow(() =>
-    BigInt(getExprCoercibility(expr.args.value[0], state))
-  );
+  return staticOrThrow(() => getExprCoercibility(expr.args.value[0], state));
 }
 
 function bitLength(expr: FunctionExpr, state: CompileState): GetValueResult {
@@ -214,7 +212,7 @@ function bitLength(expr: FunctionExpr, state: CompileState): GetValueResult {
   const toBytes = bytesOf(expr.args.value[0], state);
   return compileUnary(expr, state, (value) => {
     const bytes = toBytes(value);
-    return bytes === null ? null : BigInt(bytes.length * 8);
+    return bytes === null ? null : bytes.length * 8;
   });
 }
 
@@ -308,7 +306,7 @@ function crc32(expr: FunctionExpr, state: CompileState): GetValueResult {
         crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
       }
     }
-    return BigInt((crc ^ 0xffffffff) >>> 0);
+    return (crc ^ 0xffffffff) >>> 0;
   });
 }
 
@@ -349,7 +347,7 @@ function isUuid(expr: FunctionExpr, state: CompileState): GetValueResult {
   const { timeZone } = state.session;
   return compileUnary(expr, state, (value) => {
     const text = convertString({ value, timeZone });
-    return text === null ? null : BigInt(UUID_PATTERN.test(text));
+    return text === null ? null : Number(UUID_PATTERN.test(text));
   });
 }
 
@@ -375,7 +373,7 @@ function inetAton(expr: FunctionExpr, state: CompileState): GetValueResult {
       return null;
     }
     const head = values.reduce((acc, part) => acc * 256 + part, 0);
-    return BigInt(head * 256 ** shift + last);
+    return head * 256 ** shift + last;
   });
 }
 

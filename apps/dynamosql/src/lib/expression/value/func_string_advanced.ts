@@ -86,7 +86,7 @@ function findInSetHandler(
     const index = String(list)
       .split(',')
       .findIndex((item) => stringCompare(needle, item, collation) === 0);
-    return BigInt(index + 1);
+    return index + 1;
   });
 }
 

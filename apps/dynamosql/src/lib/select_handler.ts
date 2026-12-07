@@ -12,12 +12,9 @@ import {
   walkColumnRefs,
 } from './helpers/ast_helper';
 import { resolveReferences } from './helpers/column_ref_helper';
-import { createConvertKeyNullable } from './helpers/convert_key_nullable';
 import { loadFromSources } from './helpers/from_sources';
 import { containsNode, groupStage } from './helpers/group';
-import { createHashDistinctMakeKey } from './helpers/hash_distinct_index';
 import { formJoin } from './helpers/join';
-import { getKeyTypes } from './helpers/key_type_convert';
 import { expandStarColumns, calcColumns } from './helpers/query_columns';
 import { columnDefs, dedupRows, makeLimit } from './helpers/row_pipeline';
 import { sort } from './helpers/sort';
@@ -27,7 +24,7 @@ import { windowStage } from './helpers/window';
 
 import type { Session } from '../session';
 import type { FieldInfo } from '../types';
-import type { ColumnDef, OrderBySpec, SourceMap, TableInfoMap } from './engine';
+import type { OrderBySpec, SourceMap, TableInfoMap } from './engine';
 import type {
   AggregateRegistration,
   EvaluationState,
@@ -444,13 +441,7 @@ async function _evaluateReturn(
   })();
 
   if (ast.type === 'select' && ast.distinct === 'DISTINCT') {
-    const distinctColumns: ColumnDef[] = columnDefs(queryColumns, state);
-    const keyTypes = getKeyTypes(distinctColumns);
-    const convertKey = createConvertKeyNullable(distinctColumns, keyTypes);
-    const makeKey = createHashDistinctMakeKey(keyTypes);
-    group_iter = dedupRows(group_iter, (row) =>
-      makeKey(convertKey(row.result ?? []))
-    );
+    group_iter = dedupRows(group_iter, columnDefs(queryColumns, state));
   }
 
   let resultIter: AsyncIterable<SourceRow[]> = group_iter;

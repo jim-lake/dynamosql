@@ -1,6 +1,14 @@
+import {
+  FAMILY_BY_MYSQL_TYPE,
+  INTEGER_FAMILIES,
+} from '../../constants/mysql_type';
 import { getExprCollation } from '../expression/collation';
 import { getExprMysqlType } from '../expression/mysql_type';
 import { mysqlStringToValueType } from '../types/value_type';
+
+import { createConvertKeyNullable } from './convert_key_nullable';
+import { createHashDistinctMakeKey } from './hash_distinct_index';
+import { getKeyTypes } from './key_type_convert';
 
 import type { ColumnDef } from '../engine';
 import type { EvaluationState } from '../expression';
@@ -30,12 +38,21 @@ export function columnDefs(
 
 export async function* dedupRows<T extends SourceRow>(
   iter: AsyncIterable<T[]>,
-  makeKey: (row: T) => string
+  columns: ColumnDef[]
 ): AsyncIterableIterator<T[]> {
+  const keyColumns = columns.map((column) => {
+    const family = FAMILY_BY_MYSQL_TYPE[column.mysqlType];
+    return family !== undefined && INTEGER_FAMILIES.has(family)
+      ? { ...column, mysqlType: 'BIGINT' as const }
+      : column;
+  });
+  const keyTypes = getKeyTypes(keyColumns);
+  const convertKey = createConvertKeyNullable(keyColumns, keyTypes);
+  const makeKey = createHashDistinctMakeKey(keyTypes);
   const seen = new Set<string>();
   for await (const batch of iter) {
     const kept = batch.filter((row) => {
-      const key = makeKey(row);
+      const key = makeKey(convertKey(row.result ?? []));
       if (seen.has(key)) {
         return false;
       }
