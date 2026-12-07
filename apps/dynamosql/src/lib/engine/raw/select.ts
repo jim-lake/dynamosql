@@ -155,19 +155,19 @@ function _toRows(items: ItemRecord[], key_columns: ColumnDef[]): Row[] {
     for (const [name, attr] of Object.entries(item)) {
       const key_column = key_columns.find((column) => column.name === name);
       if (key_column && attr.N !== undefined) {
-        row[name] = { type: 'double', value: Number(attr.N) };
+        row[name] = Number(attr.N);
       } else if (key_column && attr.B !== undefined) {
-        row[name] = { type: 'buffer', value: Buffer.from(attr.B) };
+        row[name] = Buffer.from(attr.B);
       } else if (key_column) {
-        row[name] = { type: 'string', value: attr.S };
+        row[name] = attr.S;
       } else if (attr.NULL) {
-        row[name] = { type: 'null', value: null };
+        row[name] = null;
       } else {
         const node =
           attr.B !== undefined
             ? Buffer.from(attr.B).toJSON()
             : valueToNative(attr);
-        row[name] = { type: 'json', value: new SQLJson(node) };
+        row[name] = new SQLJson(node);
       }
     }
     return row;

@@ -1,7 +1,5 @@
 import { SQLError } from '../../error';
-import { getExprMysqlType } from '../expression/mysql_type';
 import { compileAsync } from '../expression/value';
-import { mysqlStringToValueType } from '../types/value_type';
 
 import type { CellValue } from '../engine';
 import type { EvaluationState } from '../expression';
@@ -21,20 +19,16 @@ export async function evaluateCell(
       : compiled.kind === 'row'
         ? compiled.func(state, row)
         : await compiled.func(state, row);
-  const info = getExprMysqlType(expr, state);
-  return { value: value ?? null, type: mysqlStringToValueType(info.type) };
+  return value ?? null;
 }
 
 export function staticCell(
   expr: unknown,
   state: EvaluationState
-): CellValue | null {
+): { value: CellValue } | null {
   try {
     const result = compileAsync(expr, state);
-    const info = getExprMysqlType(expr, state);
-    return result.kind === 'static'
-      ? { value: result.value, type: mysqlStringToValueType(info.type) }
-      : null;
+    return result.kind === 'static' ? { value: result.value } : null;
   } catch (err) {
     if (err instanceof SQLError) {
       return null;

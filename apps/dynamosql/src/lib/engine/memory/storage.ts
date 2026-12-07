@@ -138,9 +138,7 @@ export function primaryKeyOf(
   row: CellRow
 ): HashUniqueMakeKeyResult {
   return primary_key.makeKey(
-    primary_key.convertKey(
-      primary_key.columns.map((name) => row[name]?.value ?? null)
-    )
+    primary_key.convertKey(primary_key.columns.map((name) => row[name] ?? null))
   );
 }
 export function lookupKeyOf(
@@ -155,7 +153,7 @@ export function lookupKeyOf(
     const temporal = ['DATE', 'DATETIME', 'TIMESTAMP', 'TIME'].includes(
       column?.mysqlType ?? ''
     );
-    if (!column || !temporal || cell.value === null) {
+    if (!column || !temporal || cell === null) {
       return cell;
     }
     return cellConvert(cell, column, {
@@ -165,9 +163,7 @@ export function lookupKeyOf(
       timeZone,
     });
   });
-  return primary_key.makeKey(
-    primary_key.convertKey(normalized.map((cell) => cell.value))
-  );
+  return primary_key.makeKey(primary_key.convertKey(normalized));
 }
 
 export function indexFind(
@@ -225,7 +221,7 @@ export function duplicateEntryError(
         continue;
       }
       if (indexFind(index.map, index.keyOf(row, pk)) !== undefined) {
-        const values = index.column_list.map((name) => row[name]?.value);
+        const values = index.column_list.map((name) => row[name]);
         return new SQLError({
           err: 'dup_primary_key_entry',
           args: [index.name, values.join('-')],

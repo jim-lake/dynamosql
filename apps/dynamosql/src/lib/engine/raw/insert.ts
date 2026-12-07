@@ -47,7 +47,7 @@ import type {
 
 interface SingleCallSet {
   column: string;
-  set?: ReturnType<typeof toCell>;
+  set?: CellValue;
   add?: number;
 }
 
@@ -242,8 +242,7 @@ async function _insertRowList(params: InsertParams): Promise<AffectedResult> {
   );
   const has_null_key = params.list.some((row) =>
     Object.entries(row).some(
-      ([name, cell]) =>
-        cell.value === null && key_names.includes(name.toLowerCase())
+      ([name, cell]) => cell === null && key_names.includes(name.toLowerCase())
     )
   );
   if (has_null_key) {
@@ -278,11 +277,8 @@ async function _insertRowList(params: InsertParams): Promise<AffectedResult> {
           if (!value) {
             return undefined;
           }
-          return isSameCell(inserted, value)
-            ? {
-                column: item.column,
-                set: { ...value, value: toJsonNative(value.value) },
-              }
+          return isSameCell(inserted, value.value)
+            ? { column: item.column, set: toJsonNative(value.value) }
             : undefined;
         }
         const expr = item.value as Binary;
@@ -301,12 +297,12 @@ async function _insertRowList(params: InsertParams): Promise<AffectedResult> {
           signal,
           insertRow: insert_row,
         });
-        if (!amount || amount.type === 'null') {
+        if (!amount || amount.value === null) {
           return undefined;
         }
         const delta =
           expr.operator === '+' ? Number(amount.value) : -Number(amount.value);
-        return inserted.value !== null && delta === Number(inserted.value)
+        return inserted !== null && delta === Number(inserted)
           ? { column: item.column, add: delta }
           : undefined;
       });
@@ -334,7 +330,7 @@ async function _insertRowList(params: InsertParams): Promise<AffectedResult> {
           if (item.add !== undefined) {
             attr_values[value] = { N: String(item.add) };
             adds.push(`${name} ${value}`);
-          } else if (item.set) {
+          } else if (item.set !== undefined) {
             attr_values[value] = toAttribute(item.set);
             sets.push(`${name} = ${value}`);
           }
@@ -351,10 +347,7 @@ async function _insertRowList(params: InsertParams): Promise<AffectedResult> {
           index++;
           attr_names[attr_name] = name;
           const cell = orNull(row[name]);
-          attr_values[value] = toAttribute({
-            ...cell,
-            value: toJsonNative(cell.value),
-          });
+          attr_values[value] = toAttribute(toJsonNative(cell));
           sets.push(`${attr_name} = if_not_exists(${attr_name}, ${value})`);
         }
         const clauses = [
@@ -384,9 +377,7 @@ async function _insertRowList(params: InsertParams): Promise<AffectedResult> {
     }
 
     const keys = list.map((row) =>
-      key_list
-        .map((key) => String(orNull(row[findKey(row, key)]).value))
-        .join('|')
+      key_list.map((key) => String(orNull(row[findKey(row, key)]))).join('|')
     );
     if (new Set(keys).size !== keys.length) {
       throw new NoSingleOperationError();
@@ -415,7 +406,7 @@ async function _insertRowList(params: InsertParams): Promise<AffectedResult> {
       const key_cond = key_list
         .map(
           (key) =>
-            `${escapeIdentifier(key)} = ${escapeValue(orNull(row[findKey(row, key)]).value)}`
+            `${escapeIdentifier(key)} = ${escapeValue(orNull(row[findKey(row, key)]))}`
         )
         .join(' AND ');
       return `UPDATE ${escapeIdentifier(table)} SET ${sets.join(', ')} WHERE ${key_cond}`;
@@ -460,11 +451,11 @@ function _columnRef(name: string) {
 
 function _literalFor(row: CellRow, name: string) {
   const cell = row[findKey(row, name)];
-  return cell?.type === 'number'
-    ? { type: 'number', value: Number(cell.value) }
+  return typeof cell === 'number' || typeof cell === 'bigint'
+    ? { type: 'number', value: Number(cell) }
     : {
         type: 'single_quote_string',
-        value: String(cell?.value).replaceAll("'", "''"),
+        value: String(cell).replaceAll("'", "''"),
       };
 }
 
@@ -479,7 +470,7 @@ function _chain(operator: string, items: unknown[]) {
 
 function _keyOf(record: CellRow, primary_key: readonly string[]) {
   return primary_key
-    .map((key) => String(record[findKey(record, key)]?.value))
+    .map((key) => String(record[findKey(record, key)]))
     .join('|');
 }
 
@@ -527,7 +518,7 @@ async function _insertIgnoreReplace(
       list = list.filter((row) =>
         trackFirstSeen(
           track,
-          key_list.map((key) => row[key]?.value)
+          key_list.map((key) => row[key])
         )
       );
       if (duplicate_mode === 'replace') {
@@ -715,9 +706,7 @@ function _fixupItem(row: CellRow, key_names: string[]): NativeType {
     const cell = row[key];
     if (cell !== undefined) {
       result[key] = (
-        key_names.includes(key.toLowerCase())
-          ? cell.value
-          : toJsonNative(cell.value)
+        key_names.includes(key.toLowerCase()) ? cell : toJsonNative(cell)
       ) as NativeType;
     }
   }
@@ -729,8 +718,8 @@ function _escapeItem(item: CellRow, key_names: string[]): string {
   s += Object.keys(item)
     .map((key) => {
       const value = key_names.includes(key.toLowerCase())
-        ? item[key]?.value
-        : toJsonNative(item[key]?.value);
+        ? item[key]
+        : toJsonNative(item[key]);
       return `'${key}': ${escapeValue(value)}`;
     })
     .join(', ');

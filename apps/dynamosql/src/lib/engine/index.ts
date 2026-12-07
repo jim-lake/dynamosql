@@ -15,7 +15,7 @@ import type {
 } from '../handler_types';
 import type { ColumnRefInfo } from '../helpers/column_ref_helper';
 import type { Transaction } from '../transaction_manager';
-import type { ValueType, MysqlType } from '../types/value_type';
+import type { MysqlType } from '../types/value_type';
 import type {
   Join,
   Binary,
@@ -103,10 +103,7 @@ export interface RowListParams {
   subqueryValues?: SubqueryValues;
   orderBy?: Map<From, OrderBySpec>;
 }
-export interface CellValue {
-  type: ValueType;
-  value: unknown;
-}
+export type CellValue = unknown;
 export type CellRow = Record<string, CellValue>;
 export type Row = CellRow;
 export type EngineValue = CellValue;

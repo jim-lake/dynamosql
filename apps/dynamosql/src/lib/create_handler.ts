@@ -3,6 +3,7 @@ import { logger } from '@dynamosql/shared';
 import { COLLATIONS } from '../constants/mysql';
 import { SQLError } from '../error';
 
+import { NON_STRING_TYPES } from './engine/helpers/cell_convert';
 import { getExprCollation } from './expression/collation/collation_expression';
 import { unescapeLiteral } from './expression/evaluate';
 import { getExprMysqlType } from './expression/mysql_type';
@@ -21,7 +22,6 @@ import { isUniqueConstraint, uniqueIndexName } from './helpers/unique_index';
 import * as SchemaManager from './schema_manager';
 import * as SelectHandler from './select_handler';
 import * as TransactionManager from './transaction_manager';
-import { mysqlStringToValueType } from './types/value_type';
 
 import type { CHARSETS } from '../constants/mysql';
 import type { ColumnDefParam, CellRow, UniqueDefParam } from './engine';
@@ -392,8 +392,7 @@ async function _createTable(
               ? 'LONGTEXT'
               : 'TEXT'
             : (baseType ?? 'VARCHAR');
-      const type = mysqlStringToValueType(mysqlType);
-      const is_text = type === 'string' || type === 'char';
+      const is_text = !NON_STRING_TYPES.has(mysqlType);
       const isCharType = mysqlType === 'CHAR' || mysqlType === 'VARCHAR';
       let length =
         baseType === 'NULL'
@@ -413,7 +412,7 @@ async function _createTable(
           .filter((v) => v !== null && v !== undefined)
           .map(String);
         length = Math.max(1, ...strings.map((v) => v.length));
-      } else if (!info && precision === null && type === 'number') {
+      } else if (!info && precision === null && mysqlType === 'DECIMAL') {
         const parts = rows
           .map((row) => row[i])
           .filter((v) => v !== null && v !== undefined)
@@ -432,7 +431,10 @@ async function _createTable(
         unsigned: info ? info.unsigned : result.unsigned,
         zerofill: source?.zerofill,
         fsp:
-          (type === 'datetime' || type === 'time') && scale !== 0
+          (mysqlType === 'DATETIME' ||
+            mysqlType === 'TIMESTAMP' ||
+            mysqlType === 'TIME') &&
+          scale !== 0
             ? scale
             : null,
         collation: is_text
@@ -450,9 +452,9 @@ async function _createTable(
             ? undefined
             : is_text
               ? ''
-              : ['long', 'longlong', 'number', 'double'].includes(type)
+              : NON_STRING_TYPES.has(mysqlType) && mysqlType !== 'JSON'
                 ? 0
-                : type === 'time'
+                : mysqlType === 'TIME'
                   ? '00:00:00'
                   : undefined),
         comment: result.comment,
@@ -466,10 +468,7 @@ async function _createTable(
       row_keys.forEach((name, i) => {
         const column = column_list.find((col) => col.name === name);
         if (column && i < row.length) {
-          obj[name.toLowerCase()] = {
-            type: mysqlStringToValueType(column.mysqlType),
-            value: row[i],
-          };
+          obj[name.toLowerCase()] = row[i];
         }
       });
       return obj;

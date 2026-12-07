@@ -110,7 +110,7 @@ export async function multipleUpdate(
       key: item.key as unknown as string[],
       set_list: item.set_list.map((set) => ({
         column: set.column,
-        value: toJsonNative(set.value.value) as AttributeValue | null | string,
+        value: toJsonNative(set.value) as AttributeValue | null | string,
       })),
     }));
 

@@ -4,7 +4,6 @@ import {
 } from '../../constants/mysql_type';
 import { getExprCollation } from '../expression/collation';
 import { getExprMysqlType } from '../expression/mysql_type';
-import { mysqlStringToValueType } from '../types/value_type';
 
 import { createConvertKeyNullable } from './convert_key_nullable';
 import { createHashDistinctMakeKey } from './hash_distinct_index';
@@ -24,7 +23,6 @@ export function columnDefs(
     const typeInfo = getExprMysqlType(column.expr, state);
     return {
       name: column.result.name ?? '',
-      type: mysqlStringToValueType(typeInfo.type),
       mysqlType: typeInfo.type,
       wireType: typeInfo.wireType,
       length: typeInfo.length,

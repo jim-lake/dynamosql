@@ -21,8 +21,7 @@ function valuesHandler(
   return {
     kind: 'row',
     func: (runState) => {
-      const cell = runState.insertRow?.[name] as { value: unknown } | undefined;
-      return cell?.value ?? null;
+      return runState.insertRow?.[name] ?? null;
     },
   };
 }

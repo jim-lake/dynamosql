@@ -88,7 +88,7 @@ function _getFromTable(params: RowListParams & { from: BaseFrom }): {
   const pkNames = data.primary_key.columns.map((name) => name.toLowerCase());
   const pkRow = _probeRow(pkNames, cells);
   if (pkRow) {
-    const pkCells = pkNames.map((name) => pkRow[name] as CellValue);
+    const pkCells = pkNames.map((name) => pkRow[name]);
     const key = Storage.lookupKeyOf(data, pkCells, session.timeZone);
     const row = data.row_map.get(key);
     return { rows: row ? [row] : [], tableInfo };
@@ -213,7 +213,7 @@ function _collectEquals(expr: ExpressionValue, ctx: ProbeContext): void {
   ) {
     return;
   }
-  const cell = cellConvert(result, columnDef, {
+  const cell = cellConvert(result.value, columnDef, {
     strict: false,
     singleRow: false,
     ignore: false,

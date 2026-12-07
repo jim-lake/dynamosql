@@ -445,11 +445,11 @@ async function _tableInfo(
 }
 
 function _defaultText(col: ColumnDef, timeZone: string): string | null {
-  if (col.defaultValue === undefined || col.defaultValue.value === null) {
+  if (col.defaultValue === undefined || col.defaultValue === null) {
     return null;
   }
   return convertString({
-    value: col.defaultValue.value,
+    value: col.defaultValue,
     decimals:
       col.mysqlType === 'DECIMAL' ||
       (col.mysqlType === 'DOUBLE' && col.precision !== undefined)

@@ -2,8 +2,8 @@ import { COLLATIONS } from '../../constants/mysql';
 import { MAX_LONGBLOB_BYTES } from '../../constants/mysql_type';
 import { SQLError } from '../../error';
 import { Types } from '../../types';
+import { NON_STRING_TYPES } from '../engine/helpers/cell_convert';
 import { getExprMysqlType } from '../expression/mysql_type';
-import { mysqlStringToValueType } from '../types/value_type';
 
 import { isColumnRef } from './ast_helper';
 import { mergeTypes } from './merge_types';
@@ -123,7 +123,6 @@ export async function iterUnion(
       })
     );
     const merged = mergedTypes[index];
-    const type = mysqlStringToValueType(merged?.type ?? 'NULL');
     const textBytes = defs.map((def) =>
       BLOB_TEXT_TYPES.has(def.mysqlType)
         ? (def.length ?? MAX_LONGBLOB_BYTES)
@@ -132,10 +131,8 @@ export async function iterUnion(
           : 0
     );
     const maxTextBytes = Math.max(0, ...textBytes);
-    if (
-      (type === 'string' || type === 'text') &&
-      maxTextBytes > MAX_UNION_VARCHAR_BYTES
-    ) {
+    const isTextType = !!merged && !NON_STRING_TYPES.has(merged.type);
+    if (isTextType && maxTextBytes > MAX_UNION_VARCHAR_BYTES) {
       column.result.computedTextWire = Types.BLOB;
       column.result.length = maxTextBytes;
     }
@@ -146,7 +143,7 @@ export async function iterUnion(
         hasDecimal && merged?.type === 'DECIMAL'
           ? intDigits + maxScale
           : undefined,
-      length: type === 'string' || !hasDecimal ? textWidth : undefined,
+      length: isTextType || !hasDecimal ? textWidth : undefined,
       scale: defs.some((def) => def.scale !== undefined) ? maxScale : undefined,
       fsp: Math.max(0, ...defs.map((def) => def.scale ?? 0)),
       collation: defs.find((def) => def.collation)?.collation,

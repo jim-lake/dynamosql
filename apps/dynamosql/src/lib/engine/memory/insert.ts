@@ -5,9 +5,7 @@ import { cellConvert, cellValueEqual } from '../helpers/cell_convert';
 import * as Storage from './storage';
 import { ROW_ID_NAME } from './storage';
 
-import type { CellConvertFlags } from '../helpers/cell_convert';
 import type { CellRow, InsertParams, AffectedResult } from '../index';
-import type { MemoryColumnDef } from './storage';
 
 let g_last_row_id = 0;
 
@@ -45,14 +43,27 @@ export async function insertRowList(
         throw new SQLError({ err: 'column_not_found', args: [name] });
       }
     }
-    const cellRow = _transformRow(row, data.column_list, {
-      strict: session.strictMode,
-      singleRow: single_row ?? false,
-      ignore: is_ignore ?? false,
-      timeZone: session.timeZone,
-    });
+    const cellRow: CellRow = {};
+    for (const column of data.column_list) {
+      const cell = row[column.name_lc];
+      if (cell !== undefined) {
+        cellRow[column.name_lc] = cellConvert(cell, column, {
+          strict: session.strictMode,
+          singleRow: single_row ?? false,
+          ignore: is_ignore ?? false,
+          timeZone: session.timeZone,
+        });
+      } else if (column.defaultValue === undefined) {
+        throw new SQLError({
+          err: 'ER_NO_DEFAULT_FOR_FIELD',
+          args: [column.name],
+        });
+      } else {
+        cellRow[column.name_lc] = column.defaultValue;
+      }
+    }
     if (primary_key.columns[0] === ROW_ID_NAME) {
-      cellRow[ROW_ID_NAME] = { type: 'longlong', value: ++g_last_row_id };
+      cellRow[ROW_ID_NAME] = ++g_last_row_id;
     }
     const conflicts = Storage.findConflicts(state, cellRow, primary_key);
     const target = conflicts[0];
@@ -68,7 +79,11 @@ export async function insertRowList(
       const unique_count =
         (primary_key.columns[0] === ROW_ID_NAME ? 0 : 1) +
         state.indexList.filter((index) => index.unique).length;
-      const same = unique_count === 1 && _rowEqual(old_row, cellRow);
+      const same =
+        unique_count === 1 &&
+        Object.keys(old_row).every((key) =>
+          cellValueEqual(old_row[key], cellRow[key])
+        );
       for (const key of conflicts.slice(1)) {
         Storage.removeRow(state, key);
       }
@@ -121,31 +136,4 @@ export async function insertRowList(
 
   Storage.txSaveData(database, table, session, state);
   return { affectedRows };
-}
-function _transformRow(
-  row: CellRow,
-  column_list: readonly MemoryColumnDef[],
-  flags: CellConvertFlags
-): CellRow {
-  const result: CellRow = {};
-  for (const column of column_list) {
-    const cell = row[column.name_lc];
-    if (cell !== undefined) {
-      result[column.name_lc] = cellConvert(cell, column, flags);
-    } else if (column.defaultValue === undefined) {
-      throw new SQLError({
-        err: 'ER_NO_DEFAULT_FOR_FIELD',
-        args: [column.name],
-      });
-    } else {
-      result[column.name_lc] = column.defaultValue;
-    }
-  }
-  return result;
-}
-function _rowEqual(a: CellRow, b: CellRow): boolean {
-  const keys_a = Object.keys(a);
-  return keys_a.every((key) => {
-    return cellValueEqual(a[key], b[key]);
-  });
 }

@@ -5,8 +5,8 @@ import {
   convertTime,
 } from '../../helpers/sql_conversion';
 import { SQLJson } from '../../types/sql_json';
-import { mysqlStringToValueType } from '../../types/value_type';
 
+import type { MysqlType } from '../../types/value_type';
 import type { CellValue, ColumnDef } from '../index';
 
 export interface CellConvertFlags {
@@ -36,16 +36,35 @@ const INT_RANGE = {
 const MAX_SAFE_BIG = BigInt(Number.MAX_SAFE_INTEGER);
 const OVERFLOW_DIGITS = 80;
 const OVERFLOW = 10n ** BigInt(OVERFLOW_DIGITS);
+export const NON_STRING_TYPES = new Set<MysqlType>([
+  'TINYINT',
+  'BOOL',
+  'BOOLEAN',
+  'SMALLINT',
+  'MEDIUMINT',
+  'INT',
+  'INTEGER',
+  'BIGINT',
+  'YEAR',
+  'TIMESTAMP',
+  'DATETIME',
+  'DATE',
+  'TIME',
+  'DECIMAL',
+  'NUMERIC',
+  'DOUBLE',
+  'FLOAT',
+  'REAL',
+  'JSON',
+  'NULL',
+]);
 const NUMERIC_PREFIX = /^\s*([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?/;
 
-export function cellValueEqual(
-  a: { value?: unknown } | undefined,
-  b: { value?: unknown } | undefined
-): boolean {
-  if (a?.value instanceof SQLJson && b?.value instanceof SQLJson) {
-    return a.value.toString() === b.value.toString();
+export function cellValueEqual(a: CellValue, b: CellValue): boolean {
+  if (a instanceof SQLJson && b instanceof SQLJson) {
+    return a.toString() === b.toString();
   }
-  return a?.value === b?.value;
+  return a === b;
 }
 
 export function cellConvert(
@@ -53,24 +72,22 @@ export function cellConvert(
   column: ColumnDef,
   flags: CellConvertFlags
 ): CellValue {
-  let { value } = result;
+  let value = result;
   const strict = flags.strict && !flags.ignore;
   const { mysqlType } = column;
-  const type = mysqlStringToValueType(mysqlType);
   if (value === null && !column.nullable) {
     if (flags.ignore || (!flags.strict && !flags.singleRow)) {
-      value =
-        type === 'string' || type === 'char'
-          ? ''
-          : mysqlType === 'JSON'
-            ? 'null'
-            : 0;
+      value = !NON_STRING_TYPES.has(mysqlType)
+        ? ''
+        : mysqlType === 'JSON'
+          ? 'null'
+          : 0;
     } else {
       throw new SQLError({ err: 'ER_BAD_NULL_ERROR' });
     }
   }
   if (value === null) {
-    return { type: result.type, value: null };
+    return null;
   }
   switch (mysqlType) {
     case 'TINYINT':
@@ -90,7 +107,7 @@ export function cellConvert(
         value >= Number(min) &&
         value <= Number(max)
       ) {
-        return { type, value: value || 0 };
+        return value || 0;
       }
       const n = _clampInteger(
         _scaledInteger(value, 0, strict, 'WARN_DATA_TRUNCATED'),
@@ -99,29 +116,23 @@ export function cellConvert(
         strict
       );
       const small = n >= -MAX_SAFE_BIG && n <= MAX_SAFE_BIG;
-      return { type, value: small ? Number(n) : n };
+      return small ? Number(n) : n;
     }
     case 'DATE': {
-      return { type, value: convertDate({ value, timeZone: flags.timeZone }) };
+      return convertDate({ value, timeZone: flags.timeZone });
     }
     case 'DATETIME':
     case 'TIMESTAMP': {
       const fsp = column.fsp ?? 0;
-      return {
-        type,
-        value: convertDateTime({
-          value,
-          decimals: fsp,
-          timeZone: flags.timeZone,
-        }),
-      };
+      return convertDateTime({
+        value,
+        decimals: fsp,
+        timeZone: flags.timeZone,
+      });
     }
     case 'TIME': {
       const fsp = column.fsp ?? 0;
-      return {
-        type,
-        value: convertTime({ value, decimals: fsp, timeZone: flags.timeZone }),
-      };
+      return convertTime({ value, decimals: fsp, timeZone: flags.timeZone });
     }
     case 'DECIMAL':
     case 'NUMERIC': {
@@ -137,7 +148,7 @@ export function cellConvert(
           !text.includes('e') &&
           (dot < 0 || text.length - dot - 1 <= scale)
         ) {
-          return { type, value: value || 0 };
+          return value || 0;
         }
       }
       const max = 10n ** BigInt(precision) - 1n;
@@ -152,13 +163,13 @@ export function cellConvert(
         max,
         strict
       );
-      return { type, value: Number(`${n}e-${scale}`) };
+      return Number(`${n}e-${scale}`);
     }
     case 'DOUBLE':
     case 'FLOAT':
     case 'REAL': {
       if (typeof value === 'number') {
-        return { type, value };
+        return value;
       }
       const jsonText =
         value instanceof SQLJson && typeof value.node === 'string'
@@ -173,7 +184,7 @@ export function cellConvert(
         if (strict) {
           throw new SQLError({ err: truncatedErr });
         }
-        return { type, value: column.nullable ? null : 0 };
+        return column.nullable ? null : 0;
       }
       if (!parts.complete && strict) {
         throw new SQLError({ err: truncatedErr });
@@ -182,48 +193,48 @@ export function cellConvert(
       const text = `${negative ? '-' : ''}${digits || '0'}e${exponent}`;
       const double = Number(text);
       if (Number.isFinite(double)) {
-        return { type, value: double };
+        return double;
       }
       if (strict) {
         throw new SQLError({ err: 'ER_WARN_DATA_OUT_OF_RANGE' });
       }
-      return { type, value: negative ? -Number.MAX_VALUE : Number.MAX_VALUE };
+      return negative ? -Number.MAX_VALUE : Number.MAX_VALUE;
     }
     case 'JSON': {
       if (value instanceof SQLJson) {
-        return { type, value };
+        return value;
       }
       if (typeof value !== 'string' && !Buffer.isBuffer(value)) {
         throw new SQLError({ err: 'ER_INVALID_JSON_TEXT' });
       }
       try {
         const text = Buffer.isBuffer(value) ? value.toString('utf8') : value;
-        return { type, value: new SQLJson(JSON.parse(text)) };
+        return new SQLJson(JSON.parse(text));
       } catch {
         throw new SQLError({ err: 'ER_INVALID_JSON_TEXT' });
       }
     }
     case 'YEAR':
     case 'NULL':
-      return { type: result.type, value };
+      return value;
     default: {
       const { length } = column;
       if (typeof length !== 'number') {
-        return { type: result.type, value };
+        return value;
       }
       const isChar = mysqlType === 'CHAR';
       let text = String(value);
       if (text.length <= length) {
         if (!isChar || !text.endsWith(' ')) {
-          return { type: result.type, value };
+          return value;
         }
-        return { type, value: text.trimEnd() };
+        return text.trimEnd();
       }
       if (strict && text.slice(length).trimEnd() !== '') {
         throw new SQLError({ err: 'ER_DATA_TOO_LONG' });
       }
       text = text.slice(0, length);
-      return { type, value: isChar ? text.trimEnd() : text };
+      return isChar ? text.trimEnd() : text;
     }
   }
 }

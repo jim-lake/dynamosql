@@ -20,7 +20,6 @@ import {
   createOrderedUniqueKeyComparator,
   createOrderedUniqueMakeKey,
 } from '../../helpers/ordered_unique_index';
-import { mysqlStringToValueType } from '../../types/value_type';
 import { cellConvert } from '../helpers/cell_convert';
 
 import * as Storage from './storage';
@@ -259,7 +258,7 @@ export async function createIndex(
     const pk = Storage.primaryKeyOf(data.primary_key, row);
     const key = index.keyOf(row, pk);
     if (is_unique && Storage.indexFind(index.map, key) !== undefined) {
-      const row_values = index.column_list.map((col) => row[col]?.value);
+      const row_values = index.column_list.map((col) => row[col]);
       throw new SQLError({
         err: 'dup_primary_key_entry',
         args: [index_name, row_values.join('-')],
@@ -363,20 +362,18 @@ function _buildIndex(
   };
 }
 function _cellList(row: CellRow, names: string[]): unknown[] {
-  return names.map((name) => row[name]?.value ?? null);
+  return names.map((name) => row[name] ?? null);
 }
-function _getDefault(
-  column: ColumnDef,
-  timeZone: string
-): CellValue | undefined {
+function _getDefault(column: ColumnDef, timeZone: string): CellValue {
   if (column.default !== undefined) {
-    return cellConvert(
-      { type: mysqlStringToValueType(column.mysqlType), value: column.default },
-      column,
-      { strict: true, singleRow: true, ignore: false, timeZone }
-    );
+    return cellConvert(column.default, column, {
+      strict: true,
+      singleRow: true,
+      ignore: false,
+      timeZone,
+    });
   } else if (column.nullable !== false) {
-    return { type: mysqlStringToValueType(column.mysqlType), value: null };
+    return null;
   } else {
     return undefined;
   }

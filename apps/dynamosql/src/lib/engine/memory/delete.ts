@@ -4,17 +4,7 @@ import { SQLError, NoSingleOperationError } from '../../../error';
 
 import * as Storage from './storage';
 
-import type {
-  DeleteParams,
-  MultiDeleteParams,
-  AffectedResult,
-  CellValue,
-  EngineValue,
-} from '../index';
-
-function isCellValue(value: EngineValue): value is CellValue {
-  return 'value' in value && !('S' in value || 'N' in value || 'B' in value);
-}
+import type { DeleteParams, MultiDeleteParams, AffectedResult } from '../index';
 
 export async function singleDelete(
   _params: DeleteParams
@@ -40,14 +30,7 @@ export async function multipleDelete(
     const state = Storage.cloneState(data);
 
     for (const object of delete_list) {
-      const cells = object.map((key) => {
-        if (!isCellValue(key)) {
-          throw new SQLError('invalid_key_type');
-        }
-        return key;
-      });
-      const key_list = cells.map((cell) => cell.value);
-      const delete_key = Storage.lookupKeyOf(data, cells, session.timeZone);
+      const delete_key = Storage.lookupKeyOf(data, object, session.timeZone);
 
       if (state.row_map.has(delete_key)) {
         Storage.removeRow(state, delete_key);
@@ -55,7 +38,7 @@ export async function multipleDelete(
       } else {
         logger.info(
           'memory.delete: failed to find key:',
-          key_list,
+          object,
           'for table:',
           table
         );

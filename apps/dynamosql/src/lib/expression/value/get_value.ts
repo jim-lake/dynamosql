@@ -157,8 +157,7 @@ function compileNode(expr: unknown, state: CompileState): GetValueResult {
           : name;
       return {
         kind: 'row',
-        func: (_state, row) =>
-          row.source.get(from)?.[columnName]?.value ?? null,
+        func: (_state, row) => row.source.get(from)?.[columnName] ?? null,
       };
     }
     case 'function': {

@@ -5,17 +5,7 @@ import { cellConvert, cellValueEqual } from '../helpers/cell_convert';
 
 import * as Storage from './storage';
 
-import type {
-  MultiUpdateParams,
-  UpdateParams,
-  ChangedResult,
-  CellValue,
-  EngineValue,
-} from '../index';
-
-function isCellValue(value: EngineValue): value is CellValue {
-  return 'value' in value && !('S' in value || 'N' in value || 'B' in value);
-}
+import type { MultiUpdateParams, UpdateParams, ChangedResult } from '../index';
 
 export async function singleUpdate(
   _params: UpdateParams
@@ -41,14 +31,11 @@ export async function multipleUpdate(
 
     for (const update of update_list) {
       const { set_list } = update;
-      const cells = update.key.map((key) => {
-        if (!isCellValue(key)) {
-          throw new SQLError('invalid_key_type');
-        }
-        return key;
-      });
-      const key_list = cells.map((cell) => cell.value);
-      const update_key = Storage.lookupKeyOf(data, cells, session.timeZone);
+      const update_key = Storage.lookupKeyOf(
+        data,
+        update.key,
+        session.timeZone
+      );
       const old_row = state.row_map.get(update_key);
 
       if (old_row) {
@@ -92,7 +79,7 @@ export async function multipleUpdate(
       } else {
         logger.error(
           'memory.update: failed to find key:',
-          key_list,
+          update.key,
           'for table:',
           table
         );

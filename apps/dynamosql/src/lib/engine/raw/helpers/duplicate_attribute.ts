@@ -3,55 +3,40 @@ import { nativeToValue, valueToNative } from '@/tools/dynamodb_helper';
 
 import type { CellValue } from '../../index';
 
-const NULL_CELL: CellValue = { type: 'null', value: null };
-
-export function orNull(cell: CellValue | undefined): CellValue {
-  return cell ?? NULL_CELL;
+export function orNull(cell: CellValue): CellValue {
+  return cell ?? null;
 }
 
 export function toCell(attr: AttributeValue | undefined): CellValue {
   if (attr === undefined || attr.NULL) {
-    return NULL_CELL;
+    return null;
   } else if (attr.N !== undefined) {
-    return { type: 'number', value: Number(attr.N) };
+    return Number(attr.N);
   } else if (attr.BOOL !== undefined) {
-    return { type: 'bool', value: attr.BOOL ? 1 : 0 };
+    return attr.BOOL ? 1 : 0;
   } else if (attr.B !== undefined) {
-    return { type: 'buffer', value: Buffer.from(attr.B) };
+    return Buffer.from(attr.B);
   } else if (attr.S !== undefined) {
-    return { type: 'string', value: attr.S };
+    return attr.S;
   }
-  return { type: 'string', value: valueToNative(attr) };
+  return valueToNative(attr);
 }
 
 export function toAttribute(cell: CellValue): AttributeValue {
-  const { type, value } = cell;
-  if (value === null || value === undefined) {
+  if (cell === null || cell === undefined) {
     return { NULL: true };
-  } else if (Buffer.isBuffer(value)) {
-    return { B: value };
-  } else if (type === 'bool') {
-    return { BOOL: Boolean(value) };
-  } else if (type === 'number' || typeof value === 'number') {
-    return { N: String(value) };
-  } else if (typeof value === 'object') {
-    return nativeToValue(value as NativeType);
+  } else if (Buffer.isBuffer(cell)) {
+    return { B: cell };
+  } else if (typeof cell === 'number' || typeof cell === 'bigint') {
+    return { N: String(cell) };
+  } else if (typeof cell === 'object') {
+    return nativeToValue(cell as NativeType);
   }
-  return { S: String(value) };
+  return { S: String(cell) };
 }
 
-export function isSameCell(
-  left: CellValue | undefined,
-  right: CellValue
-): boolean {
-  return (
-    JSON.stringify(normalizeCell(left ?? NULL_CELL)) ===
-    JSON.stringify(normalizeCell(right))
-  );
-}
-
-function normalizeCell(cell: CellValue): unknown {
-  return cell.type === 'number' ? Number(cell.value) : (cell.value ?? null);
+export function isSameCell(left: CellValue, right: CellValue): boolean {
+  return JSON.stringify(left ?? null) === JSON.stringify(right);
 }
 
 export function findKey(record: object, name: string): string {

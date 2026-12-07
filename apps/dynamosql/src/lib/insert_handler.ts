@@ -7,7 +7,6 @@ import { evaluateCell } from './helpers/run_value';
 import * as SchemaManager from './schema_manager';
 import * as SelectHandler from './select_handler';
 import * as TransactionManager from './transaction_manager';
-import { mysqlStringToValueType } from './types/value_type';
 
 import type { CellRow, Engine as EngineType } from './engine';
 import type { HandlerParams, AffectedResult } from './handler_types';
@@ -102,10 +101,7 @@ async function _runInsert(
       ast.columns?.forEach((name: string, i: number) => {
         const def = defs[i];
         if (def && i < row.length) {
-          obj[name] = {
-            type: mysqlStringToValueType(def.mysqlType),
-            value: row[i],
-          };
+          obj[name] = row[i];
         }
       });
       return obj;

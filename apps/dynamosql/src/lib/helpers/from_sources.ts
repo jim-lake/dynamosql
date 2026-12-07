@@ -1,6 +1,5 @@
 import { SQLError } from '../../error';
 import { Types } from '../../types';
-import { mysqlStringToValueType } from '../types/value_type';
 
 import {
   isAggregateNode,
@@ -218,10 +217,7 @@ export async function loadFromSources(
                   row.result.forEach((value, index) => {
                     const spec = specs[index];
                     if (spec) {
-                      cells[spec.name_lc] = {
-                        type: mysqlStringToValueType(spec.mysqlType ?? 'NULL'),
-                        value,
-                      };
+                      cells[spec.name_lc] = value;
                     }
                   });
                   return cells;
