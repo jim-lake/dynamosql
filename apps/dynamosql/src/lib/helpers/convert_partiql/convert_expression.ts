@@ -99,10 +99,6 @@ function _in(expr: Binary, state: ConvertWhereState): ConvertResult {
     const rightValue = rightExpr.value;
     if (!rightValue) {
       err = 'unsupported';
-    } else if (
-      hasExplicitCaseInsensitiveCollation([expr.left, ...rightValue], state)
-    ) {
-      err = 'unsupported';
     } else {
       const count = rightValue.length;
       const list: (string | number | boolean | null)[] = [];
@@ -122,6 +118,12 @@ function _in(expr: Binary, state: ConvertWhereState): ConvertResult {
           list.push(right.value);
         }
       }
+      if (
+        !err &&
+        hasExplicitCaseInsensitiveCollation([expr.left, ...rightValue], state)
+      ) {
+        err = 'unsupported';
+      }
       value ??= `${left.value} IN (${list.join(',')})`;
     }
   }
@@ -133,24 +135,29 @@ function _comparator(
   state: ConvertWhereState,
   op: string
 ): ConvertResult {
-  if (hasExplicitCaseInsensitiveCollation([expr.left, expr.right], state)) {
-    return unsupported();
-  }
   const left = convertValueExpression(expr.left, state);
   const right = convertValueExpression(expr.right, state);
-
   const err = left.err ?? right.err;
+  if (
+    !err &&
+    hasExplicitCaseInsensitiveCollation([expr.left, expr.right], state)
+  ) {
+    return unsupported();
+  }
   const value = `${left.value} ${op} ${right.value}`;
   return { err, value };
 }
 
 function nullSafeEqual(expr: Binary, state: ConvertWhereState): ConvertResult {
-  if (hasExplicitCaseInsensitiveCollation([expr.left, expr.right], state)) {
-    return unsupported();
-  }
   const left = convertValueExpression(expr.left, state);
   const right = convertValueExpression(expr.right, state);
   const err = left.err ?? right.err;
+  if (
+    !err &&
+    hasExplicitCaseInsensitiveCollation([expr.left, expr.right], state)
+  ) {
+    return unsupported();
+  }
   let value: string | null = null;
   if (!err) {
     const leftIsConstant = staticCell(expr.left, state) !== null;
