@@ -88,7 +88,7 @@ function _getFromTable(params: RowListParams & { from: BaseFrom }): {
   const pkNames = data.primary_key.columns.map((name) => name.toLowerCase());
   const pkRow = _probeRow(pkNames, cells);
   if (pkRow) {
-    const pkCells = pkNames.map((name) => pkRow[name]);
+    const pkCells = pkNames.map((name) => pkRow[name] ?? null);
     const key = Storage.lookupKeyOf(data, pkCells, session.timeZone);
     const row = data.row_map.get(key);
     return { rows: row ? [row] : [], tableInfo };

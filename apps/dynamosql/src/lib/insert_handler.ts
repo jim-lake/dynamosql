@@ -101,7 +101,7 @@ async function _runInsert(
       ast.columns?.forEach((name: string, i: number) => {
         const def = defs[i];
         if (def && i < row.length) {
-          obj[name] = row[i];
+          obj[name] = row[i] ?? null;
         }
       });
       return obj;

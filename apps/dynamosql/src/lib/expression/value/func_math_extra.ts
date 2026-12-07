@@ -6,6 +6,7 @@ import { convertNum, convertString } from '../../helpers/sql_conversion';
 
 import { getValue } from './get_value';
 
+import type { MysqlValue } from '../../types/value_type';
 import type { GetValueResult, RowFunc } from '../evaluate';
 import type { CompileState, FunctionHandler } from './types';
 import type { Function as FunctionExpr } from 'node-sql-parser/build/mysql';
@@ -28,8 +29,8 @@ function roundHalfAway(num: number): number {
   return Math.sign(num) * Math.round(Math.abs(num));
 }
 
-function convertConv(args: unknown[], timeZone: string): string | null {
-  const [value, fromValue, toValue] = args;
+function convertConv(args: MysqlValue[], timeZone: string): string | null {
+  const [value = null, fromValue, toValue] = args;
   const text = convertString({ value, timeZone });
   const fromNum = convertNum(fromValue);
   const toNum = convertNum(toValue);
@@ -123,7 +124,7 @@ function nextRandom(state: RandState): number {
   return state.a / RAND_MODULUS;
 }
 
-function randSeed(value: unknown): number {
+function randSeed(value: MysqlValue): number {
   const num = convertNum(value);
   if (num === null) {
     return 0;

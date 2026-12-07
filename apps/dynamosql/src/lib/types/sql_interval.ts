@@ -5,6 +5,7 @@ import { createSQLDateTime } from './sql_datetime';
 import { createSQLTime, SQLTime } from './sql_time';
 
 import type { SQLDateTime } from './sql_datetime';
+import type { MysqlValue } from './value_type';
 
 const SINGLE_TIME: Record<string, number> = {
   microsecond: 0.000001,
@@ -125,7 +126,7 @@ export class SQLInterval {
 }
 
 export function createSQLInterval(
-  value: unknown,
+  value: MysqlValue,
   unit_name: string
 ): SQLInterval | null {
   let is_month = false;
@@ -153,7 +154,7 @@ export function createSQLInterval(
 }
 
 function _convertNumber(
-  value: unknown,
+  value: MysqlValue,
   unit: number | number[],
   unit_name: string
 ): number | null {

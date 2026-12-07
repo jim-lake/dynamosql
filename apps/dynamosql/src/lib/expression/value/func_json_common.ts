@@ -14,6 +14,7 @@ import { getValue } from './get_value';
 
 import type { Family } from '../../../constants/mysql_type';
 import type { SQLJson } from '../../types/sql_json';
+import type { MysqlValue } from '../../types/value_type';
 import type { GetValueResult, RowFunc } from '../evaluate';
 import type { MysqlTypeInfo } from '../mysql_type';
 import type { CompileState } from './types';
@@ -40,11 +41,11 @@ export const TEXT_FAMILIES: ReadonlySet<Family> = new Set<Family>([
 export function compileJsonArgs(
   argExprs: unknown[],
   state: CompileState,
-  build: (values: unknown[]) => unknown
+  build: (values: MysqlValue[]) => MysqlValue
 ): GetValueResult {
   const operands = argExprs.map((argExpr) => getValue(argExpr, state));
   const values = operands.map((operand) =>
-    operand.kind === 'static' ? operand.value : undefined
+    operand.kind === 'static' ? operand.value : null
   );
   if (operands.every((operand) => operand.kind === 'static')) {
     try {
@@ -73,7 +74,7 @@ export function compileJsonArgs(
 export function compileNode(
   info: MysqlTypeInfo,
   timeZone: string
-): (value: unknown) => unknown {
+): (value: MysqlValue | undefined) => unknown {
   if (info.type === 'NULL') {
     return () => null;
   }
@@ -96,7 +97,7 @@ export function compileNode(
     return (value) =>
       value === null
         ? null
-        : (convertString({ value, decimals, timeZone }) ?? '');
+        : (convertString({ value: value ?? null, decimals, timeZone }) ?? '');
   }
   if (family === 'binary') {
     return (value) =>
@@ -111,8 +112,8 @@ export function compileNodeConverters(
   argExprs: unknown[],
   state: CompileState,
   start: number
-): ((value: unknown) => unknown)[] {
-  const converters: ((value: unknown) => unknown)[] = [];
+): ((value: MysqlValue | undefined) => unknown)[] {
+  const converters: ((value: MysqlValue | undefined) => unknown)[] = [];
   for (let index = start; index < argExprs.length; index += 2) {
     const info = getExprMysqlType(argExprs[index], state);
     converters.push(compileNode(info, state.session.timeZone));
@@ -124,7 +125,7 @@ export function compileJsonText(
   info: MysqlTypeInfo,
   fnName: string,
   position: number
-): (value: unknown) => unknown {
+): (value: MysqlValue | undefined) => unknown {
   if (FAMILY_BY_MYSQL_TYPE[info.type] === 'json') {
     return (value) => (value as SQLJson).node;
   }
@@ -145,7 +146,7 @@ export function compileDocument(
   info: MysqlTypeInfo,
   fnName: string,
   position: number
-): (value: unknown) => unknown {
+): (value: MysqlValue | undefined) => unknown {
   const family = FAMILY_BY_MYSQL_TYPE[info.type];
   if (
     family === 'json' ||

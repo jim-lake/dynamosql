@@ -11,6 +11,7 @@ import { getExprMysqlType } from '../mysql_type';
 
 import { getValue } from './get_value';
 
+import type { MysqlValue } from '../../types/value_type';
 import type { GetValueResult, RowFunc } from '../evaluate';
 import type { CompileState, FunctionHandler } from './types';
 import type { Function as FunctionExpr } from 'node-sql-parser/build/mysql';
@@ -19,7 +20,7 @@ const INT64_MIN = -(2n ** 63n);
 const UINT64_MAX = 2n ** 64n - 1n;
 const MAX_FORMAT_DECIMALS = 30;
 
-function clampBits(value: unknown): bigint {
+function clampBits(value: MysqlValue | undefined): bigint {
   const raw = convertNum(value) ?? 0;
   const rounded = Math.sign(raw) * Math.round(Math.abs(raw));
   const truncated = Math.trunc(raw);
@@ -36,7 +37,7 @@ function clampBits(value: unknown): bigint {
 function compileOperands(
   expr: FunctionExpr,
   state: CompileState,
-  compute: (values: unknown[]) => unknown
+  compute: (values: MysqlValue[]) => MysqlValue
 ): GetValueResult {
   getExprMysqlType(expr, state);
   const operands = (expr.args?.value ?? []).map((arg) => getValue(arg, state));
@@ -155,43 +156,47 @@ function formatHandler(
     numFamily === 'decimal' ||
     (numFamily !== undefined && INTEGER_FAMILIES.has(numFamily));
   const { timeZone } = state.session;
-  return compileOperands(expr, state, ([numValue, decimalsValue]) => {
-    if (numValue === null || decimalsValue === null) {
-      return null;
+  return compileOperands(
+    expr,
+    state,
+    ([numValue = null, decimalsValue = null]) => {
+      if (numValue === null || decimalsValue === null) {
+        return null;
+      }
+      const decimals = Math.min(
+        MAX_FORMAT_DECIMALS,
+        Math.max(0, Math.round(convertNum(decimalsValue) ?? 0))
+      );
+      const text = exact
+        ? (convertString({ value: numValue, timeZone }) ?? '0')
+        : String(convertNum(numValue) ?? 0);
+      const match = /^(-?)(\d*)(?:\.(\d*))?(?:e([-+]?\d+))?$/i.exec(text);
+      const exponent = Number(match?.[4] ?? 0);
+      let digits = `${match?.[2] ?? '0'}${match?.[3] ?? ''}`;
+      let pointAt = (match?.[2] ?? '0').length + exponent;
+      if (pointAt < 0) {
+        digits = '0'.repeat(-pointAt) + digits;
+        pointAt = 0;
+      }
+      digits = digits.padEnd(pointAt + decimals + 1, '0');
+      let units = BigInt(digits.slice(0, pointAt + decimals) || '0');
+      const next = digits.charAt(pointAt + decimals);
+      const rest = digits.slice(pointAt + decimals + 1);
+      const roundUp = exact
+        ? next >= '5'
+        : next > '5' ||
+          (next === '5' && (/[1-9]/.test(rest) || units % 2n === 1n));
+      if (roundUp) {
+        units += 1n;
+      }
+      const unitsText = units.toString().padStart(decimals + 1, '0');
+      const integerPart = unitsText.slice(0, unitsText.length - decimals);
+      const fraction = unitsText.slice(unitsText.length - decimals);
+      const grouped = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+      const sign = match?.[1] === '-' && units !== 0n ? '-' : '';
+      return decimals === 0 ? sign + grouped : `${sign}${grouped}.${fraction}`;
     }
-    const decimals = Math.min(
-      MAX_FORMAT_DECIMALS,
-      Math.max(0, Math.round(convertNum(decimalsValue) ?? 0))
-    );
-    const text = exact
-      ? (convertString({ value: numValue, timeZone }) ?? '0')
-      : String(convertNum(numValue) ?? 0);
-    const match = /^(-?)(\d*)(?:\.(\d*))?(?:e([-+]?\d+))?$/i.exec(text);
-    const exponent = Number(match?.[4] ?? 0);
-    let digits = `${match?.[2] ?? '0'}${match?.[3] ?? ''}`;
-    let pointAt = (match?.[2] ?? '0').length + exponent;
-    if (pointAt < 0) {
-      digits = '0'.repeat(-pointAt) + digits;
-      pointAt = 0;
-    }
-    digits = digits.padEnd(pointAt + decimals + 1, '0');
-    let units = BigInt(digits.slice(0, pointAt + decimals) || '0');
-    const next = digits.charAt(pointAt + decimals);
-    const rest = digits.slice(pointAt + decimals + 1);
-    const roundUp = exact
-      ? next >= '5'
-      : next > '5' ||
-        (next === '5' && (/[1-9]/.test(rest) || units % 2n === 1n));
-    if (roundUp) {
-      units += 1n;
-    }
-    const unitsText = units.toString().padStart(decimals + 1, '0');
-    const integerPart = unitsText.slice(0, unitsText.length - decimals);
-    const fraction = unitsText.slice(unitsText.length - decimals);
-    const grouped = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-    const sign = match?.[1] === '-' && units !== 0n ? '-' : '';
-    return decimals === 0 ? sign + grouped : `${sign}${grouped}.${fraction}`;
-  });
+  );
 }
 
 function charHandler(expr: FunctionExpr, state: CompileState): GetValueResult {

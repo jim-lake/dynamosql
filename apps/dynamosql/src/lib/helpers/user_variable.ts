@@ -9,7 +9,7 @@ import { convertNum, convertString } from './sql_conversion';
 
 import type { Session } from '../../session';
 import type { MysqlTypeInfo } from '../expression/mysql_type';
-import type { MysqlType } from '../types/value_type';
+import type { MysqlType, MysqlValue } from '../types/value_type';
 
 export interface UserVariable {
   value: null | string | Buffer | number | bigint;
@@ -18,7 +18,7 @@ export interface UserVariable {
 }
 
 export function toUserVariable(
-  value: unknown,
+  value: MysqlValue | undefined,
   info: MysqlTypeInfo,
   collation: COLLATIONS | null,
   session: Session

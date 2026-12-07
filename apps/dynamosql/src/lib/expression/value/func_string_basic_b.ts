@@ -12,13 +12,14 @@ import { getExprMysqlType } from '../mysql_type';
 import { getValue } from './get_value';
 
 import type { SourceRow } from '../../handler_types';
+import type { MysqlValue } from '../../types/value_type';
 import type { EvaluationState, GetValueResult } from '../evaluate';
 import type { CompileState, FunctionHandler } from './types';
 import type { Function as FunctionExpr } from 'node-sql-parser/build/mysql';
 
-type Convert = (value: unknown) => unknown;
+type Convert = (value: MysqlValue) => MysqlValue;
 type ArgSpec = [argExpr: unknown, convert: Convert, nullable: boolean];
-type Reader = (runState: EvaluationState, row: SourceRow) => unknown;
+type Reader = (runState: EvaluationState, row: SourceRow) => MysqlValue;
 
 function textArg(
   argExpr: unknown,
@@ -49,10 +50,10 @@ function compileArgs(
   expr: FunctionExpr,
   state: CompileState,
   specs: ArgSpec[],
-  compute: (values: unknown[]) => unknown
+  compute: (values: MysqlValue[]) => MysqlValue
 ): GetValueResult {
   getExprMysqlType(expr, state);
-  const statics: unknown[] = [];
+  const statics: MysqlValue[] = [];
   const readers: Reader[] = [];
   let allStatic = true;
   let nullStatic = false;

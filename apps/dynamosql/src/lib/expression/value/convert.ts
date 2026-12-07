@@ -12,15 +12,16 @@ import {
   roundDecimalText,
 } from '../../helpers/sql_conversion';
 
+import type { MysqlValue } from '../../types/value_type';
 import type { MysqlTypeInfo } from '../mysql_type';
 
 export function coerceValue(
-  value: unknown,
+  value: MysqlValue,
   from: MysqlTypeInfo,
   to: MysqlTypeInfo,
   timeZone: string
-): unknown {
-  if (value === null || value === undefined) {
+): MysqlValue {
+  if (value === null) {
     return null;
   }
   const family = FAMILY_BY_MYSQL_TYPE[to.type];

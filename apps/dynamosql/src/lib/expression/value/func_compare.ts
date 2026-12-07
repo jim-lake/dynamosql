@@ -16,6 +16,7 @@ import { chooseCompare } from './func_comparison';
 import { getValueAsync } from './get_value';
 
 import type { SourceRow } from '../../handler_types';
+import type { MysqlValue } from '../../types/value_type';
 import type { ExprArgument } from '../collation';
 import type {
   AsyncFunc,
@@ -24,7 +25,11 @@ import type {
   RowFunc,
 } from '../evaluate';
 import type { MysqlTypeInfo } from '../mysql_type';
-import type { CompileState, FunctionHandler } from './types';
+import type {
+  CompileState,
+  FunctionHandler,
+  SyncGetValueResult,
+} from './types';
 import type {
   Binary,
   Case,
@@ -49,18 +54,19 @@ function coerceResult(
       value: coerceValue(arm.value, from, to, timeZone),
     };
   }
-  const { func } = arm;
   if (arm.kind === 'row') {
+    const rowFunc = arm.func;
     return {
       kind: 'row',
       func: (runState, row) =>
-        coerceValue(func(runState, row), from, to, timeZone),
+        coerceValue(rowFunc(runState, row), from, to, timeZone),
     };
   }
+  const asyncFunc = arm.func;
   return {
     kind: 'async',
     func: async (runState, row) =>
-      coerceValue(await func(runState, row), from, to, timeZone),
+      coerceValue(await asyncFunc(runState, row), from, to, timeZone),
   };
 }
 
@@ -81,7 +87,7 @@ function compileEquals(
   leftExpr: unknown,
   rightExpr: unknown,
   state: CompileState
-): (a: unknown, b: unknown) => boolean {
+): (a: MysqlValue, b: MysqlValue) => boolean {
   const families = [leftExpr, rightExpr].map(
     (operand) => FAMILY_BY_MYSQL_TYPE[getExprMysqlType(operand, state).type]
   );
@@ -154,8 +160,8 @@ function firstNonNull(
     kind: 'async',
     func: async (runState, row) => {
       for (const func of funcs) {
-        const result: unknown = func(runState, row);
-        const value: unknown =
+        const result: MysqlValue | Promise<MysqlValue> = func(runState, row);
+        const value: MysqlValue =
           result instanceof Promise ? await result : result;
         if (value !== null) {
           return value;
@@ -169,7 +175,7 @@ function firstNonNull(
 function compileConditionTruth(
   condExpr: unknown,
   state: CompileState
-): (value: unknown) => number | null {
+): (value: MysqlValue) => number | null {
   if (getExprMysqlType(condExpr, state).type !== 'JSON') {
     return convertTruthValue;
   }
@@ -200,24 +206,29 @@ function ifHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
   }
   const thenArm = compileArm(thenExpr, state, to);
   const elseArm = compileArm(elseExpr, state, to);
-  const condFunc = cond.func;
-  const thenFunc =
-    thenArm.kind === 'static' ? () => thenArm.value : thenArm.func;
-  const elseFunc =
-    elseArm.kind === 'static' ? () => elseArm.value : elseArm.func;
   if (
     cond.kind === 'row' &&
     thenArm.kind !== 'async' &&
     elseArm.kind !== 'async'
   ) {
+    const condRow = cond.func;
+    const thenRow: RowFunc =
+      thenArm.kind === 'static' ? () => thenArm.value : thenArm.func;
+    const elseRow: RowFunc =
+      elseArm.kind === 'static' ? () => elseArm.value : elseArm.func;
     return {
       kind: 'row',
       func: (runState, row) =>
-        truth(condFunc(runState, row)) === 1
-          ? thenFunc(runState, row)
-          : elseFunc(runState, row),
+        truth(condRow(runState, row)) === 1
+          ? thenRow(runState, row)
+          : elseRow(runState, row),
     };
   }
+  const condFunc = cond.func;
+  const thenFunc =
+    thenArm.kind === 'static' ? () => thenArm.value : thenArm.func;
+  const elseFunc =
+    elseArm.kind === 'static' ? () => elseArm.value : elseArm.func;
   return {
     kind: 'async',
     func: async (runState, row) =>
@@ -248,7 +259,7 @@ function coalesceHandler(
 type WhenArg = Extract<Case['args'][number], { type: 'when' }>;
 type ElseArg = Extract<Case['args'][number], { type: 'else' }>;
 type Match = (
-  operandValue: unknown,
+  operandValue: MysqlValue,
   state: EvaluationState,
   row: SourceRow
 ) => boolean | Promise<boolean>;
@@ -283,8 +294,8 @@ export function caseHandler(expr: Case, state: CompileState): GetValueResult {
   for (const whenArg of operand?.kind === 'static' && operandValue === null
     ? []
     : whenArgs) {
-    let key: (value: unknown) => unknown;
-    let compare: (a: unknown, b: unknown) => boolean;
+    let key: (value: MysqlValue) => MysqlValue;
+    let compare: (a: MysqlValue, b: MysqlValue) => boolean;
     if (operandExpr === null) {
       key = compileConditionTruth(whenArg.cond, state);
       compare = (_a, b) => b === 1;
@@ -346,31 +357,41 @@ export function caseHandler(expr: Case, state: CompileState): GetValueResult {
     return fallback;
   }
   isAsync ||= fallback.kind === 'async';
+  if (!isAsync && operand?.kind !== 'async' && fallback.kind !== 'async') {
+    const readRow: RowFunc =
+      operand === null || operand.kind === 'static'
+        ? () => operandValue
+        : operand.func;
+    const fallbackRow: RowFunc =
+      fallback.kind === 'static' ? () => fallback.value : fallback.func;
+    const rowArms = arms as { match: Match; result: RowFunc }[];
+    return {
+      kind: 'row',
+      func: (runState, row) => {
+        const a = readRow(runState, row);
+        for (const arm of rowArms) {
+          if (arm.match(a, runState, row)) {
+            return arm.result(runState, row);
+          }
+        }
+        return fallbackRow(runState, row);
+      },
+    };
+  }
   const readOperand: RowFunc | AsyncFunc =
     operand === null || operand.kind === 'static'
       ? () => operandValue
       : operand.func;
   const fallbackFunc: RowFunc | AsyncFunc =
     fallback.kind === 'static' ? () => fallback.value : fallback.func;
-  if (!isAsync) {
-    return {
-      kind: 'row',
-      func: (runState, row) => {
-        const a = readOperand(runState, row);
-        for (const arm of arms) {
-          if (arm.match(a, runState, row)) {
-            return arm.result(runState, row);
-          }
-        }
-        return fallbackFunc(runState, row);
-      },
-    };
-  }
   return {
     kind: 'async',
     func: async (runState, row) => {
-      const operandResult: unknown = readOperand(runState, row);
-      const a: unknown =
+      const operandResult: MysqlValue | Promise<MysqlValue> = readOperand(
+        runState,
+        row
+      );
+      const a: MysqlValue =
         operandResult instanceof Promise ? await operandResult : operandResult;
       for (const arm of arms) {
         const matched = arm.match(a, runState, row);
@@ -384,15 +405,15 @@ export function caseHandler(expr: Case, state: CompileState): GetValueResult {
 }
 
 interface SearchResults {
-  leftNull: unknown;
-  found: (position: number) => unknown;
-  missing: unknown;
-  missingAfterNull: unknown;
+  leftNull: MysqlValue;
+  found: (position: number) => MysqlValue;
+  missing: MysqlValue;
+  missingAfterNull: MysqlValue;
 }
 
 interface SearchItem {
   func: RowFunc | AsyncFunc;
-  equals: (a: unknown, b: unknown) => boolean;
+  equals: (a: MysqlValue, b: MysqlValue) => boolean;
   position: number;
 }
 
@@ -441,18 +462,19 @@ function compileSearch(
       value: sawNull ? results.missingAfterNull : results.missing,
     };
   }
-  const leftFunc: RowFunc | AsyncFunc =
-    left.kind === 'static' ? () => left.value : left.func;
-  if (!isAsync) {
+  if (!isAsync && left.kind !== 'async') {
+    const leftRow: RowFunc =
+      left.kind === 'static' ? () => left.value : left.func;
+    const rowItems = items as (Omit<SearchItem, 'func'> & { func: RowFunc })[];
     return {
       kind: 'row',
       func: (runState, row) => {
-        const leftValue = leftFunc(runState, row);
+        const leftValue = leftRow(runState, row);
         if (leftValue === null) {
           return results.leftNull;
         }
         let sawRowNull = sawNull;
-        for (const item of items) {
+        for (const item of rowItems) {
           const value = item.func(runState, row);
           if (value === null) {
             sawRowNull = true;
@@ -464,19 +486,27 @@ function compileSearch(
       },
     };
   }
+  const leftFunc: RowFunc | AsyncFunc =
+    left.kind === 'static' ? () => left.value : left.func;
   return {
     kind: 'async',
     func: async (runState, row) => {
-      const leftResult: unknown = leftFunc(runState, row);
-      const leftValue: unknown =
+      const leftResult: MysqlValue | Promise<MysqlValue> = leftFunc(
+        runState,
+        row
+      );
+      const leftValue: MysqlValue =
         leftResult instanceof Promise ? await leftResult : leftResult;
       if (leftValue === null) {
         return results.leftNull;
       }
       let sawRowNull = sawNull;
       for (const item of items) {
-        const result: unknown = item.func(runState, row);
-        const value: unknown =
+        const result: MysqlValue | Promise<MysqlValue> = item.func(
+          runState,
+          row
+        );
+        const value: MysqlValue =
           result instanceof Promise ? await result : result;
         if (value === null) {
           sawRowNull = true;
@@ -558,10 +588,11 @@ function logicOperator(
     }
     const { func } = right;
     if (right.kind === 'row') {
+      const rowFunc = right.func;
       return {
         kind: 'row',
         func: (runState, row) =>
-          combine(leftTruth, convertTruthValue(func(runState, row))),
+          combine(leftTruth, convertTruthValue(rowFunc(runState, row))),
       };
     }
     return {
@@ -575,27 +606,36 @@ function logicOperator(
     right.kind === 'static' ? () => right.value : right.func;
   const leftFunc = left.func;
   if (left.kind === 'row' && right.kind !== 'async') {
+    const leftRow = left.func;
+    const rightRow: RowFunc =
+      right.kind === 'static' ? () => right.value : right.func;
     return {
       kind: 'row',
       func: (runState, row) => {
-        const leftTruth = convertTruthValue(leftFunc(runState, row));
+        const leftTruth = convertTruthValue(leftRow(runState, row));
         return leftTruth === decisive
           ? decisive
-          : combine(leftTruth, convertTruthValue(rightFunc(runState, row)));
+          : combine(leftTruth, convertTruthValue(rightRow(runState, row)));
       },
     };
   }
   return {
     kind: 'async',
     func: async (runState, row) => {
-      const leftResult: unknown = leftFunc(runState, row);
+      const leftResult: MysqlValue | Promise<MysqlValue> = leftFunc(
+        runState,
+        row
+      );
       const leftTruth = convertTruthValue(
         leftResult instanceof Promise ? await leftResult : leftResult
       );
       if (leftTruth === decisive) {
         return decisive;
       }
-      const rightResult: unknown = rightFunc(runState, row);
+      const rightResult: MysqlValue | Promise<MysqlValue> = rightFunc(
+        runState,
+        row
+      );
       return combine(
         leftTruth,
         convertTruthValue(
@@ -625,7 +665,7 @@ function nullifHandler(
   const left = getValueAsync(leftExpr, state);
   const right = getValueAsync(rightExpr, state);
   const from = getExprMysqlType(leftExpr, state);
-  function pick(leftValue: unknown, rightValue: unknown): unknown {
+  function pick(leftValue: MysqlValue, rightValue: MysqlValue): MysqlValue {
     return leftValue === null ||
       (rightValue !== null && equals(leftValue, rightValue))
       ? null
@@ -644,11 +684,15 @@ function nullifHandler(
     );
   }
   if (left.kind !== 'async' && right.kind !== 'async') {
+    const leftRow: RowFunc =
+      left.kind === 'static' ? () => left.value : left.func;
+    const rightRow: RowFunc =
+      right.kind === 'static' ? () => right.value : right.func;
     return coerceResult(
       {
         kind: 'row',
         func: (runState, row) =>
-          pick(leftFunc(runState, row), rightFunc(runState, row)),
+          pick(leftRow(runState, row), rightRow(runState, row)),
       },
       from,
       to,
@@ -659,10 +703,16 @@ function nullifHandler(
     {
       kind: 'async',
       func: async (runState, row) => {
-        const leftResult: unknown = leftFunc(runState, row);
-        const leftValue: unknown =
+        const leftResult: MysqlValue | Promise<MysqlValue> = leftFunc(
+          runState,
+          row
+        );
+        const leftValue: MysqlValue =
           leftResult instanceof Promise ? await leftResult : leftResult;
-        const rightResult: unknown = rightFunc(runState, row);
+        const rightResult: MysqlValue | Promise<MysqlValue> = rightFunc(
+          runState,
+          row
+        );
         return pick(
           leftValue,
           rightResult instanceof Promise ? await rightResult : rightResult
@@ -689,23 +739,28 @@ function eltHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
       : compileArm(selected, state, to);
   }
   const arms = armExprs.map((armExpr) => compileArm(armExpr, state, to));
-  const armFuncs: (RowFunc | AsyncFunc)[] = arms.map((arm) =>
-    arm.kind === 'static' ? () => arm.value : arm.func
-  );
-  const indexFunc = index.func;
-  const isAsync =
-    index.kind === 'async' || arms.some((arm) => arm.kind === 'async');
-  if (!isAsync) {
+  if (
+    index.kind === 'row' &&
+    arms.every((arm): arm is SyncGetValueResult => arm.kind !== 'async')
+  ) {
+    const indexRow = index.func;
+    const rowFuncs: RowFunc[] = arms.map((arm) =>
+      arm.kind === 'static' ? () => arm.value : arm.func
+    );
     return {
       kind: 'row',
       func: (runState, row) => {
-        const position = convertNum(indexFunc(runState, row));
+        const position = convertNum(indexRow(runState, row));
         const arm =
-          position === null ? undefined : armFuncs[Math.round(position) - 1];
+          position === null ? undefined : rowFuncs[Math.round(position) - 1];
         return arm === undefined ? null : arm(runState, row);
       },
     };
   }
+  const armFuncs: (RowFunc | AsyncFunc)[] = arms.map((arm) =>
+    arm.kind === 'static' ? () => arm.value : arm.func
+  );
+  const indexFunc = index.func;
   return {
     kind: 'async',
     func: async (runState, row) => {
@@ -715,8 +770,9 @@ function eltHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
       if (arm === undefined) {
         return null;
       }
-      const result: unknown = arm(runState, row);
-      const value: unknown = result instanceof Promise ? await result : result;
+      const result: MysqlValue | Promise<MysqlValue> = arm(runState, row);
+      const value: MysqlValue =
+        result instanceof Promise ? await result : result;
       return value;
     },
   };

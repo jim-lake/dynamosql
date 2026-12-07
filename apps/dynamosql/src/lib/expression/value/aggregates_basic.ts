@@ -23,6 +23,7 @@ import type { SQLDate } from '../../types/sql_date';
 import type { SQLDateTime } from '../../types/sql_datetime';
 import type { SQLJson } from '../../types/sql_json';
 import type { SQLTime } from '../../types/sql_time';
+import type { MysqlValue } from '../../types/value_type';
 import type { AccumulatorFactory, EvaluationState, RowFunc } from '../evaluate';
 import type { AggregateFunction, CompileState } from './types';
 import type { AggrFunc, ExpressionValue } from 'node-sql-parser/build/mysql';
@@ -44,7 +45,7 @@ export function createDistinctKey(
       operand.kind === 'static' ? () => operand.value : operand.func;
     const info = getExprMysqlType(arg, state);
     const family = FAMILY_BY_MYSQL_TYPE[info.type];
-    let toKey: (value: unknown) => string | null;
+    let toKey: (value: MysqlValue) => string | null;
     if (family && INTEGER_FAMILIES.has(family)) {
       toKey = (value) => {
         const num = convertBigInt(value);
@@ -122,7 +123,7 @@ function count(expr: AggrFunc, state: CompileState): AccumulatorFactory {
     return {
       add(runState, row) {
         const value = read(runState, row);
-        if (value !== null && value !== undefined) {
+        if (value !== null) {
           total++;
         }
       },
@@ -195,14 +196,14 @@ export function minMaxComparison(
   state: CompileState,
   pickGreater: boolean
 ): {
-  convert: (value: unknown) => unknown;
-  better: (candidate: unknown, best: unknown) => boolean;
+  convert: (value: MysqlValue) => MysqlValue;
+  better: (candidate: MysqlValue, best: MysqlValue) => boolean;
 } {
   const info = getExprMysqlType(expr, state);
   const family = MINMAX_FAMILY_BY_TYPE[info.type];
   const { timeZone } = state.session;
-  let convert: (value: unknown) => unknown;
-  let better: (candidate: unknown, best: unknown) => boolean;
+  let convert: (value: MysqlValue) => MysqlValue;
+  let better: (candidate: MysqlValue, best: MysqlValue) => boolean;
   if (family === 'char' || family === 'varchar' || family === 'text') {
     const collation = getExprCollation(expr.args.expr, state);
     convert = (value) => convertString({ value, timeZone });
@@ -276,7 +277,7 @@ function minMax(
   const read: RowFunc =
     operand.kind === 'static' ? () => operand.value : operand.func;
   return () => {
-    let best: unknown = null;
+    let best: MysqlValue = null;
     return {
       add(runState, row) {
         const value = convert(read(runState, row));

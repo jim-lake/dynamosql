@@ -222,7 +222,7 @@ async function _createTable(
         ? def.definition.suffix.map((word) => String(word).toUpperCase())
         : [];
       const literal = def.default_val?.value as
-        { type: string; value: unknown } | undefined;
+        { type: string; value: string | number | null } | undefined;
       const col = {
         name: def.column.column,
         mysqlType: def.definition.dataType,
@@ -468,7 +468,7 @@ async function _createTable(
       row_keys.forEach((name, i) => {
         const column = column_list.find((col) => col.name === name);
         if (column && i < row.length) {
-          obj[name.toLowerCase()] = row[i];
+          obj[name.toLowerCase()] = row[i] ?? null;
         }
       });
       return obj;

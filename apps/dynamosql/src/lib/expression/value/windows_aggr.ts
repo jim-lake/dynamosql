@@ -7,6 +7,7 @@ import { createBitReader } from './aggregates_extra';
 import { resolveFrame } from './frame';
 import { getValue } from './get_value';
 
+import type { MysqlValue } from '../../types/value_type';
 import type { RowFunc, WindowAccumulatorFactory } from '../evaluate';
 import type { CompileState, WindowFunction } from './types';
 import type { AggrFunc } from 'node-sql-parser/build/mysql';
@@ -71,8 +72,8 @@ function minMaxWindow(
   const read: RowFunc =
     operand.kind === 'static' ? () => operand.value : operand.func;
   return () => {
-    let best: unknown = null;
-    const candidates: { seq: number; value: unknown }[] = [];
+    let best: MysqlValue = null;
+    const candidates: { seq: number; value: MysqlValue }[] = [];
     let head = 0;
     let added = 0;
     let removed = 0;
@@ -256,7 +257,7 @@ export const WindowAggregateFunctions: Record<string, WindowFunction> = {
       return {
         add(runState, row) {
           const value = read(runState, row);
-          const present = value !== null && value !== undefined;
+          const present = value !== null;
           if (sliding) {
             entered.push(present);
           }

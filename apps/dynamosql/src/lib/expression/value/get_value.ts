@@ -23,6 +23,7 @@ import { OperatorHandlers } from './operators';
 import { compileWindow } from './windows';
 
 import type { SourceRow } from '../../handler_types';
+import type { MysqlValue } from '../../types/value_type';
 import type { EvaluationState, GetValueResult } from '../evaluate';
 import type { CastNode } from './cast';
 import type { AssignNode, LiteralNode } from './leaf_values';
@@ -42,12 +43,12 @@ async function resolveOperands(
   state: EvaluationState,
   row: SourceRow
 ): Promise<void> {
-  const values: unknown[] = [];
+  const values: MysqlValue[] = [];
   for (const operand of operands) {
     values.push(await operand.func(state, row));
   }
   operands.forEach((operand, index) => {
-    operand.slot.value = values[index];
+    operand.slot.value = values[index] ?? null;
   });
 }
 
@@ -80,7 +81,10 @@ export function compileAsync(
 
 function compileNode(expr: unknown, state: CompileState): GetValueResult {
   if (isSelectSubquery(expr) && state.subqueryValues?.has(expr)) {
-    return { kind: 'static', value: state.subqueryValues.get(expr)?.value };
+    return {
+      kind: 'static',
+      value: state.subqueryValues.get(expr)?.value ?? null,
+    };
   }
   if (typeof expr !== 'object' || expr === null || !('type' in expr)) {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
@@ -211,7 +215,10 @@ function compileNode(expr: unknown, state: CompileState): GetValueResult {
         create,
         add: feedAccumulator(inner.operands),
       });
-      return { kind: 'row', func: (_state, row) => row.aggValues?.[slot] };
+      return {
+        kind: 'row',
+        func: (_state, row) => row.aggValues?.[slot] ?? null,
+      };
     }
     default:
       throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
@@ -284,7 +291,7 @@ export function getValue(
   if (result.kind !== 'async') {
     return result;
   }
-  const slot: { value: unknown } = { value: undefined };
+  const slot: { value: MysqlValue } = { value: null };
   state.operands.push({ func: result.func, slot });
   return { kind: 'row', func: () => slot.value };
 }

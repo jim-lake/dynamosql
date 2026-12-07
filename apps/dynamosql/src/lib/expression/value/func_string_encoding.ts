@@ -19,6 +19,7 @@ import { getExprMysqlType } from '../mysql_type';
 
 import { getValue } from './get_value';
 
+import type { MysqlValue } from '../../types/value_type';
 import type { ExprArgument } from '../collation/types';
 import type { GetValueResult, RowFunc } from '../evaluate';
 import type { CompileState, FunctionHandler } from './types';
@@ -64,7 +65,7 @@ const SOUNDEX_CODES: Partial<Record<string, string>> = {
   R: '6',
 };
 
-function staticOrThrow(compute: () => unknown): GetValueResult {
+function staticOrThrow(compute: () => MysqlValue): GetValueResult {
   try {
     return { kind: 'static', value: compute() };
   } catch (err) {
@@ -83,7 +84,7 @@ function staticOrThrow(compute: () => unknown): GetValueResult {
 function bytesOf(
   expr: unknown,
   state: CompileState
-): (value: unknown) => Buffer | null {
+): (value: MysqlValue) => Buffer | null {
   const info = getExprMysqlType(expr, state);
   const { timeZone } = state.session;
   if (FAMILY_BY_MYSQL_TYPE[info.type] === 'binary') {
@@ -99,7 +100,7 @@ function bytesOf(
 function compileUnary(
   expr: FunctionExpr,
   state: CompileState,
-  convert: (value: unknown) => unknown
+  convert: (value: MysqlValue) => MysqlValue
 ): GetValueResult {
   assertArgCount(expr, 1);
   getExprMysqlType(expr, state);
@@ -135,7 +136,7 @@ function hex(expr: FunctionExpr, state: CompileState): GetValueResult {
   if (family && NUMERIC_FAMILIES.has(family)) {
     const toInteger = INTEGER_FAMILIES.has(family)
       ? convertBigInt
-      : (value: unknown): bigint | null => {
+      : (value: MysqlValue): bigint | null => {
           const num = convertNum(value);
           return num === null
             ? null
@@ -278,7 +279,7 @@ function sha2(expr: FunctionExpr, state: CompileState): GetValueResult {
     func: (runState, row) =>
       hash(readText(runState, row), readBits(runState, row)),
   };
-  function hash(value: unknown, bitsValue: unknown): unknown {
+  function hash(value: MysqlValue, bitsValue: MysqlValue): MysqlValue {
     const bytes = toBytes(value);
     const bitCount = convertNum(bitsValue);
     if (bytes === null || bitCount === null) {

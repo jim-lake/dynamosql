@@ -12,6 +12,7 @@ import * as SelectHandler from './select_handler';
 import type { COLLATIONS } from '../constants/mysql';
 import type { MysqlTypeInfo } from './expression/mysql_type';
 import type { HandlerParams } from './handler_types';
+import type { MysqlValue } from './types/value_type';
 import type {
   SetStatement,
   SetAssign,
@@ -47,7 +48,7 @@ async function _handleAssignment(
 ): Promise<void> {
   const { session, signal } = params;
   const { left, right } = expr;
-  let value: unknown;
+  let value: MysqlValue;
   let info: MysqlTypeInfo;
   let collation: COLLATIONS | null = null;
   if (isSelectSubquery(right)) {

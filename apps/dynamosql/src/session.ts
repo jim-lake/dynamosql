@@ -17,6 +17,7 @@ import type { DynamoDBWithCacheConstructorParams } from './lib/dynamodb';
 import type { UserVariable } from './lib/helpers/user_variable';
 import type { HeldLease } from './lib/lock';
 import type { Transaction } from './lib/transaction_manager';
+import type { MysqlValue } from './lib/types/value_type';
 import type {
   TypeCast,
   PoolConnection,
@@ -52,7 +53,7 @@ export interface SessionConfig extends DynamoDBWithCacheConstructorParams {
 
 export interface SqlValue {
   type: string;
-  value: unknown;
+  value: MysqlValue;
 }
 
 export interface QueryParams extends QueryOptions {
@@ -176,7 +177,7 @@ export class Session extends SQLMode implements PoolConnection {
   setVariable(name: string, value: UserVariable) {
     this._localVariables.set(name, value);
   }
-  public getSessionVariable(name: string): unknown {
+  public getSessionVariable(name: string): MysqlValue | undefined {
     const name_uc = name.toUpperCase();
     switch (name_uc) {
       case 'COLLATION_CONNECTION':

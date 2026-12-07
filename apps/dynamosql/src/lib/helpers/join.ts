@@ -100,7 +100,7 @@ function _join(
       yield [];
     })();
 
-  let onFilter: GetValueResult | null = null;
+  let onFilter: Exclude<GetValueResult, { kind: 'async' }> | null = null;
   let parentRows: SourceRow[] = [];
   let childRows: Row[] = [];
 
@@ -153,10 +153,11 @@ function _join(
       }
 
       if (on && !onFilter) {
-        onFilter = compileAsync(on, state);
-        if (onFilter.kind === 'async') {
+        const compiled = compileAsync(on, state);
+        if (compiled.kind === 'async') {
           throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
         }
+        onFilter = compiled;
       }
       function _handleParentChild(parent: SourceRow, child: Row) {
         if (onFilter) {

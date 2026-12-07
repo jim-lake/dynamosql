@@ -42,7 +42,7 @@ import type {
 import type { ColumnRefInfo } from './helpers/column_ref_helper';
 import type { QueryColumn } from './helpers/query_columns';
 import type { SelectModifyAST } from './helpers/select_modify';
-import type { MysqlType } from './types/value_type';
+import type { MysqlType, MysqlValue } from './types/value_type';
 import type { AST, ColumnRef, From, Select } from 'node-sql-parser/build/mysql';
 
 function _isSelect(ast: AST): ast is Select {
@@ -50,7 +50,7 @@ function _isSelect(ast: AST): ast is Select {
 }
 
 export interface SelectResult {
-  resultIter: AsyncIterable<unknown[][]>;
+  resultIter: AsyncIterable<MysqlValue[][]>;
   columns: FieldInfo[];
 }
 export async function query(
@@ -58,14 +58,14 @@ export async function query(
 ): Promise<SelectResult> {
   const { resultIter, queryColumns, columnRefMap } = await _iterQuery(params);
   const columns = calcColumns(queryColumns, columnRefMap);
-  async function* _makeIter(): AsyncIterable<unknown[][]> {
+  async function* _makeIter(): AsyncIterable<MysqlValue[][]> {
     for await (const batch of resultIter) {
       yield _transformBatch(batch);
     }
   }
   return { resultIter: _makeIter(), columns };
 }
-function _transformBatch(batch: SourceRowResult[]): unknown[][] {
+function _transformBatch(batch: SourceRowResult[]): MysqlValue[][] {
   return batch.map((row) => row.result);
 }
 export interface InternalQueryParams {
@@ -77,7 +77,7 @@ export interface InternalQueryParams {
   columnRefMap?: Map<ColumnRef, ColumnRefInfo>;
 }
 export interface InternalQueryResult {
-  rows: unknown[][];
+  rows: MysqlValue[][];
   columns: FieldInfo[];
   queryColumns: QueryColumn[];
   row_list: SourceRowResult[] | SourceRowResultGroup[];
@@ -402,7 +402,7 @@ async function _evaluateReturn(
     group_iter = windowStage({ iter: group_iter, windows, state });
   }
 
-  const orderValues = new WeakMap<SourceRow, unknown[]>();
+  const orderValues = new WeakMap<SourceRow, MysqlValue[]>();
   const projected = group_iter;
   group_iter = (async function* () {
     for await (const batch of projected) {
@@ -410,7 +410,7 @@ async function _evaluateReturn(
         throw new SQLError({ err: 'ER_QUERY_INTERRUPTED' });
       }
       for (const row of batch) {
-        const output: unknown[] = [];
+        const output: MysqlValue[] = [];
         for (const compiled of compiledColumns) {
           output.push(
             (compiled.kind === 'static'
@@ -421,7 +421,7 @@ async function _evaluateReturn(
           );
         }
         row.result = output;
-        const values: unknown[] = [];
+        const values: MysqlValue[] = [];
         for (const key of orderKeys) {
           const { result } = key;
           values.push(

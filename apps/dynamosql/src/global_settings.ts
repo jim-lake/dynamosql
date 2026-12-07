@@ -5,6 +5,8 @@ import { SYSTEM_VARIABLE_TYPES } from './constants/system_variables';
 import { SQLError } from './error';
 import { collationName, getCollation } from './lib/helpers/collation';
 
+import type { MysqlValue } from './lib/types/value_type';
+
 const SYSTEM_TIME_ZONE = _getSystemTimezone();
 const SERVER_UUID = randomUUID();
 export const SERVER_VERSION = '8.4.11-dynamosql';
@@ -39,7 +41,7 @@ class GlobalSettings {
     return SERVER_UUID;
   }
 
-  public getGlobalVariable(name: string): unknown {
+  public getGlobalVariable(name: string): MysqlValue | undefined {
     const name_uc = name.toUpperCase();
     if (!(name_uc in SYSTEM_VARIABLE_TYPES)) {
       return undefined;

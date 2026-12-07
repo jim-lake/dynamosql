@@ -10,6 +10,7 @@ import { getExprMysqlType } from '../mysql_type';
 import { getValue } from './get_value';
 import { numericOperandValue } from './leaf_values';
 
+import type { MysqlValue } from '../../types/value_type';
 import type { GetValueResult } from '../evaluate';
 import type {
   CompileState,
@@ -23,7 +24,7 @@ const INT64_MAX = 2n ** 63n - 1n;
 const UINT64_MAX = 2n ** 64n - 1n;
 const BIGINT_SHIFT_LIMIT = 20;
 
-function foldStatic(compute: () => unknown): GetValueResult {
+function foldStatic(compute: () => MysqlValue): GetValueResult {
   try {
     return { kind: 'static', value: compute() };
   } catch (err) {
@@ -41,8 +42,8 @@ function foldStatic(compute: () => unknown): GetValueResult {
 
 function compileUnary<T>(
   operand: SyncGetValueResult,
-  convert: (value: unknown) => T | null,
-  compute: (value: T) => unknown
+  convert: (value: MysqlValue | undefined) => T | null,
+  compute: (value: T) => MysqlValue
 ): GetValueResult {
   if (operand.kind === 'static') {
     const value = convert(operand.value);
@@ -64,9 +65,9 @@ function compileUnary<T>(
 function compileBinary<A, B>(
   left: SyncGetValueResult,
   right: SyncGetValueResult,
-  convertLeft: (value: unknown) => A | null,
-  convertRight: (value: unknown) => B | null,
-  compute: (a: A, b: B) => unknown
+  convertLeft: (value: MysqlValue | undefined) => A | null,
+  convertRight: (value: MysqlValue | undefined) => B | null,
+  compute: (a: A, b: B) => MysqlValue
 ): GetValueResult {
   if (left.kind === 'static') {
     const a = convertLeft(left.value);
@@ -117,7 +118,7 @@ function compileBinary<A, B>(
 function numericUnary(
   expr: FunctionExpr,
   state: CompileState,
-  compute: (value: number) => unknown
+  compute: (value: number) => MysqlValue
 ): GetValueResult {
   assertArgCount(expr, 1);
   getExprMysqlType(expr, state);

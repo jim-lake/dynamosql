@@ -64,7 +64,10 @@ function ntile(
 ): ReturnType<WindowFunction> {
   const call = expr as FunctionExpr;
   assertArgCount(call, 1);
-  const [arg] = call.args.value as { type?: string; value?: unknown }[];
+  const [arg] = call.args.value as {
+    type?: string;
+    value?: number | bigint | string;
+  }[];
   if (arg?.type !== 'number' && arg?.type !== 'bigint') {
     throw new SQLError({ err: 'ER_WRONG_ARGUMENTS', args: ['ntile'] });
   }

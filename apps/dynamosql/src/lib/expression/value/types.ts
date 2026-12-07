@@ -1,3 +1,4 @@
+import type { MysqlValue } from '../../types/value_type';
 import type {
   AccumulatorFactory,
   AsyncFunc,
@@ -18,7 +19,7 @@ export type SyncGetValueResult = Exclude<GetValueResult, { kind: 'async' }>;
 
 export interface AsyncOperand {
   func: AsyncFunc;
-  slot: { value: unknown };
+  slot: { value: MysqlValue };
 }
 
 export interface CompileState extends EvaluationState {

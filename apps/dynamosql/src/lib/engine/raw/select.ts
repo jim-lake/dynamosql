@@ -159,7 +159,7 @@ function _toRows(items: ItemRecord[], key_columns: ColumnDef[]): Row[] {
       } else if (key_column && attr.B !== undefined) {
         row[name] = Buffer.from(attr.B);
       } else if (key_column) {
-        row[name] = attr.S;
+        row[name] = attr.S ?? null;
       } else if (attr.NULL) {
         row[name] = null;
       } else {

@@ -10,6 +10,7 @@ import { getExprMysqlType } from '../mysql_type';
 import { getValue } from './get_value';
 import { numericOperandValue } from './leaf_values';
 
+import type { MysqlValue } from '../../types/value_type';
 import type { GetValueResult } from '../evaluate';
 import type { CompileState } from './types';
 import type { Binary, Unary } from 'node-sql-parser/build/mysql';
@@ -17,7 +18,7 @@ import type { Binary, Unary } from 'node-sql-parser/build/mysql';
 const INT64_MIN = -(2n ** 63n);
 const INT64_MAX = 2n ** 63n - 1n;
 
-type IsTest = (value: unknown) => boolean;
+type IsTest = (value: MysqlValue) => boolean;
 
 function isTestFor(expr: Binary): IsTest {
   const { right } = expr;
@@ -86,7 +87,7 @@ function notHandler(expr: Unary, state: CompileState): GetValueResult {
 
 function negateHandler(expr: Unary, state: CompileState): GetValueResult {
   const info = getExprMysqlType(expr, state);
-  let negate: (value: unknown) => unknown;
+  let negate: (value: MysqlValue) => MysqlValue;
   if (info.type === 'BIGINT') {
     negate = (value) => {
       const big = convertBigInt(value);

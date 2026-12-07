@@ -47,7 +47,7 @@ import type {
 
 interface SingleCallSet {
   column: string;
-  set?: CellValue;
+  set?: unknown;
   add?: number;
 }
 

@@ -14,40 +14,44 @@ import { getExprMysqlType } from '../mysql_type';
 
 import { getValue } from './get_value';
 
+import type { MysqlValue } from '../../types/value_type';
 import type { GetValueResult, RowFunc } from '../evaluate';
 import type { CompileState, FunctionHandler } from './types';
 import type { Function as FunctionExpr } from 'node-sql-parser/build/mysql';
 
 interface Operand {
   expr: unknown;
-  convert: (value: unknown) => unknown;
+  convert: (value: MysqlValue) => MysqlValue;
 }
 
 interface RowOperand {
   index: number;
   func: RowFunc;
-  convert: (value: unknown) => unknown;
+  convert: (value: MysqlValue) => MysqlValue;
 }
 
 function compileArgs(
   expr: FunctionExpr,
   state: CompileState,
   operands: Operand[],
-  compute: (values: unknown[]) => unknown
+  compute: (values: MysqlValue[]) => MysqlValue
 ): GetValueResult {
   getExprMysqlType(expr, state);
-  const values: unknown[] = [];
+  const values: MysqlValue[] = [];
   const rowOperands: RowOperand[] = [];
+  let hasStaticNull = false;
   for (const [index, operand] of operands.entries()) {
     const result = getValue(operand.expr, state);
     if (result.kind === 'static') {
-      values.push(operand.convert(result.value));
+      const value = operand.convert(result.value);
+      hasStaticNull ||= value === null;
+      values.push(value);
     } else {
-      values.push(undefined);
+      values.push(null);
       rowOperands.push({ index, func: result.func, convert: operand.convert });
     }
   }
-  if (values.includes(null)) {
+  if (hasStaticNull) {
     return { kind: 'static', value: null };
   }
   if (rowOperands.length === 0) {
@@ -141,7 +145,7 @@ function fromUnixtimeHandler(
     },
   ];
   if (formatArg === undefined) {
-    return compileArgs(expr, state, operands, (values) => values[0]);
+    return compileArgs(expr, state, operands, (values) => values[0] ?? null);
   }
   operands.push({
     expr: formatArg,
@@ -169,7 +173,7 @@ function dateHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
         convert: (value) => convertDate({ value, timeZone }),
       },
     ],
-    (values) => values[0]
+    (values) => values[0] ?? null
   );
 }
 
@@ -230,11 +234,10 @@ function datePart(
     [
       {
         expr: expr.args.value[0],
-        convert: (value) =>
-          convertDateTime({ value, timeZone })?.toDate(timeZone) ?? null,
+        convert: (value) => convertDateTime({ value, timeZone }),
       },
     ],
-    (values) => part(values[0] as Date)
+    (values) => part((values[0] as SQLDateTime).toDate(timeZone))
   );
 }
 
@@ -281,7 +284,7 @@ function fromDaysHandler(
         },
       },
     ],
-    (values) => values[0]
+    (values) => values[0] ?? null
   );
 }
 

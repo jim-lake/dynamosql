@@ -5,6 +5,8 @@ import { SQLDateTime } from '../types/sql_datetime';
 import { SQLJson } from '../types/sql_json';
 import { createSQLTime, SQLTime } from '../types/sql_time';
 
+import type { MysqlValue } from '../types/value_type';
+
 const MINUTE = 60;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -15,7 +17,7 @@ export interface ConvertTimeResult {
   type?: string;
 }
 export interface ConvertStringParams {
-  value: unknown;
+  value: MysqlValue;
   decimals?: number;
   timeZone: string;
 }
@@ -36,7 +38,7 @@ export function convertString(params: ConvertStringParams): string | null {
   }
   return String(value);
 }
-export function convertNum(value: unknown): number | null {
+export function convertNum(value: MysqlValue | undefined): number | null {
   if (value === null || value === undefined) {
     return null;
   } else if (typeof value === 'number') {
@@ -76,7 +78,7 @@ export function roundDecimalText(value: number, scale: number): number {
   const sign = value < 0 ? '-' : '';
   return Number(`${sign}${units}e-${scale}`);
 }
-export function convertBigInt(value: unknown): bigint | null {
+export function convertBigInt(value: MysqlValue | undefined): bigint | null {
   if (value === null || value === undefined) {
     return null;
   } else if (typeof value === 'bigint') {
@@ -93,12 +95,13 @@ export function convertBigInt(value: unknown): bigint | null {
   } else if (value instanceof SQLJson) {
     return convertBigInt(_jsonNodeToScalar(value.node));
   } else if (_isToNumber(value)) {
-    const num = value.toNumber();
-    return num === null ? null : BigInt(Math.trunc(num));
+    return BigInt(Math.trunc(value.toNumber()));
   }
   return null;
 }
-export function convertBooleanValue(value: unknown): number | null {
+export function convertBooleanValue(
+  value: MysqlValue | undefined
+): number | null {
   if (value === null) {
     return null;
   } else if (typeof value === 'number' || typeof value === 'boolean') {
@@ -107,7 +110,7 @@ export function convertBooleanValue(value: unknown): number | null {
     return convertNum(value) ? 1 : 0;
   }
 }
-export function convertTruthValue(value: unknown): number | null {
+export function convertTruthValue(value: MysqlValue): number | null {
   if (value instanceof SQLJson) {
     return typeof value.node === 'number' ? (value.node ? 1 : 0) : 1;
   }
@@ -132,7 +135,7 @@ const DATE2_REGEX = new RegExp(DATE2_RS);
 const DATETIME2_REGEX = new RegExp(DATETIME2_RS);
 
 export interface ConvertDateTimeParams {
-  value: unknown;
+  value: MysqlValue;
   decimals?: number;
   timeZone: string;
 }
@@ -202,7 +205,7 @@ export function convertDateTime(params: ConvertDateTimeParams) {
   return null;
 }
 export interface ConvertDateParams {
-  value: unknown;
+  value: MysqlValue;
   timeZone: string;
 }
 export function convertDate(params: ConvertDateParams): SQLDate | null {
@@ -238,7 +241,7 @@ const DAY_TIME_REGEX =
 const TIME_REGEX = /^(-)?([0-9]*):([0-9]{1,2})(:([0-9]{1,2}))?(\.[0-9]+)?/;
 
 export interface ConvertTimeParams {
-  value: unknown;
+  value: MysqlValue;
   decimals?: number;
   timeZone?: string;
 }
@@ -408,7 +411,7 @@ function _numToTime(number: number): number {
   number -= minutes * 100;
   return hours * HOUR + minutes * MINUTE + number;
 }
-export function getDecimals(value: unknown, max?: number): number {
+export function getDecimals(value: MysqlValue, max?: number): number {
   let ret = 0;
   if (typeof value === 'number') {
     ret = String(value).split('.')[1]?.length ?? 0;
@@ -469,7 +472,7 @@ function _isToNumber(value: unknown): value is ToNumber {
     typeof value.toNumber === 'function'
   );
 }
-function _unwrapJsonScalar(value: unknown): unknown {
+function _unwrapJsonScalar(value: MysqlValue): MysqlValue {
   if (
     value instanceof SQLJson &&
     (typeof value.node === 'string' || typeof value.node === 'number')
@@ -478,13 +481,19 @@ function _unwrapJsonScalar(value: unknown): unknown {
   }
   return value;
 }
-function _jsonNodeToScalar(node: unknown): unknown {
+function _jsonNodeToScalar(node: unknown): MysqlValue {
   if (typeof node === 'boolean') {
     return node ? 1 : 0;
-  } else if (node === null || typeof node === 'object') {
-    return 0;
+  } else if (
+    typeof node === 'string' ||
+    typeof node === 'number' ||
+    typeof node === 'bigint'
+  ) {
+    return node;
+  } else if (node === undefined) {
+    return null;
   }
-  return node;
+  return 0;
 }
 
 export function isParsableDateTimeString(value: string): boolean {

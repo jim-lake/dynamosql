@@ -17,6 +17,7 @@ import type { SQLDate } from '../../types/sql_date';
 import type { SQLDateTime } from '../../types/sql_datetime';
 import type { SQLInterval } from '../../types/sql_interval';
 import type { SQLTime } from '../../types/sql_time';
+import type { MysqlValue } from '../../types/value_type';
 import type { GetValueResult, RowFunc } from '../evaluate';
 import type { CompileState, FunctionHandler } from './types';
 import type { Function as FunctionExpr } from 'node-sql-parser/build/mysql';
@@ -39,13 +40,13 @@ const TIMESTAMP_UNIT_MONTHS = new Map<string, number>([
 
 interface Operand {
   expr: unknown;
-  convert: (value: unknown) => unknown;
+  convert: (value: MysqlValue) => MysqlValue;
 }
 
 interface RowOperand {
   index: number;
   func: RowFunc;
-  convert: (value: unknown) => unknown;
+  convert: (value: MysqlValue) => MysqlValue;
 }
 
 function roundedIntegerOperand(expr: unknown): Operand {
@@ -110,21 +111,24 @@ function compileOperands(
   expr: FunctionExpr,
   state: CompileState,
   operands: Operand[],
-  compute: (values: unknown[]) => unknown
+  compute: (values: MysqlValue[]) => MysqlValue
 ): GetValueResult {
   getExprMysqlType(expr, state);
-  const values: unknown[] = [];
+  const values: MysqlValue[] = [];
   const rowOperands: RowOperand[] = [];
+  let hasStaticNull = false;
   for (const [index, operand] of operands.entries()) {
     const result = getValue(operand.expr, state);
     if (result.kind === 'static') {
-      values.push(operand.convert(result.value));
+      const value = operand.convert(result.value);
+      hasStaticNull ||= value === null;
+      values.push(value);
     } else {
-      values.push(undefined);
+      values.push(null);
       rowOperands.push({ index, func: result.func, convert: operand.convert });
     }
   }
-  if (values.includes(null)) {
+  if (hasStaticNull) {
     return { kind: 'static', value: null };
   }
   if (rowOperands.length === 0) {
@@ -260,7 +264,7 @@ function timestampDiffHandler(
     unitNode.type === 'origin' ? String(unitNode.value).toLowerCase() : '';
   const microDivisor = TIMESTAMP_UNIT_MICROS.get(unit);
   const monthDivisor = TIMESTAMP_UNIT_MONTHS.get(unit);
-  let compute: (values: unknown[]) => unknown;
+  let compute: (values: MysqlValue[]) => MysqlValue;
   if (microDivisor !== undefined) {
     compute = (values) => {
       const [start, end] = values as [SQLDateTime, SQLDateTime];

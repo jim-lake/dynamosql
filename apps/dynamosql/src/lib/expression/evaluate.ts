@@ -8,6 +8,7 @@ import type {
   SourceRowResultGroup,
 } from '../handler_types';
 import type { ColumnRefInfo } from '../helpers/column_ref_helper';
+import type { MysqlValue } from '../types/value_type';
 import type { ExprResult } from './collation/types';
 import type { MysqlTypeInfo } from './mysql_type';
 import type {
@@ -22,7 +23,7 @@ export interface EvaluationState {
   row?: SourceRow | SourceRowResult | SourceRowGroup | SourceRowResultGroup;
   columnRefMap?: Map<ColumnRef, ColumnRefInfo>;
   tableInfoMap?: TableInfoMap;
-  insertRow?: Record<string, unknown>;
+  insertRow?: Record<string, MysqlValue>;
   subqueryValues?: SubqueryValues;
   isWrite?: boolean;
   isIgnore?: boolean;
@@ -33,19 +34,19 @@ export interface EvaluationState {
   windows?: WindowRegistration[];
 }
 
-export type RowFunc = (state: EvaluationState, row: SourceRow) => unknown;
+export type RowFunc = (state: EvaluationState, row: SourceRow) => MysqlValue;
 export type AsyncFunc = (
   state: EvaluationState,
   row: SourceRow
-) => Promise<unknown>;
+) => Promise<MysqlValue>;
 export type GetValueResult =
-  | { kind: 'static'; value: unknown }
+  | { kind: 'static'; value: MysqlValue }
   | { kind: 'row'; func: RowFunc }
   | { kind: 'async'; func: AsyncFunc };
 
 export interface Accumulator {
   add(state: EvaluationState, row: SourceRow): void;
-  result(state: EvaluationState, row: SourceRow): unknown;
+  result(state: EvaluationState, row: SourceRow): MysqlValue;
 }
 export type AccumulatorFactory = (state: EvaluationState) => Accumulator;
 
@@ -63,7 +64,7 @@ export interface WindowAccumulator {
     state: EvaluationState,
     row: SourceRow,
     position: WindowPosition
-  ): unknown;
+  ): MysqlValue;
 }
 export type WindowAccumulatorFactory = (
   state: EvaluationState
@@ -115,7 +116,7 @@ export function isSelectSubquery(expr: unknown): expr is SelectSubquery {
 }
 export type SubqueryValues = Map<
   SelectSubquery,
-  { value: unknown; type: MysqlTypeInfo; collation: ExprResult }
+  { value: MysqlValue; type: MysqlTypeInfo; collation: ExprResult }
 >;
 
 const LITERAL_ESCAPES: Record<string, string> = {

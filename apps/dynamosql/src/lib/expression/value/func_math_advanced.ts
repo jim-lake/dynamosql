@@ -9,6 +9,7 @@ import { getExprMysqlType } from '../mysql_type';
 
 import { getValue } from './get_value';
 
+import type { MysqlValue } from '../../types/value_type';
 import type { GetValueResult, RowFunc } from '../evaluate';
 import type { CompileState, FunctionHandler } from './types';
 import type { Function as FunctionExpr } from 'node-sql-parser/build/mysql';
@@ -18,7 +19,7 @@ function compileArgs(
   state: CompileState,
   min: number,
   max: number,
-  compute: (values: unknown[]) => unknown
+  compute: (values: MysqlValue[]) => MysqlValue
 ): GetValueResult {
   assertArgCount(expr, min, max);
   const args = expr.args.value.map((arg) => getValue(arg, state));

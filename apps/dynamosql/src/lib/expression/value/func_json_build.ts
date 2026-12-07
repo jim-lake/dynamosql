@@ -98,7 +98,7 @@ function jsonUnquoteHandler(
     const text = String(value);
     const is_quoted =
       text.length >= 2 && text.startsWith('"') && text.endsWith('"');
-    return is_quoted ? parseText(value) : text;
+    return is_quoted ? String(parseText(value)) : text;
   });
 }
 

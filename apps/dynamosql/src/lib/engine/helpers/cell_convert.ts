@@ -60,7 +60,10 @@ export const NON_STRING_TYPES = new Set<MysqlType>([
 ]);
 const NUMERIC_PREFIX = /^\s*([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?/;
 
-export function cellValueEqual(a: CellValue, b: CellValue): boolean {
+export function cellValueEqual(
+  a: CellValue | undefined,
+  b: CellValue | undefined
+): boolean {
   if (a instanceof SQLJson && b instanceof SQLJson) {
     return a.toString() === b.toString();
   }

@@ -24,6 +24,7 @@ import {
 import { getValue } from './get_value';
 import { numericOperandValue } from './leaf_values';
 
+import type { MysqlValue } from '../../types/value_type';
 import type { GetValueResult } from '../evaluate';
 import type { CastTarget } from '../mysql_type/mysql_type_expression';
 import type { CompileState } from './types';
@@ -50,7 +51,7 @@ export function castHandler(
   const operandFamily = FAMILY_BY_MYSQL_TYPE[operandInfo.type];
   const timeZone = state.session.timeZone;
   const fsp = target?.length ?? 0;
-  let convert: (value: unknown) => unknown;
+  let convert: (value: MysqlValue) => MysqlValue;
   switch (info.type) {
     case 'BIGINT': {
       const unsigned = info.unsigned === true;
@@ -278,7 +279,7 @@ function convertUsingHandler(
 function usingConverter(
   charset: string,
   timeZone: string
-): (value: unknown) => unknown {
+): (value: MysqlValue) => MysqlValue {
   if (charset === 'BINARY') {
     return (value) => {
       const text = convertString({ value, timeZone });

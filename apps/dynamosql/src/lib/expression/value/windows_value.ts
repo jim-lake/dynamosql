@@ -5,11 +5,12 @@ import { resolveFrame } from './frame';
 import { getValue, getValueAsync } from './get_value';
 
 import type { SourceRow } from '../../handler_types';
+import type { MysqlValue } from '../../types/value_type';
 import type { EvaluationState } from '../evaluate';
 import type { CompileState, WindowFunction } from './types';
 import type { Function as FunctionExpr } from 'node-sql-parser/build/mysql';
 
-type RowReader = (state: EvaluationState, row: SourceRow) => unknown;
+type RowReader = (state: EvaluationState, row: SourceRow) => MysqlValue;
 
 function literalInteger(node: unknown, name: string, minimum: number): number {
   const literal = node as { type?: string; value?: unknown };
@@ -53,7 +54,7 @@ function lagLead(name: 'lag' | 'lead'): WindowFunction {
     return {
       frame: { start: shift, end: shift },
       create: () => {
-        let target: { value: unknown } | undefined;
+        let target: { value: MysqlValue } | undefined;
         return {
           add(runState, row) {
             target = { value: readValue(runState, row) };
@@ -88,7 +89,7 @@ function firstOrNth(name: 'first_value' | 'nth_value'): WindowFunction {
     return {
       frame,
       create: () => {
-        const values: unknown[] = [];
+        const values: MysqlValue[] = [];
         let head = 0;
         return {
           add(runState, row) {
@@ -125,7 +126,7 @@ function lastValue(): WindowFunction {
     return {
       frame,
       create: () => {
-        let latest: unknown = null;
+        let latest: MysqlValue = null;
         let live = 0;
         return {
           add(runState, row) {

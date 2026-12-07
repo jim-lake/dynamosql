@@ -11,6 +11,7 @@ import {
   compileJsonArgs,
 } from './func_json_common';
 
+import type { MysqlValue } from '../../types/value_type';
 import type { GetValueResult } from '../evaluate';
 import type { CompileState, FunctionHandler } from './types';
 import type { Schema, ValidationResult } from '@cfworker/json-schema';
@@ -37,7 +38,7 @@ function compileValidation(
   expr: FunctionExpr,
   state: CompileState,
   fnName: string,
-  build: (result: ValidationResult) => unknown
+  build: (result: ValidationResult) => MysqlValue
 ): GetValueResult {
   assertArgCount(expr, 2, 2);
   const args = expr.args.value;

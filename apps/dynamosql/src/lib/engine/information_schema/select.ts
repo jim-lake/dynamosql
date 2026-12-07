@@ -65,17 +65,14 @@ async function _getFromTable(
   const { dynamodb, session } = params;
   switch (params.from.table.toLowerCase()) {
     case 'catalogs':
-      return {
-        results: deepClone(CATALOGS_LIST),
-        tableInfo: deepClone(CATALOGS_INFO),
-      };
+      return { results: deepClone(CATALOGS_LIST), tableInfo: CATALOGS_INFO };
     case 'schemata': {
       const list = getDatabaseList();
       const results: Row[] = [];
       for (const name of list) {
         results.push(_dbToSchemata(name));
       }
-      return { results, tableInfo: deepClone(SCHEMATA_INFO) };
+      return { results, tableInfo: SCHEMATA_INFO };
     }
     case 'tables': {
       const list = getDatabaseList();
@@ -86,32 +83,32 @@ async function _getFromTable(
           results.push(await _tableToTable(database, table, params));
         }
       }
-      return { results, tableInfo: deepClone(TABLES_INFO) };
+      return { results, tableInfo: TABLES_INFO };
     }
     case 'character_sets':
       return {
         results: deepClone(CHARACTER_SETS_LIST),
-        tableInfo: deepClone(CHARACTER_SETS_INFO),
+        tableInfo: CHARACTER_SETS_INFO,
       };
     case 'collations':
       return {
         results: deepClone(COLLATIONS_LIST),
-        tableInfo: deepClone(COLLATIONS_INFO),
+        tableInfo: COLLATIONS_INFO,
       };
     case 'views':
-      return { results: [], tableInfo: deepClone(VIEWS_INFO) };
+      return { results: [], tableInfo: VIEWS_INFO };
     case 'routines':
-      return { results: [], tableInfo: deepClone(ROUTINES_INFO) };
+      return { results: [], tableInfo: ROUTINES_INFO };
     case 'events':
-      return { results: [], tableInfo: deepClone(EVENTS_INFO) };
+      return { results: [], tableInfo: EVENTS_INFO };
     case 'schema_privileges':
-      return { results: [], tableInfo: deepClone(SCHEMA_PRIVILEGES_INFO) };
+      return { results: [], tableInfo: SCHEMA_PRIVILEGES_INFO };
     case 'table_privileges':
-      return { results: [], tableInfo: deepClone(TABLE_PRIVILEGES_INFO) };
+      return { results: [], tableInfo: TABLE_PRIVILEGES_INFO };
     case 'column_privileges':
-      return { results: [], tableInfo: deepClone(COLUMN_PRIVILEGES_INFO) };
+      return { results: [], tableInfo: COLUMN_PRIVILEGES_INFO };
     case 'user_privileges':
-      return { results: [], tableInfo: deepClone(USER_PRIVILEGES_INFO) };
+      return { results: [], tableInfo: USER_PRIVILEGES_INFO };
     case 'columns': {
       const list = getDatabaseList();
       const results: Row[] = [];
@@ -132,7 +129,7 @@ async function _getFromTable(
           );
         }
       }
-      return { results, tableInfo: deepClone(COLUMNS_INFO) };
+      return { results, tableInfo: COLUMNS_INFO };
     }
   }
   throw new SQLError({ err: 'ER_BAD_TABLE_ERROR', args: [params.from.table] });

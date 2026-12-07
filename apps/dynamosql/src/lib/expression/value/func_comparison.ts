@@ -25,14 +25,15 @@ import { numericOperandValue } from './leaf_values';
 
 import type { SQLDate } from '../../types/sql_date';
 import type { SQLDateTime } from '../../types/sql_datetime';
+import type { MysqlValue } from '../../types/value_type';
 import type { ExprArgument } from '../collation';
 import type { GetValueResult } from '../evaluate';
 import type { CompileState, SyncGetValueResult } from './types';
 import type { Binary } from 'node-sql-parser/build/mysql';
 
-type Compare = (a: unknown, b: unknown) => number | null;
+type Compare = (a: MysqlValue, b: MysqlValue) => number | null;
 type Family = (typeof FAMILY_BY_MYSQL_TYPE)[string];
-type Apply = (left: unknown, right: unknown) => unknown;
+type Apply = (left: MysqlValue, right: MysqlValue) => MysqlValue;
 
 const COMPARE_FAMILY_BY_TYPE: Record<string, Family> = {
   ...FAMILY_BY_MYSQL_TYPE,
@@ -86,7 +87,7 @@ function chooseTemporalCompare(
         );
       };
     }
-    function compareAsText(a: unknown, b: unknown): number | null {
+    function compareAsText(a: MysqlValue, b: MysqlValue): number | null {
       const left = convertString({ value: a, timeZone });
       const right = convertString({ value: b, timeZone });
       return left === null || right === null
@@ -138,7 +139,7 @@ export function chooseCompare(
     if (TEXT_FAMILIES.has(leftFamily) || TEXT_FAMILIES.has(rightFamily)) {
       getExprCollation([leftExpr, rightExpr], state);
     }
-    function toBoolean(value: unknown): boolean {
+    function toBoolean(value: MysqlValue): boolean {
       return convertBooleanValue(value) === 1;
     }
     const toLeft = getExprMysqlType(leftExpr, state).isBoolean
@@ -377,7 +378,7 @@ function compileBetween(
   const max = getValue(maxExpr, state);
   const lowerCompare = chooseCompare(expr.left, minExpr, state);
   const upperCompare = chooseCompare(expr.left, maxExpr, state);
-  function test(v: unknown, lo: unknown, hi: unknown): number | null {
+  function test(v: MysqlValue, lo: MysqlValue, hi: MysqlValue): number | null {
     if (v === null || lo === null || hi === null) {
       return null;
     }

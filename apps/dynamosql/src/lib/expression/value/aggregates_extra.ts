@@ -9,6 +9,7 @@ import { compileNode } from './func_json_common';
 import { getValue } from './get_value';
 
 import type { SourceRow } from '../../handler_types';
+import type { MysqlValue } from '../../types/value_type';
 import type { ExprArgument } from '../collation';
 import type { AccumulatorFactory, EvaluationState, RowFunc } from '../evaluate';
 import type { AggregateFunction, CompileState } from './types';
@@ -76,7 +77,7 @@ export function createBitReader(
 ): (runState: EvaluationState, row: SourceRow) => bigint | null {
   const argType = getExprMysqlType(expr.args.expr, state).type;
   const arg = getValue(expr.args.expr, state);
-  function toBits(value: unknown): bigint | null {
+  function toBits(value: MysqlValue): bigint | null {
     const num = convertNum(value);
     if (num === null) {
       return null;
@@ -157,7 +158,7 @@ function jsonObjectAgg(
   );
   const key = getValue(keyExpr, state);
   const value = getValue(valueExpr, state);
-  const readKey: (runState: EvaluationState, row: SourceRow) => unknown =
+  const readKey: (runState: EvaluationState, row: SourceRow) => MysqlValue =
     key.kind === 'static'
       ? () => key.value
       : (runState, row) => key.func(runState, row);

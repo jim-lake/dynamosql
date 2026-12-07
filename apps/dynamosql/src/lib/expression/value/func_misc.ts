@@ -23,6 +23,7 @@ import { getExprMysqlType } from '../mysql_type';
 import { getValue } from './get_value';
 
 import type { SQLDateTime } from '../../types/sql_datetime';
+import type { MysqlValue } from '../../types/value_type';
 import type { EvaluationState, GetValueResult, RowFunc } from '../evaluate';
 import type { CompileState, FunctionHandler } from './types';
 import type { Function as FunctionExpr } from 'node-sql-parser/build/mysql';
@@ -89,8 +90,8 @@ function lockHandler(
   argCount: number,
   run: (
     session: EvaluationState['session'],
-    args: unknown[]
-  ) => Promise<unknown>
+    args: MysqlValue[]
+  ) => Promise<MysqlValue>
 ): GetValueResult {
   assertArgCount(expr, argCount, argCount);
   const args = expr.args.value.map((arg) => getValue(arg, state));
@@ -194,7 +195,7 @@ function greatestLeastHandler(
     const ownDecimals = argFamilies.map(({ info }) =>
       info.type === 'DECIMAL' ? info.scale : undefined
     );
-    function pickTemporal(values: unknown[]): unknown {
+    function pickTemporal(values: MysqlValue[]): MysqlValue {
       if (values.some((value) => value === null)) {
         return null;
       }
@@ -258,8 +259,8 @@ function greatestLeastHandler(
     };
   }
 
-  let convert: (value: unknown) => unknown;
-  let better: (candidate: unknown, best: unknown) => boolean;
+  let convert: (value: MysqlValue) => MysqlValue;
+  let better: (candidate: MysqlValue, best: MysqlValue) => boolean;
   if (isStringResult) {
     convert = (value) => convertString({ value, timeZone });
     better = (candidate, best) => {
@@ -296,8 +297,8 @@ function greatestLeastHandler(
   }
 
   const operands = argExprs.map((arg) => getValue(arg, state));
-  function pick(values: unknown[]): unknown {
-    let best: unknown = null;
+  function pick(values: MysqlValue[]): MysqlValue {
+    let best: MysqlValue = null;
     for (const raw of values) {
       const value = convert(raw);
       if (value === null) {
@@ -312,13 +313,13 @@ function greatestLeastHandler(
       : roundDecimalText(best as number, decimals);
   }
 
-  const staticValues: unknown[] = [];
+  const staticValues: MysqlValue[] = [];
   const rowReaders: { index: number; func: RowFunc }[] = [];
   for (const [index, operand] of operands.entries()) {
     if (operand.kind === 'static') {
       staticValues.push(operand.value);
     } else {
-      staticValues.push(undefined);
+      staticValues.push(null);
       rowReaders.push({ index, func: operand.func });
     }
   }

@@ -3,11 +3,11 @@ import { nativeToValue, valueToNative } from '@/tools/dynamodb_helper';
 
 import type { CellValue } from '../../index';
 
-export function orNull(cell: CellValue): CellValue {
+export function orNull(cell: CellValue | undefined): CellValue {
   return cell ?? null;
 }
 
-export function toCell(attr: AttributeValue | undefined): CellValue {
+export function toCell(attr: AttributeValue | undefined): unknown {
   if (attr === undefined || attr.NULL) {
     return null;
   } else if (attr.N !== undefined) {
@@ -22,7 +22,7 @@ export function toCell(attr: AttributeValue | undefined): CellValue {
   return valueToNative(attr);
 }
 
-export function toAttribute(cell: CellValue): AttributeValue {
+export function toAttribute(cell: unknown): AttributeValue {
   if (cell === null || cell === undefined) {
     return { NULL: true };
   } else if (Buffer.isBuffer(cell)) {
@@ -35,7 +35,7 @@ export function toAttribute(cell: CellValue): AttributeValue {
   return { S: String(cell) };
 }
 
-export function isSameCell(left: CellValue, right: CellValue): boolean {
+export function isSameCell(left: unknown, right: unknown): boolean {
   return JSON.stringify(left ?? null) === JSON.stringify(right);
 }
 

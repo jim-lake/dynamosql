@@ -163,7 +163,7 @@ export async function iterUnion(
         for (const row of batch) {
           for (const [index, value] of row.result.entries()) {
             const mysqlType = unionColumns[index]?.mysqlType;
-            if (value === null || value === undefined) {
+            if (value === null) {
               continue;
             }
             if (mysqlType === 'DATETIME') {

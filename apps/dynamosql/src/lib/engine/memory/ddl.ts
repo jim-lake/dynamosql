@@ -30,6 +30,7 @@ import type {
 } from '../../helpers/hash_unique_index';
 import type { OrderedNullableKeyPart } from '../../helpers/ordered_nullable_index';
 import type { OrderedUniqueKey } from '../../helpers/ordered_unique_index';
+import type { MysqlValue } from '../../types/value_type';
 import type {
   ColumnDef,
   CellRow,
@@ -361,10 +362,13 @@ function _buildIndex(
     map: new Map(),
   };
 }
-function _cellList(row: CellRow, names: string[]): unknown[] {
+function _cellList(row: CellRow, names: string[]): MysqlValue[] {
   return names.map((name) => row[name] ?? null);
 }
-function _getDefault(column: ColumnDef, timeZone: string): CellValue {
+function _getDefault(
+  column: ColumnDef,
+  timeZone: string
+): CellValue | undefined {
   if (column.default !== undefined) {
     return cellConvert(column.default, column, {
       strict: true,

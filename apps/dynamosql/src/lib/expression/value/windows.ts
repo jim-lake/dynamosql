@@ -182,5 +182,8 @@ export function compileWindow(
     create,
     add: feedAccumulator(inner.operands),
   });
-  return { kind: 'row', func: (_state, row) => row.windowValues?.[slot] };
+  return {
+    kind: 'row',
+    func: (_state, row) => row.windowValues?.[slot] ?? null,
+  };
 }
