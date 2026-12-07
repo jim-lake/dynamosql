@@ -8,7 +8,7 @@ import { getExprMysqlType } from '../mysql_type';
 
 import { BasicAggregateFunctions, createDistinctKey } from './aggregates_basic';
 import { ExtraAggregateFunctions } from './aggregates_extra';
-import { getValue } from './get_value';
+import { numericOperandValue } from './leaf_values';
 
 import type { SourceRow } from '../../handler_types';
 import type { AccumulatorFactory, EvaluationState } from '../evaluate';
@@ -20,7 +20,7 @@ function sum(expr: AggrFunc, state: CompileState): AccumulatorFactory {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
   const info = getExprMysqlType(expr, state);
-  const arg = getValue(expr.args.expr, state);
+  const arg = numericOperandValue(expr.args.expr, state);
   if (expr.args.distinct) {
     const keyOf = createDistinctKey([expr.args.expr], state);
     const readNum: (

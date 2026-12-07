@@ -28,8 +28,10 @@ import {
 import { isParsableDateTimeString } from '../../helpers/sql_conversion';
 
 import {
+  binaryLiteralAsNumber,
   getExprMysqlType,
   intervalArithmeticType,
+  isBinaryLiteral,
   isNullLiteral,
   targetMysqlType,
 } from './mysql_type_expression';
@@ -93,6 +95,15 @@ function preserveNumericRule(
     return integerInfo(info.length, info.unsigned);
   }
   return { type: 'DOUBLE', length: info.length, unsigned: info.unsigned };
+}
+
+function absRule(args: unknown[], state: EvaluationState): MysqlTypeInfo {
+  if (isBinaryLiteral(args[0])) {
+    const literal = args[0] as { type: string };
+    const unsigned = literal.type === 'bit_string' ? undefined : true;
+    return { type: 'DOUBLE', precision: 22, scale: 0, unsigned };
+  }
+  return preserveNumericRule(args, state);
 }
 
 function roundRule(args: unknown[], state: EvaluationState): MysqlTypeInfo {
@@ -168,7 +179,10 @@ export const aggregateRules: Record<string, FunctionRule> = {
     if (isNullLiteral(args[0])) {
       return { type: 'DOUBLE', precision: 17, scale: 0 };
     }
-    const info = getExprMysqlType(args[0], state);
+    const raw = getExprMysqlType(args[0], state);
+    const info = isBinaryLiteral(args[0])
+      ? binaryLiteralAsNumber(args[0], raw)
+      : raw;
     const family = FAMILY_BY_MYSQL_TYPE[info.type];
     if (!family) {
       return null;
@@ -179,7 +193,10 @@ export const aggregateRules: Record<string, FunctionRule> = {
     if (!EXACT_FAMILIES.has(family)) {
       return { type: 'DOUBLE' };
     }
-    const precision = integerDigits(info);
+    const precision = isBinaryLiteral(args[0])
+      ? info.length
+      : integerDigits(info);
+
     return {
       type: 'DECIMAL',
       precision:
@@ -389,26 +406,51 @@ function greatestLeastRule(
   if (args.every((arg) => isNullLiteral(arg))) {
     return { type: 'NULL' };
   }
-  const infos = args
-    .filter((arg) => !isNullLiteral(arg))
-    .map((arg) => getExprMysqlType(arg, state));
-  const hasString = infos.some(
-    (info) => info.type === 'VARCHAR' || info.type === 'CHAR'
-  );
+  const values = args.filter((arg) => !isNullLiteral(arg));
+  const infos = values.map((arg) => getExprMysqlType(arg, state));
+  const families = infos.map((info) => FAMILY_BY_MYSQL_TYPE[info.type]);
+  const isMixedTemporal =
+    families.some((family) => family === 'datetime' || family === 'time') &&
+    families.some((family) => !family || !TEMPORAL_FAMILIES.has(family));
+  if (!isMixedTemporal) {
+    const merged = mergeTypes(infos);
+    return merged?.type === 'JSON'
+      ? { type: 'LONGTEXT', length: MAX_JSON_BYTES, wireType: 'VARCHAR' }
+      : merged;
+  }
+  const temporalFamily = families.includes('datetime')
+    ? 'datetime'
+    : families.includes('date')
+      ? 'date'
+      : 'time';
+  const scale =
+    temporalFamily === 'date'
+      ? 0
+      : Math.max(
+          0,
+          ...values.map((arg) => {
+            const literal = arg as { type?: string; value?: unknown };
+            const isStringLiteral =
+              literal.type === 'single_quote_string' ||
+              literal.type === 'double_quote_string';
+            if (!isStringLiteral) {
+              return temporalArgumentScale(arg, state);
+            }
+            const text = String(literal.value ?? '');
+            const fraction = /\.(\d+)/.exec(text)?.[1] ?? '';
+            return isParsableDateTimeString(text)
+              ? Math.min(fraction.length, 6)
+              : 6;
+          })
+        );
   const merged = mergeTypes(
-    hasString
-      ? infos.map((info) =>
-          info.type === 'DATETIME' ||
-          info.type === 'TIMESTAMP' ||
-          info.type === 'TIME'
-            ? { ...info, scale: 6 }
-            : info
-        )
-      : infos
+    infos.map((info, index) =>
+      families[index] === 'datetime' || families[index] === 'time'
+        ? { ...info, scale }
+        : info
+    )
   );
-  return merged?.type === 'JSON'
-    ? { type: 'LONGTEXT', length: MAX_JSON_BYTES, wireType: 'VARCHAR' }
-    : merged;
+  return merged && { ...merged, scale };
 }
 
 const DATETIME_PREFIX =
@@ -755,7 +797,7 @@ export const functionRules: Record<string, FunctionRule> = {
       length: Math.min(strLength * Math.max(n, 0), MAX_STRING_BYTES),
     };
   },
-  abs: preserveNumericRule,
+  abs: absRule,
   round: roundRule,
   floor: integerResultRule,
   ceil: integerResultRule,

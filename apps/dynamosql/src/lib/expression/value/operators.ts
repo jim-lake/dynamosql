@@ -35,7 +35,7 @@ import {
   jsonUnquoteExtractOperator,
   memberOfOperator,
 } from './func_json_query';
-import { getValue } from './get_value';
+import { numericOperandValue } from './leaf_values';
 
 import type { SQLDate } from '../../types/sql_date';
 import type { SQLDateTime } from '../../types/sql_datetime';
@@ -116,8 +116,11 @@ function plus(expr: Binary, state: CompileState): GetValueResult {
     };
   }
 
-  const left = getValue(leftInterval ? leftInterval.expr : expr.left, state);
-  const right = getValue(
+  const left = numericOperandValue(
+    leftInterval ? leftInterval.expr : expr.left,
+    state
+  );
+  const right = numericOperandValue(
     rightInterval ? rightInterval.expr : expr.right,
     state
   );
@@ -233,8 +236,8 @@ function minus(expr: Binary, state: CompileState): GetValueResult {
     };
   }
 
-  const left = getValue(expr.left, state);
-  const right = getValue(
+  const left = numericOperandValue(expr.left, state);
+  const right = numericOperandValue(
     rightInterval ? rightInterval.expr : expr.right,
     state
   );
@@ -326,8 +329,8 @@ function multiply(expr: Binary, state: CompileState): GetValueResult {
     };
   }
 
-  const left = getValue(expr.left, state);
-  const right = getValue(expr.right, state);
+  const left = numericOperandValue(expr.left, state);
+  const right = numericOperandValue(expr.right, state);
   if (left.kind === 'static') {
     const a = convert(left.value);
     if (a === null) {
@@ -410,8 +413,8 @@ function divide(expr: Binary, state: CompileState): GetValueResult {
     return scale === undefined ? quotient : roundDecimalText(quotient, scale);
   }
 
-  const left = getValue(expr.left, state);
-  const right = getValue(expr.right, state);
+  const left = numericOperandValue(expr.left, state);
+  const right = numericOperandValue(expr.right, state);
   if (left.kind === 'static') {
     const a = convertNum(left.value);
     if (a === null) {
@@ -534,8 +537,8 @@ function intDivide(expr: Binary, state: CompileState): GetValueResult {
     };
   }
 
-  const left = getValue(expr.left, state);
-  const right = getValue(expr.right, state);
+  const left = numericOperandValue(expr.left, state);
+  const right = numericOperandValue(expr.right, state);
   if (left.kind === 'static') {
     const a = convert(left.value);
     if (a === null) {
@@ -636,8 +639,8 @@ function modulo(expr: Binary, state: CompileState): GetValueResult {
     };
   }
 
-  const left = getValue(expr.left, state);
-  const right = getValue(expr.right, state);
+  const left = numericOperandValue(expr.left, state);
+  const right = numericOperandValue(expr.right, state);
   if (left.kind === 'static') {
     const a = convert(left.value);
     if (a === null) {

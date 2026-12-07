@@ -55,6 +55,9 @@ describe('Expression', function () {
     path.join(__dirname, 'unix_timestamp_types.sql'),
     { verify_field_types: true }
   );
+  runTests('hex_numeric.sql', path.join(__dirname, 'hex_numeric.sql'), {
+    verify_field_types: true,
+  });
   runTests('cast.sql', path.join(__dirname, 'cast.sql'), {
     verify_field_types: true,
   });

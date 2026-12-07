@@ -3,8 +3,6 @@ import { userInfo } from 'node:os';
 import {
   FAMILY_BY_MYSQL_TYPE,
   INTEGER_FAMILIES,
-  NUMERIC_FAMILIES,
-  TEMPORAL_FAMILIES,
 } from '../../../constants/mysql_type';
 import { SQLError } from '../../../error';
 import { assertArgCount, assertArgCountParse } from '../../helpers/arg_count';
@@ -24,6 +22,7 @@ import { getExprMysqlType } from '../mysql_type';
 
 import { getValue } from './get_value';
 
+import type { SQLDateTime } from '../../types/sql_datetime';
 import type { EvaluationState, GetValueResult, RowFunc } from '../evaluate';
 import type { CompileState, FunctionHandler } from './types';
 import type { Function as FunctionExpr } from 'node-sql-parser/build/mysql';
@@ -162,11 +161,6 @@ function releaseAllLocksHandler(
   return lockHandler(expr, state, 0, (session) => Lock.releaseAll(session));
 }
 
-const NUMERIC_OR_TEMPORAL: ReadonlySet<string> = new Set([
-  ...NUMERIC_FAMILIES,
-  ...TEMPORAL_FAMILIES,
-]);
-
 function greatestLeastHandler(
   expr: FunctionExpr,
   state: CompileState,
@@ -193,72 +187,59 @@ function greatestLeastHandler(
   const isStringResult =
     family === 'char' || family === 'varchar' || family === 'text';
   if (isStringResult && hasDateArg) {
-    const dateOnly = !argFamilies.some(
+    const formatAsDate = !argFamilies.some(
       ({ family: argFamily }) => argFamily === 'datetime'
     );
-    const outputDecimals = Math.max(
-      0,
-      ...argFamilies.map(({ info, family: argFamily }) => {
-        if (
-          argFamily === 'double' ||
-          (argFamily && !NUMERIC_OR_TEMPORAL.has(argFamily))
-        ) {
-          return 6;
-        }
-        return argFamily === 'date' ? 0 : (info.scale ?? 0);
-      })
+    const outputDecimals = to.scale ?? 0;
+    const ownDecimals = argFamilies.map(({ info }) =>
+      info.type === 'DECIMAL' ? info.scale : undefined
     );
-    const readers = argFamilies.map(({ info, family: argFamily }) => {
-      const numeric =
-        argFamily !== undefined && NUMERIC_FAMILIES.has(argFamily);
-      const rawDecimals = info.type === 'DECIMAL' ? info.scale : undefined;
-      return (value: unknown): { time: number; text: string } | null => {
-        const datetime = convertDateTime({
-          value,
-          decimals: outputDecimals,
-          timeZone,
-        });
-        if (datetime !== null) {
-          const text = dateOnly
-            ? convertString({
-                value: convertDate({ value: datetime, timeZone }),
-                timeZone,
-              })
-            : convertString({
-                value: datetime,
-                decimals: outputDecimals,
-                timeZone,
-              });
-          return { time: datetime.getTime(), text: text ?? '' };
-        }
-        if (numeric || /^\s*[-+]?(\d|\.\d)/.test(String(value))) {
-          return {
-            time: -Infinity,
-            text:
-              convertString({ value, decimals: rawDecimals, timeZone }) ?? '',
-          };
-        }
-        return null;
-      };
-    });
     function pickTemporal(values: unknown[]): unknown {
-      let best: { time: number; text: string } | null = null;
-      for (const [index, value] of values.entries()) {
-        if (value === null) {
-          return null;
-        }
-        const candidate = readers[index]?.(value) ?? null;
-        if (
-          candidate !== null &&
-          (best === null ||
-            (pickGreater
-              ? candidate.time > best.time
-              : candidate.time < best.time))
-        ) {
-          best = candidate;
+      if (values.some((value) => value === null)) {
+        return null;
+      }
+      let winner: {
+        time: number;
+        fraction: number;
+        datetime: SQLDateTime | null;
+      } | null = null;
+      for (const value of values) {
+        const datetime = convertDateTime({ value, timeZone });
+        const time = datetime?.getTime() ?? -Infinity;
+        const fraction = datetime?.getFraction() ?? 0;
+        const less =
+          winner !== null &&
+          (time < winner.time ||
+            (time === winner.time && fraction < winner.fraction));
+        if (winner === null || less === !pickGreater) {
+          winner = { time, fraction, datetime };
         }
       }
-      return best === null ? null : best.text;
+      if (winner?.datetime) {
+        return formatAsDate
+          ? convertString({
+              value: convertDate({ value: winner.datetime, timeZone }),
+              timeZone,
+            })
+          : convertString({
+              value: winner.datetime,
+              decimals: outputDecimals,
+              timeZone,
+            });
+      }
+      let best: string | null = null;
+      for (const [index, value] of values.entries()) {
+        const text =
+          convertString({ value, decimals: ownDecimals[index], timeZone }) ??
+          '';
+        if (
+          best === null ||
+          stringCompare(text, best, collation) < 0 === !pickGreater
+        ) {
+          best = text;
+        }
+      }
+      return best;
     }
     const temporalOperands = argExprs.map((arg) => getValue(arg, state));
     const temporalStatics = temporalOperands.flatMap((operand) =>

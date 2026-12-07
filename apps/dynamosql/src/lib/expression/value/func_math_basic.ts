@@ -8,6 +8,7 @@ import {
 import { getExprMysqlType } from '../mysql_type';
 
 import { getValue } from './get_value';
+import { numericOperandValue } from './leaf_values';
 
 import type { GetValueResult } from '../evaluate';
 import type {
@@ -149,7 +150,7 @@ function roundHalfEven(value: number): number {
 function absHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 1);
   const info = getExprMysqlType(expr, state);
-  const operand = getValue(expr.args.value[0], state);
+  const operand = numericOperandValue(expr.args.value[0], state);
   if (info.type === 'BIGINT') {
     const max = info.unsigned ? UINT64_MAX : INT64_MAX;
     return compileUnary(operand, convertBigInt, (value: bigint) => {

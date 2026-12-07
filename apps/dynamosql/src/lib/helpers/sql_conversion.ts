@@ -45,6 +45,8 @@ export function convertNum(value: unknown): number | null {
     return Number(value);
   } else if (value === '') {
     return 0;
+  } else if (Buffer.isBuffer(value)) {
+    return convertNum(value.toString());
   } else if (typeof value === 'string') {
     const ret = parseFloat(value);
     return isNaN(ret) ? 0 : ret;
@@ -83,6 +85,8 @@ export function convertBigInt(value: unknown): bigint | null {
     return BigInt(Math.floor(value));
   } else if (value === '') {
     return 0n;
+  } else if (Buffer.isBuffer(value)) {
+    return convertBigInt(value.toString());
   } else if (typeof value === 'string') {
     const s = value.match(/-?\d*/)?.[0] ?? '';
     return toBigInt(s) ?? 0n;
@@ -111,7 +115,7 @@ export function convertTruthValue(value: unknown): number | null {
 }
 
 const SEP = `[-^\\][!@#$%&*()_+={}\\|/\\\\<>,.:;"']+`;
-const DATE_RS = `^([0-9]{1,4})${SEP}([0-2]?[0-9])${SEP}([0-3]?[0-9])`;
+const DATE_RS = `^([0-9]{1,4})${SEP}0*([0-2]?[0-9])${SEP}0*([0-3]?[0-9])`;
 const DEC_RS = `(\\.[0-9]{1,6})?`;
 const DIGIT_RS = `(${SEP}([0-5]?[0-9]))?`;
 const DT_RS = `${DATE_RS}(\\s+|T)([0-2]?[0-9])${DIGIT_RS}${DIGIT_RS}${DEC_RS}`;
@@ -120,7 +124,7 @@ const DATETIME4_RS = `${DATE4_RS}([0-2][0-9])([0-5][0-9])(([0-5][0-9])${DEC_RS})
 const DATE2_RS = `^([0-9]{2})([0-1][0-9])([0-3][0-9])`;
 const DATETIME2_RS = `${DATE2_RS}([0-2][0-9])([0-5][0-9])(([0-5][0-9])${DEC_RS})?`;
 
-const DATE_REGEX = new RegExp(DATE_RS + '$');
+const DATE_REGEX = new RegExp(DATE_RS + '(?![\\d.:/\\-])');
 const DATETIME_REGEX = new RegExp(DT_RS);
 const DATE4_REGEX = new RegExp(DATE4_RS);
 const DATETIME4_REGEX = new RegExp(DATETIME4_RS);
@@ -449,7 +453,7 @@ function _partsToTime(
   )}:${_pad2(min)}:${_pad2(sec)}Z`;
   const time = Date.parse(iso);
   let ret: ConvertTimeResult | undefined;
-  if (!isNaN(time)) {
+  if (!isNaN(time) && new Date(time).getUTCDate() === Number(day)) {
     ret = { type, time: time / 1000, fraction };
   }
   return ret;

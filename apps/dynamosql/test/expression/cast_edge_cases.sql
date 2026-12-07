@@ -16,6 +16,15 @@ SELECT CAST("2024-02-29 12:00:00" AS DATETIME) AS leap_year;
 -- Test CAST with invalid datetime (not in cast.sql)
 SELECT CAST("invalid" AS DATETIME) AS invalid_datetime;
 SELECT CAST("2024-13-01" AS DATE) AS invalid_month;
+SELECT CAST("2025-02-29" AS DATE) AS non_leap_day;
+SELECT CAST("2025-02-30" AS DATE) AS invalid_day;
+SELECT CAST("2025-04-31 10:00:00" AS DATETIME) AS invalid_day_datetime;
+SELECT CAST(20250230 AS DATE) AS invalid_day_number;
+SELECT CAST("2025-01-011" AS DATE) AS padded_day;
+SELECT CAST("2025-001-01" AS DATE) AS padded_month;
+SELECT CAST("2025-01-011 10:00:00" AS DATETIME) AS padded_day_datetime;
+SELECT CAST("2025-01-01x" AS DATE) AS trailing_text;
+SELECT CAST("2025-01-01 10:00:00x" AS DATETIME) AS trailing_text_datetime;
 
 SELECT CAST(CAST("23:59:59.999999" AS TIME(6)) AS TIME(1)) AS result;
 SELECT CAST(CAST("23:59:59.999999" AS TIME(6)) AS TIME) AS result;

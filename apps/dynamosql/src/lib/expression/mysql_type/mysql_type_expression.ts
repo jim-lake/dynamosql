@@ -295,6 +295,9 @@ function _exprNullable(expr: unknown, state: EvaluationState): boolean {
     case 'single_quote_string':
     case 'double_quote_string':
     case 'bool':
+    case 'hex_string':
+    case 'full_hex_string':
+    case 'bit_string':
       return false;
     case 'column_ref': {
       if (state.isImplicitGroup) {
@@ -438,6 +441,9 @@ function _exprMysqlType(
           precision: NULL_DOUBLE_WIDTH,
           scale: info.type === 'DATE' ? 0 : (info.scale ?? 0),
         };
+      }
+      if (isBinaryLiteral(operand)) {
+        return { type: 'DOUBLE', precision: 22, scale: 0 };
       }
       if (STRING_TYPES.has(info.type) || info.type === 'FLOAT') {
         return { type: 'DOUBLE' };
@@ -653,7 +659,10 @@ function _binaryMysqlType(
     return { type: 'BIGINT', length: 21, unsigned: true };
   }
   if (!ARITHMETIC_OPERATORS.has(op)) {
-    return integerInfo(_integerOperatorLength(op, rawLeft, rawRight));
+    const left = binaryLiteralAsNumber(expr.left, rawLeft);
+    const right = binaryLiteralAsNumber(expr.right, rawRight);
+    const unsigned = left.unsigned === true || right.unsigned === true;
+    return integerInfo(_integerOperatorLength(op, left, right), unsigned);
   }
   if (isIntervalExpr(expr.right)) {
     return intervalArithmeticType(expr.right, rawLeft, state);
@@ -674,8 +683,8 @@ function _binaryMysqlType(
           : 0;
     return { type: 'DOUBLE', precision: NULL_DOUBLE_WIDTH, scale };
   }
-  const left = _temporalAsNumber(rawLeft);
-  const right = _temporalAsNumber(rawRight);
+  const left = binaryLiteralAsNumber(expr.left, rawLeft);
+  const right = binaryLiteralAsNumber(expr.right, rawRight);
   const types = [left.type, right.type];
   const scale = _arithmeticScale(op, left, right);
   if (
@@ -697,7 +706,11 @@ function _binaryMysqlType(
         }
       : { type: 'DOUBLE', scale, length: COMPUTED_DOUBLE_LENGTH };
   }
-  if (op === '%' || op === 'MOD') {
+  if (
+    (op === '%' || op === 'MOD') &&
+    !isBinaryLiteral(expr.left) &&
+    !isBinaryLiteral(expr.right)
+  ) {
     return functionRules.mod?.([expr.left, expr.right], state) ?? null;
   }
   const lp = integerDigits(left);
@@ -739,6 +752,30 @@ function _binaryMysqlType(
     _integerOperatorLength(op, left, right),
     isUnsigned ? true : undefined
   );
+}
+
+export function isBinaryLiteral(expr: unknown): boolean {
+  const type = (expr as { type?: string } | undefined)?.type;
+  return (
+    type === 'hex_string' || type === 'full_hex_string' || type === 'bit_string'
+  );
+}
+
+export function binaryLiteralAsNumber(
+  expr: unknown,
+  info: MysqlTypeInfo
+): MysqlTypeInfo {
+  if (!isBinaryLiteral(expr)) {
+    return _temporalAsNumber(info);
+  }
+  const literal = expr as { type: string; value?: unknown };
+  const text = String(literal.value ?? '');
+  const isBit = literal.type === 'bit_string';
+  const maxValue = isBit
+    ? (BigInt(1) << BigInt(8 * Math.ceil(text.length / 8))) - BigInt(1)
+    : (BigInt(1) << BigInt(8 * Math.ceil(text.length / 2))) - BigInt(1);
+  const digits = maxValue.toString().length;
+  return integerInfo(digits, isBit ? undefined : true);
 }
 
 function _temporalAsNumber(info: MysqlTypeInfo): MysqlTypeInfo {

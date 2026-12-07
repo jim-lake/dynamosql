@@ -21,12 +21,13 @@ import { getExprMysqlType } from '../mysql_type';
 
 import { TEXT_FAMILIES } from './func_json_common';
 import { getValue } from './get_value';
+import { numericOperandValue } from './leaf_values';
 
 import type { SQLDate } from '../../types/sql_date';
 import type { SQLDateTime } from '../../types/sql_datetime';
 import type { ExprArgument } from '../collation';
 import type { GetValueResult } from '../evaluate';
-import type { CompileState } from './types';
+import type { CompileState, SyncGetValueResult } from './types';
 import type { Binary } from 'node-sql-parser/build/mysql';
 
 type Compare = (a: unknown, b: unknown) => number | null;
@@ -183,10 +184,14 @@ export function chooseCompare(
 function compileOperands(
   expr: Binary,
   state: CompileState,
-  apply: Apply
+  apply: Apply,
+  readOperand: (
+    expr: unknown,
+    state: CompileState
+  ) => SyncGetValueResult = getValue
 ): GetValueResult {
-  const left = getValue(expr.left, state);
-  const right = getValue(expr.right, state);
+  const left = readOperand(expr.left, state);
+  const right = readOperand(expr.right, state);
   if (left.kind === 'static' && right.kind === 'static') {
     return { kind: 'static', value: apply(left.value, right.value) };
   }
@@ -214,19 +219,33 @@ function compileOperands(
   };
 }
 
+function operandReader(expr: Binary, state: CompileState): typeof getValue {
+  const leftFamily = familyOf(expr.left, state);
+  const rightFamily = familyOf(expr.right, state);
+  const isNumeric =
+    (leftFamily !== 'null' && NUMERIC_FAMILIES.has(leftFamily)) ||
+    (rightFamily !== 'null' && NUMERIC_FAMILIES.has(rightFamily));
+  return isNumeric ? numericOperandValue : getValue;
+}
+
 function compileComparison(
   expr: Binary,
   state: CompileState,
   decide: (order: number) => number | null
 ): GetValueResult {
   const compare = chooseCompare(expr.left, expr.right, state);
-  return compileOperands(expr, state, (left, right) => {
-    if (left === null || right === null) {
-      return null;
-    }
-    const order = compare(left, right);
-    return order === null ? null : decide(order);
-  });
+  return compileOperands(
+    expr,
+    state,
+    (left, right) => {
+      if (left === null || right === null) {
+        return null;
+      }
+      const order = compare(left, right);
+      return order === null ? null : decide(order);
+    },
+    operandReader(expr, state)
+  );
 }
 
 export function equalsOperator(
@@ -276,12 +295,17 @@ export function nullSafeEqualsOperator(
   state: CompileState
 ): GetValueResult {
   const compare = chooseCompare(expr.left, expr.right, state);
-  return compileOperands(expr, state, (left, right) => {
-    if (left === null || right === null) {
-      return left === right ? 1 : 0;
-    }
-    return compare(left, right) === 0 ? 1 : 0;
-  });
+  return compileOperands(
+    expr,
+    state,
+    (left, right) => {
+      if (left === null || right === null) {
+        return left === right ? 1 : 0;
+      }
+      return compare(left, right) === 0 ? 1 : 0;
+    },
+    operandReader(expr, state)
+  );
 }
 
 export function xorOperator(expr: Binary, state: CompileState): GetValueResult {

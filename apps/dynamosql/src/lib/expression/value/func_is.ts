@@ -8,6 +8,7 @@ import {
 import { getExprMysqlType } from '../mysql_type';
 
 import { getValue } from './get_value';
+import { numericOperandValue } from './leaf_values';
 
 import type { GetValueResult } from '../evaluate';
 import type { CompileState } from './types';
@@ -41,7 +42,7 @@ function compileIs(
   matched: 0 | 1
 ): GetValueResult {
   const test = isTestFor(expr);
-  const operand = getValue(expr.left, state);
+  const operand = numericOperandValue(expr.left, state);
   if (operand.kind === 'static') {
     return {
       kind: 'static',
@@ -108,7 +109,7 @@ function negateHandler(expr: Unary, state: CompileState): GetValueResult {
       return scale === undefined ? -num : roundDecimalText(-num, scale);
     };
   }
-  const operand = getValue(expr.expr, state);
+  const operand = numericOperandValue(expr.expr, state);
   if (operand.kind === 'static') {
     try {
       return { kind: 'static', value: negate(operand.value) };

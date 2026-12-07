@@ -4,12 +4,13 @@ import { toUserVariable } from '../../helpers/user_variable';
 import { getExprCollation } from '../collation';
 import { unescapeLiteral } from '../evaluate';
 import { getExprMysqlType } from '../mysql_type';
+import { isBinaryLiteral } from '../mysql_type/mysql_type_expression';
 
 import { getValue } from './get_value';
 
 import type { ExprArgument } from '../collation';
 import type { GetValueResult } from '../evaluate';
-import type { CompileState } from './types';
+import type { CompileState, SyncGetValueResult } from './types';
 import type { Var } from 'node-sql-parser/build/mysql';
 
 export interface AssignNode {
@@ -24,7 +25,7 @@ export interface LiteralNode {
 export function variableHandler(
   expr: Var,
   state: CompileState
-): GetValueResult {
+): SyncGetValueResult {
   if (expr.prefix === '@' && expr.members.length === 0) {
     const { name } = expr;
     return {
@@ -66,7 +67,7 @@ export function variableHandler(
 export function assignHandler(
   expr: AssignNode,
   state: CompileState
-): GetValueResult {
+): SyncGetValueResult {
   const { left, right } = expr;
   if (left.prefix !== '@' || left.members.length > 0) {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
@@ -105,6 +106,23 @@ export function assignHandler(
 export function hexLiteralHandler(expr: LiteralNode): GetValueResult {
   const digits = expr.value.length % 2 === 1 ? `0${expr.value}` : expr.value;
   return { kind: 'static', value: Buffer.from(digits, 'hex') };
+}
+
+export function binaryLiteralInteger(value: string, isBit: boolean): bigint {
+  const prefix = isBit ? '0b' : '0x';
+  return value === '' ? 0n : BigInt(`${prefix}${value}`);
+}
+
+export function numericOperandValue(
+  expr: unknown,
+  state: CompileState
+): SyncGetValueResult {
+  if (!isBinaryLiteral(expr)) {
+    return getValue(expr, state);
+  }
+  const literal = expr as LiteralNode & { type: string };
+  const isBit = literal.type === 'bit_string';
+  return { kind: 'static', value: binaryLiteralInteger(literal.value, isBit) };
 }
 
 export function bitLiteralHandler(expr: LiteralNode): GetValueResult {

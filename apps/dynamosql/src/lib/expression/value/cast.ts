@@ -22,6 +22,7 @@ import {
   TEXT_FAMILIES,
 } from './func_json_common';
 import { getValue } from './get_value';
+import { numericOperandValue } from './leaf_values';
 
 import type { GetValueResult } from '../evaluate';
 import type { CastTarget } from '../mysql_type/mysql_type_expression';
@@ -219,7 +220,10 @@ export function castHandler(
     default:
       throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
-  const operand = getValue(expr.expr, state);
+  const operand =
+    info.type === 'JSON'
+      ? getValue(expr.expr, state)
+      : numericOperandValue(expr.expr, state);
   if (operand.kind === 'static') {
     try {
       return { kind: 'static', value: convert(operand.value) };
