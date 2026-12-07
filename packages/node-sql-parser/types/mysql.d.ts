@@ -122,7 +122,7 @@ export interface ValueExpr {
     | "origin"
     | "default";
   value: string | number | boolean | null;
-  suffix?: { collate?: CollateExpr };
+  suffix?: { collate?: CollateExpr } | string;
 }
 
 export type StringValue = {
@@ -303,6 +303,7 @@ export interface Interval {
   unit: string;
   expr: IntervalExprValue;
   collate?: CollateExpr | null;
+  suffix?: OriginValue;
 }
 
 export type Param = { type: "param"; value: string; loc?: LocationRange };
@@ -376,7 +377,9 @@ export type WindowSpec = {
   window_frame_clause: WindowFrameClause | null;
 };
 
-export type WindowFrameClause = Binary | { type: "rows"; expr: OriginValue | { type: "number"; value: string } };
+export type WindowFrameBound = OriginValue | { type: "number"; value: string } | Interval;
+
+export type WindowFrameClause = Binary | { type: "rows" | "range"; expr: WindowFrameBound };
 
 export type AsWindowSpec = string | { window_specification: WindowSpec; parentheses: boolean };
 

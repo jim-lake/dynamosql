@@ -170,7 +170,7 @@ describe('AST', () => {
                 ],
                 'signed integer casts': [
                     'SELECT CAST(col as unsigned integer) FROM t',
-                    'SELECT CAST(`col` AS UNSIGNED INTEGER) FROM `t`'
+                    'SELECT CAST(`col` AS UNSIGNED) FROM `t`'
                 ],
                 'unsigned casts': [
                     'SELECT CAST(col AS UNSIGNED) FROM t',

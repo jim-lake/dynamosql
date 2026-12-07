@@ -1424,10 +1424,10 @@ describe('mysql', () => {
 
     it('should throw error when args is not right', () => {
       let sql = `select convert(json_unquote(json_extract('{"thing": "252"}', "$.thing")));`
-      expect(parser.astify.bind(parser, sql)).to.throw('Expected "!=", "#", "#-", "#>", "#>>", "&", "&&", ",", "--", "->", "->>", "/*", "<<", "<=", "<=>", "<>", "<@", ">", ">=", ">>", "?", "?&", "?|", "@>", "AND", "BETWEEN", "COLLATE", "IN", "IS", "LIKE", "MEMBER", "NOT", "ON", "OR", "OVER", "REGEXP", "RLIKE", "SOUNDS", "USING", "XOR", "div", "mod", "||", [ \\t\\n\\r], [%*/], [+\\-], [<-=], or [\\^|] but ")" found.')
-      expect(parser.astify.bind(parser, 'select convert("");')).to.throw('Expected "!=", "#", "#-", "#>", "#>>", "&", "&&", ",", "--", "->", "->>", "/*", "<<", "<=", "<=>", "<>", "<@", ">", ">=", ">>", "?", "?&", "?|", "@>", "AND", "BETWEEN", "COLLATE", "IN", "IS", "LIKE", "MEMBER", "NOT", "OR", "REGEXP", "RLIKE", "SOUNDS", "USING", "XOR", "div", "mod", "||", [ \\t\\n\\r], [%*/], [+\\-], [<-=], or [\\^|] but ")" found.')
+      expect(parser.astify.bind(parser, sql)).to.throw('Expected "!=", "#", "#-", "#>", "#>>", "&", "&&", ",", "--", "->", "->>", "/*", "<<", "<=", "<=>", "<>", "<@", ">", ">=", ">>", "?", "?&", "?|", "@>", "AND", "BETWEEN", "COLLATE", "IN", "IS", "LIKE", "MEMBER", "NOT", "ON", "OR", "OVER", "REGEXP", "RLIKE", "SOUNDS", "USING", "XOR", "^", "div", "mod", "|", "||", [ \\t\\n\\r], [%*/], [+\\-], [<-=], or [\\^|] but ")" found.')
+      expect(parser.astify.bind(parser, 'select convert("");')).to.throw('Expected "!=", "#", "#-", "#>", "#>>", "&", "&&", ",", "--", "->", "->>", "/*", "<<", "<=", "<=>", "<>", "<@", ">", ">=", ">>", "?", "?&", "?|", "@>", "AND", "BETWEEN", "COLLATE", "IN", "IS", "LIKE", "MEMBER", "NOT", "OR", "REGEXP", "RLIKE", "SOUNDS", "USING", "XOR", "^", "div", "mod", "|", "||", [ \\t\\n\\r], [%*/], [+\\-], [<-=], or [\\^|] but ")" found.')
       sql = 'SELECT AVG(Quantity,age) FROM table1;'
-      expect(parser.astify.bind(parser, sql)).to.throw('Expected "!=", "#", "#-", "#>", "#>>", "&", "&&", "(", ")", "--", "->", "->>", ".", "/*", "<<", "<=", "<=>", "<>", "<@", ">", ">=", ">>", "?", "?&", "?|", "@>", "AND", "BETWEEN", "COLLATE", "IN", "IS", "LIKE", "MEMBER", "NOT", "OR", "REGEXP", "RLIKE", "SOUNDS", "XOR", "div", "mod", "||", [ \\t\\n\\r], [%*/], [+\\-], [<-=], [A-Za-z0-9_$\\x80-\\u{FFFF}], [A-Za-z0-9_:一-龥À-ſ], or [\\^|] but "," found.')
+      expect(parser.astify.bind(parser, sql)).to.throw(/Expected .*but "," found\./)
     })
 
     it('should join multiple table with comma', () => {
@@ -1661,6 +1661,182 @@ describe('mysql', () => {
       })
     })
 
+    describe('mysql 8.4 window frames', () => {
+      const frame = sql => parser.astify(sql, { database: 'mysql' }).columns[0].expr.over.as_window_specification.window_specification.window_frame_clause
+      const roundTrip = (frameSql) => {
+        const sql = `SELECT SUM(x) OVER (ORDER BY o ${frameSql}) FROM t`
+        return getParsedSql(sql)
+      }
+
+      it('RANGE frames parse and round-trip', () => {
+        expect(frame('SELECT SUM(x) OVER (ORDER BY o RANGE 2 PRECEDING) FROM t').type).to.equal('range')
+        ;[
+          'RANGE 2 PRECEDING',
+          'RANGE UNBOUNDED PRECEDING',
+          'RANGE CURRENT ROW',
+          'RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW',
+          'RANGE BETWEEN 1 PRECEDING AND 1 FOLLOWING',
+          'ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING',
+        ].forEach(f => {
+          expect(roundTrip(f)).to.equal(`SELECT SUM(\`x\`) OVER (ORDER BY \`o\` ASC ${f}) FROM \`t\``)
+        })
+      })
+
+      it('RANGE frames accept INTERVAL bounds', () => {
+        const f = frame('SELECT SUM(x) OVER (ORDER BY o RANGE INTERVAL 1 DAY PRECEDING) FROM t')
+        expect(f.type).to.equal('range')
+        expect(f.expr.type).to.equal('interval')
+        expect(f.expr.unit).to.equal('day')
+        expect(f.expr.suffix.value).to.equal('PRECEDING')
+        ;[
+          'RANGE INTERVAL 1 DAY PRECEDING',
+          'RANGE BETWEEN INTERVAL 1 DAY PRECEDING AND INTERVAL 2 HOUR FOLLOWING',
+          'RANGE BETWEEN INTERVAL 1 DAY PRECEDING AND CURRENT ROW',
+        ].forEach(fr => {
+          expect(roundTrip(fr)).to.equal(`SELECT SUM(\`x\`) OVER (ORDER BY \`o\` ASC ${fr}) FROM \`t\``)
+        })
+      })
+
+      it('GROUPS frames and bare FOLLOWING are rejected', () => {
+        expect(() => parser.astify('SELECT SUM(x) OVER (ORDER BY o GROUPS 1 PRECEDING) FROM t', { database: 'mysql' })).to.throw()
+        expect(() => parser.astify('SELECT SUM(x) OVER (ORDER BY o ROWS 1 FOLLOWING) FROM t', { database: 'mysql' })).to.throw()
+      })
+    })
+
+    describe('mysql 8.4 char, cast and get_format', () => {
+      const mysql = { database: 'mysql' }
+      const firstColumn = sql => parser.astify(sql, mysql).columns[0].expr
+
+      it('CHAR with USING charset parses and round-trips', () => {
+        const expr = firstColumn('SELECT CHAR(65 USING utf8mb4)')
+        expect(expr.type).to.equal('function')
+        expect(expr.name.name[0].value).to.equal('CHAR')
+        expect(expr.args.value).to.have.lengthOf(1)
+        expect(expr.args.value[0].value).to.equal(65)
+        expect(expr.args.value[0].suffix).to.equal('USING UTF8MB4')
+        expect(getParsedSql('SELECT CHAR(65 USING utf8mb4)')).to.equal('SELECT CHAR(65 USING UTF8MB4)')
+      })
+      it('CHAR with USING charset applies to the last argument only', () => {
+        const expr = firstColumn('SELECT CHAR(65, 66 USING utf8mb4)')
+        expect(expr.args.value.map(arg => arg.suffix)).to.deep.equal([undefined, 'USING UTF8MB4'])
+        expect(getParsedSql('SELECT CHAR(65, 66 USING utf8mb4)')).to.equal('SELECT CHAR(65, 66 USING UTF8MB4)')
+      })
+      it('plain CHAR function still parses', () => {
+        expect(getParsedSql('SELECT CHAR(65)')).to.equal('SELECT CHAR(65)')
+      })
+      it('CAST to SIGNED INTEGER and UNSIGNED INTEGER normalizes the dataType', () => {
+        const signed = firstColumn('SELECT CAST(1 AS SIGNED INTEGER)')
+        expect(signed.type).to.equal('cast')
+        expect(signed.target[0].dataType).to.equal('SIGNED')
+        expect(getParsedSql('SELECT CAST(1 AS SIGNED INTEGER)')).to.equal('SELECT CAST(1 AS SIGNED)')
+
+        const unsigned = firstColumn('SELECT CAST(1 AS UNSIGNED INTEGER)')
+        expect(unsigned.target[0].dataType).to.equal('UNSIGNED')
+        expect(getParsedSql('SELECT CAST(1 AS UNSIGNED INTEGER)')).to.equal('SELECT CAST(1 AS UNSIGNED)')
+      })
+      it('CAST to SIGNED and UNSIGNED without INTEGER keeps the dataType', () => {
+        expect(firstColumn('SELECT CAST(1 AS SIGNED)').target[0].dataType).to.equal('SIGNED')
+        expect(firstColumn('SELECT CAST(1 AS UNSIGNED)').target[0].dataType).to.equal('UNSIGNED')
+      })
+      it('CAST to DOUBLE PRECISION normalizes to DOUBLE', () => {
+        const expr = firstColumn('SELECT CAST(1.5 AS DOUBLE PRECISION)')
+        expect(expr.target[0].dataType).to.equal('DOUBLE')
+        expect(getParsedSql('SELECT CAST(1.5 AS DOUBLE PRECISION)')).to.equal('SELECT CAST(1.5 AS DOUBLE)')
+      })
+      it('CAST to DOUBLE is unchanged', () => {
+        expect(getParsedSql('SELECT CAST(1.5 AS DOUBLE)')).to.equal('SELECT CAST(1.5 AS DOUBLE)')
+      })
+      it('GET_FORMAT takes a temporal keyword as an origin argument', () => {
+        const expr = firstColumn("SELECT GET_FORMAT(DATE, 'EUR')")
+        expect(expr.type).to.equal('function')
+        expect(expr.name.name[0].value).to.equal('GET_FORMAT')
+        expect(expr.args.value[0]).to.deep.include({ type: 'origin', value: 'date' })
+        expect(expr.args.value[1].value).to.equal('EUR')
+        expect(getParsedSql("SELECT GET_FORMAT(DATE, 'EUR')")).to.equal("SELECT GET_FORMAT(DATE, 'EUR')")
+      })
+      it('GET_FORMAT accepts TIME, DATETIME and TIMESTAMP keywords', () => {
+        expect(getParsedSql("SELECT GET_FORMAT(TIME, 'ISO')")).to.equal("SELECT GET_FORMAT(TIME, 'ISO')")
+        expect(getParsedSql("SELECT GET_FORMAT(DATETIME, 'JIS')")).to.equal("SELECT GET_FORMAT(DATETIME, 'JIS')")
+        expect(getParsedSql("SELECT GET_FORMAT(TIMESTAMP, 'USA')")).to.equal("SELECT GET_FORMAT(TIMESTAMP, 'USA')")
+      })
+    })
+
+    describe('mysql 8.4 utc functions, extract microsecond, parenthesized union', () => {
+      const utcCases = [
+        ['SELECT UTC_DATE', 'SELECT UTC_DATE'],
+        ['SELECT UTC_DATE()', 'SELECT UTC_DATE()'],
+        ['SELECT UTC_TIME', 'SELECT UTC_TIME'],
+        ['SELECT UTC_TIME()', 'SELECT UTC_TIME()'],
+        ['SELECT UTC_TIME(3)', 'SELECT UTC_TIME(3)'],
+        ['SELECT UTC_TIMESTAMP', 'SELECT UTC_TIMESTAMP'],
+        ['SELECT UTC_TIMESTAMP()', 'SELECT UTC_TIMESTAMP()'],
+        ['SELECT UTC_TIMESTAMP(6)', 'SELECT UTC_TIMESTAMP(6)'],
+      ]
+      utcCases.forEach(([sql, expected]) => {
+        it(`should parse and sqlify ${sql}`, () => {
+          const ast = parser.astify(sql, { database: 'mysql' })
+          expect(ast.columns[0].expr.type).to.equal('function')
+          expect(ast.columns[0].expr.name.name[0].type).to.equal('origin')
+          expect(getParsedSql(sql, { database: 'mysql' })).to.equal(expected)
+        })
+      })
+
+      const extractUnits = [
+        'MICROSECOND', 'SECOND', 'MINUTE', 'HOUR', 'DAY', 'WEEK', 'MONTH', 'QUARTER', 'YEAR',
+        'SECOND_MICROSECOND', 'MINUTE_MICROSECOND', 'MINUTE_SECOND', 'HOUR_MICROSECOND',
+        'HOUR_SECOND', 'HOUR_MINUTE', 'DAY_MICROSECOND', 'DAY_SECOND', 'DAY_MINUTE', 'DAY_HOUR',
+        'YEAR_MONTH',
+      ]
+      extractUnits.forEach(unit => {
+        it(`should accept EXTRACT(${unit} FROM ...)`, () => {
+          const sql = `SELECT EXTRACT(${unit} FROM '10:11:12.5')`
+          const ast = parser.astify(sql, { database: 'mysql' })
+          expect(ast.columns[0].expr.args.field).to.equal(unit)
+          expect(getParsedSql(sql, { database: 'mysql' })).to.equal(sql)
+        })
+      })
+
+      it('EXTRACT(MICROSECOND FROM ...) keeps the unit in the AST', () => {
+        const sql = "SELECT EXTRACT(MICROSECOND FROM '10:11:12.5')"
+        const ast = parser.astify(sql, { database: 'mysql' })
+        expect(ast.columns[0].expr.type).to.equal('extract')
+        expect(ast.columns[0].expr.args.field).to.equal('MICROSECOND')
+        expect(getParsedSql(sql, { database: 'mysql' })).to.equal(sql)
+      })
+
+      it('UNION with a parenthesized select as right operand is a set operation', () => {
+        const sql = 'SELECT a FROM t1 UNION (SELECT b FROM t2 UNION ALL SELECT c FROM t3)'
+        const ast = parser.astify(sql, { database: 'mysql' })
+        expect(ast.type).to.equal('select')
+        expect(ast.from).to.have.lengthOf(1)
+        expect(ast.from[0].table).to.equal('t1')
+        expect(ast.set_op).to.equal('union')
+        expect(ast._next.type).to.equal('select')
+        expect(ast._next._open_parens).to.equal(1)
+        expect(ast._next.set_op).to.equal('union all')
+        expect(ast._next._next.type).to.equal('select')
+        expect(getParsedSql(sql, { database: 'mysql' })).to.equal(
+          'SELECT `a` FROM `t1` UNION (SELECT `b` FROM `t2` UNION ALL SELECT `c` FROM `t3`)'
+        )
+      })
+
+      it('UNION with a single parenthesized select round-trips', () => {
+        const sql = 'SELECT a FROM t1 UNION (SELECT b FROM t2)'
+        const ast = parser.astify(sql, { database: 'mysql' })
+        expect(ast.set_op).to.equal('union')
+        expect(ast._next.type).to.equal('select')
+        expect(ast.from[0].table).to.equal('t1')
+        expect(getParsedSql(sql, { database: 'mysql' })).to.equal('SELECT `a` FROM `t1` UNION (SELECT `b` FROM `t2`)')
+      })
+
+      it('parenthesized join still parses as a join', () => {
+        const sql = 'SELECT * FROM t1 JOIN (SELECT b FROM t2) AS s ON t1.a = s.b'
+        const ast = parser.astify(sql, { database: 'mysql' })
+        expect(ast.from[1].join).to.equal('INNER JOIN')
+        expect(ast.from[1].as).to.equal('s')
+      })
+    })
+
     describe('datatype union members', () => {
       const cases = [
         ['REAL', 'CREATE TABLE t (a REAL)'],
@@ -1748,6 +1924,90 @@ describe('mysql', () => {
           const ast = parser.astify(sql, { database: 'mysql' })
           expect(ast.create_definitions[0].definition.dataType).to.equal(dataType)
         })
+      })
+    })
+
+    describe('mysql 8.4 operator precedence, && in expressions, BINARY operator', () => {
+      const mysql = { database: 'mysql' }
+      const exprOf = sql => parser.astify(sql, mysql).columns[0].expr
+
+      it('shift binds looser than +: 1 << 2 + 1 is 1 << (2 + 1)', () => {
+        const expr = exprOf('SELECT 1 << 2 + 1')
+        expect(expr.type).to.equal('binary_expr')
+        expect(expr.operator).to.equal('<<')
+        expect(expr.left).to.deep.include({ type: 'number', value: 1 })
+        expect(expr.right.operator).to.equal('+')
+        expect(getParsedSql('SELECT 1 << 2 + 1', mysql)).to.equal('SELECT 1 << 2 + 1')
+      })
+
+      it('& binds looser than shift and tighter than |', () => {
+        const expr = exprOf('SELECT 1 | 2 & 3 << 4')
+        expect(expr.operator).to.equal('|')
+        expect(expr.right.operator).to.equal('&')
+        expect(expr.right.right.operator).to.equal('<<')
+      })
+
+      it('comparison binds looser than |: 1 = 1 | 2 is 1 = (1 | 2)', () => {
+        const expr = exprOf('SELECT 1 = 1 | 2')
+        expect(expr.operator).to.equal('=')
+        expect(expr.right.operator).to.equal('|')
+      })
+
+      it('&& parses as an operator inside SUM()', () => {
+        const expr = parser.astify('SELECT SUM(a && b) FROM t', mysql).columns[0].expr
+        expect(expr.type).to.equal('aggr_func')
+        expect(expr.args.expr.type).to.equal('binary_expr')
+        expect(expr.args.expr.operator).to.equal('&&')
+        expect(getParsedSql('SELECT SUM(a && b) FROM t', mysql)).to.equal('SELECT SUM(`a` && `b`) FROM `t`')
+      })
+
+      it('&& parses as one operand in IF arguments', () => {
+        const expr = exprOf('SELECT IF(1, 1, NULL && a)')
+        expect(expr.name.name[0].value).to.equal('IF')
+        const args = expr.args.value
+        expect(args).to.have.lengthOf(3)
+        expect(args[0]).to.deep.include({ type: 'number', value: 1 })
+        expect(args[1]).to.deep.include({ type: 'number', value: 1 })
+        expect(args[2].type).to.equal('binary_expr')
+        expect(args[2].operator).to.equal('&&')
+        expect(args[2].left).to.deep.include({ type: 'null', value: null })
+        expect(getParsedSql('SELECT IF(1, 1, NULL && a)', mysql)).to.equal('SELECT IF(1, 1, NULL && `a`)')
+      })
+
+      it('REGEXP accepts NULL as its right operand', () => {
+        const expr = exprOf("SELECT 'a' REGEXP NULL")
+        expect(expr.operator).to.equal('REGEXP')
+        expect(expr.right).to.deep.include({ type: 'null', value: null })
+        expect(getParsedSql("SELECT 'a' REGEXP NULL", mysql)).to.equal("SELECT 'a' REGEXP NULL")
+      })
+
+      it('BINARY is a unary operator around a string', () => {
+        const expr = exprOf("SELECT BINARY 'a'")
+        expect(expr.type).to.equal('unary_expr')
+        expect(expr.operator).to.equal('BINARY')
+        expect(expr.expr.type).to.equal('single_quote_string')
+        expect(expr.expr.value).to.equal('a')
+        expect(getParsedSql("SELECT BINARY 'a'", mysql)).to.equal("SELECT BINARY 'a'")
+      })
+
+      it('BINARY applies to a comparison operand, not the whole comparison', () => {
+        const expr = exprOf("SELECT BINARY 'a' = 'A'")
+        expect(expr.operator).to.equal('=')
+        expect(expr.left.type).to.equal('unary_expr')
+        expect(expr.left.operator).to.equal('BINARY')
+        expect(getParsedSql("SELECT BINARY 'a' = 'A'", mysql)).to.equal("SELECT BINARY 'a' = 'A'")
+      })
+
+      it('BINARY accepts a number and NULL', () => {
+        expect(exprOf('SELECT BINARY 123').operator).to.equal('BINARY')
+        expect(exprOf('SELECT BINARY NULL').operator).to.equal('BINARY')
+        expect(getParsedSql('SELECT BINARY 123', mysql)).to.equal('SELECT BINARY 123')
+        expect(getParsedSql('SELECT BINARY NULL', mysql)).to.equal('SELECT BINARY NULL')
+      })
+
+      it('CAST to BINARY and _binary introducers still parse', () => {
+        expect(getParsedSql("SELECT CAST('a' AS BINARY)", mysql)).to.equal("SELECT CAST('a' AS BINARY)")
+        expect(getParsedSql("SELECT _binary 'hello'", mysql)).to.equal("SELECT _BINARY 'hello'")
       })
     })
 

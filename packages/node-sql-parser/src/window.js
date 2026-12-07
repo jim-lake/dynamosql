@@ -5,7 +5,7 @@ import { overToSQL } from './over'
 function windowFrameExprToSQL(windowFrameExpr) {
   if (!windowFrameExpr) return
   const { type } = windowFrameExpr
-  if (type === 'rows') {
+  if (type === 'rows' || type === 'range') {
     return [toUpper(type), exprToSQL(windowFrameExpr.expr)].filter(hasVal).join(' ')
   }
   return exprToSQL(windowFrameExpr)

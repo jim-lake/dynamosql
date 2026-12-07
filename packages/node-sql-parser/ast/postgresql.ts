@@ -1961,6 +1961,10 @@ type KW_CURRENT_USER = never;
 
 type KW_CURRENT_ROLE = never;
 
+type KW_LOCALTIME = never;
+
+type KW_LOCALTIMESTAMP = never;
+
 type KW_SESSION_USER = never;
 
 type KW_SYSTEM_USER = never;

@@ -2,7 +2,7 @@
  * Generated type guards for "mysql.d.ts".
  * WARNING: Do not manually change this file.
  */
-import { With, Location, LocationRange, ParseOptions, Option, TableColumnAst, BaseFrom, Join, Values, TableExpr, Dual, From, LimitValue, Limit, OrderBy, ValueExpr, StringValue, OriginValue, DefaultValue, NumberValue, IntervalExprValue, SeparatorValue, SortDirection, ColumnRefItem, ColumnRef, SetList, InsertReplaceValue, Star, Case, Cast, AggrFunc, FunctionNameValue, FunctionName, Function, JsonOnClause, JsonTable, JsonTableColumn, FulltextSearch, Column, Interval, Param, Var, Assign, Binary, Unary, Expr, ExtractFunc, ExpressionValue, ExprList, PartitionBy, WindowSpec, WindowFrameClause, AsWindowSpec, NamedWindowExpr, WindowExpr, Select, Insert_Replace, Update, Delete, Alter, AlterIndexVisibility, AlterExpr, AlterColumnPosition, AlterAddColumn, AlterDropColumn, AlterModifyColumn, AlterChangeColumn, AlterRenameTable, AlterRenameColumn, AlterAddIndex, AlterDropIndex, AlterDropKey, AlterAddConstraint, AlterDropConstraint, AlterEnableConstraint, AlterDisableConstraint, AlterAddPartition, AlterDropPartition, AlterOperatePartition, AlterAlgorithm, AlterLock, AlterTableOption, Use, KeywordComment, CollateExpr, MysqlType, ConvertDataType, DataType, OnUpdateCurrentTimestamp, LiteralNotNull, LiteralNull, ColumnConstraint, ColumnDefinitionOptList, ReferenceDefinition, OnReference, CreateColumnDefinition, IndexType, IndexOption, CreateIndexDefinition, CreateFulltextSpatialIndexDefinition, ConstraintName, CreateConstraintPrimary, CreateConstraintUnique, CreateConstraintForeign, CreateConstraintCheck, CreateConstraintDefinition, CreateDefinition, CreateTable, DatabaseOption, CreateDatabase, CreateSchema, CreateIndex, CreateView, CreateTrigger, CreateUser, Create, TriggerEvent, UserAuthOption, RequireOption, ResourceOption, PasswordOption, TableOption, DropTable, DropDatabase, DropView, DropIndex, DropTrigger, Drop, ShowLogs, ShowStatus, ShowTables, ShowSimple, ShowProfile, ShowWarningsErrors, ShowProcedureFunctionStatus, ShowBinlogEvents, ShowCharacterSet, ShowCollationDatabases, ShowColumnsIndexes, ShowCreateTable, ShowCreateView, ShowCreateEvent, ShowCreateTrigger, ShowCreateProcedure, ShowGrants, Show, Desc, Explain, Call, SetAssign, SetStatement, SetNames, Lock, LockTable, Unlock, Grant, LoadData, LoadDataField, LoadDataLine, Truncate, Rename, Transaction, AST } from "./mysql";
+import { With, Location, LocationRange, ParseOptions, Option, TableColumnAst, BaseFrom, Join, Values, TableExpr, Dual, From, LimitValue, Limit, OrderBy, ValueExpr, StringValue, OriginValue, DefaultValue, NumberValue, IntervalExprValue, SeparatorValue, SortDirection, ColumnRefItem, ColumnRef, SetList, InsertReplaceValue, Star, Case, Cast, AggrFunc, FunctionNameValue, FunctionName, Function, JsonOnClause, JsonTable, JsonTableColumn, FulltextSearch, Column, Interval, Param, Var, Assign, Binary, Unary, Expr, ExtractFunc, ExpressionValue, ExprList, PartitionBy, WindowSpec, WindowFrameBound, WindowFrameClause, AsWindowSpec, NamedWindowExpr, WindowExpr, Select, Insert_Replace, Update, Delete, Alter, AlterIndexVisibility, AlterExpr, AlterColumnPosition, AlterAddColumn, AlterDropColumn, AlterModifyColumn, AlterChangeColumn, AlterRenameTable, AlterRenameColumn, AlterAddIndex, AlterDropIndex, AlterDropKey, AlterAddConstraint, AlterDropConstraint, AlterEnableConstraint, AlterDisableConstraint, AlterAddPartition, AlterDropPartition, AlterOperatePartition, AlterAlgorithm, AlterLock, AlterTableOption, Use, KeywordComment, CollateExpr, MysqlType, ConvertDataType, DataType, OnUpdateCurrentTimestamp, LiteralNotNull, LiteralNull, ColumnConstraint, ColumnDefinitionOptList, ReferenceDefinition, OnReference, CreateColumnDefinition, IndexType, IndexOption, CreateIndexDefinition, CreateFulltextSpatialIndexDefinition, ConstraintName, CreateConstraintPrimary, CreateConstraintUnique, CreateConstraintForeign, CreateConstraintCheck, CreateConstraintDefinition, CreateDefinition, CreateTable, DatabaseOption, CreateDatabase, CreateSchema, CreateIndex, CreateView, CreateTrigger, CreateUser, Create, TriggerEvent, UserAuthOption, RequireOption, ResourceOption, PasswordOption, TableOption, DropTable, DropDatabase, DropView, DropIndex, DropTrigger, Drop, ShowLogs, ShowStatus, ShowTables, ShowSimple, ShowProfile, ShowWarningsErrors, ShowProcedureFunctionStatus, ShowBinlogEvents, ShowCharacterSet, ShowCollationDatabases, ShowColumnsIndexes, ShowCreateTable, ShowCreateView, ShowCreateEvent, ShowCreateTrigger, ShowCreateProcedure, ShowGrants, Show, Desc, Explain, Call, SetAssign, SetStatement, SetNames, Lock, LockTable, Unlock, Grant, LoadData, LoadDataField, LoadDataLine, Truncate, Rename, Transaction, AST } from "./mysql";
 
 export function isWith(obj: unknown): obj is With {
     const typedObj = obj as With
@@ -356,6 +356,7 @@ export function isValueExpr(obj: unknown): obj is ValueExpr {
             typedObj["value"] === false ||
             typedObj["value"] === true) &&
         (typeof typedObj["suffix"] === "undefined" ||
+            typeof typedObj["suffix"] === "string" ||
             (typedObj["suffix"] !== null &&
                 typeof typedObj["suffix"] === "object" ||
                 typeof typedObj["suffix"] === "function") &&
@@ -962,7 +963,9 @@ export function isInterval(obj: unknown): obj is Interval {
         isIntervalExprValue(typedObj["expr"]) as boolean &&
         (typeof typedObj["collate"] === "undefined" ||
             typedObj["collate"] === null ||
-            isCollateExpr(typedObj["collate"]) as boolean)
+            isCollateExpr(typedObj["collate"]) as boolean) &&
+        (typeof typedObj["suffix"] === "undefined" ||
+            isOriginValue(typedObj["suffix"]) as boolean)
     )
 }
 
@@ -1181,13 +1184,22 @@ export function isWindowSpec(obj: unknown): obj is WindowSpec {
             (typedObj["window_frame_clause"] !== null &&
                 typeof typedObj["window_frame_clause"] === "object" ||
                 typeof typedObj["window_frame_clause"] === "function") &&
-            typedObj["window_frame_clause"]["type"] === "rows" &&
-            (isOriginValue(typedObj["window_frame_clause"]["expr"]) as boolean ||
-                (typedObj["window_frame_clause"]["expr"] !== null &&
-                    typeof typedObj["window_frame_clause"]["expr"] === "object" ||
-                    typeof typedObj["window_frame_clause"]["expr"] === "function") &&
-                typedObj["window_frame_clause"]["expr"]["type"] === "number" &&
-                typeof typedObj["window_frame_clause"]["expr"]["value"] === "string"))
+            (typedObj["window_frame_clause"]["type"] === "rows" ||
+                typedObj["window_frame_clause"]["type"] === "range") &&
+            isWindowFrameBound(typedObj["window_frame_clause"]["expr"]) as boolean)
+    )
+}
+
+export function isWindowFrameBound(obj: unknown): obj is WindowFrameBound {
+    const typedObj = obj as WindowFrameBound
+    return (
+        (isOriginValue(typedObj) as boolean ||
+            isInterval(typedObj) as boolean ||
+            (typedObj !== null &&
+                typeof typedObj === "object" ||
+                typeof typedObj === "function") &&
+            typedObj["type"] === "number" &&
+            typeof typedObj["value"] === "string")
     )
 }
 
@@ -1198,13 +1210,9 @@ export function isWindowFrameClause(obj: unknown): obj is WindowFrameClause {
             (typedObj !== null &&
                 typeof typedObj === "object" ||
                 typeof typedObj === "function") &&
-            typedObj["type"] === "rows" &&
-            (isOriginValue(typedObj["expr"]) as boolean ||
-                (typedObj["expr"] !== null &&
-                    typeof typedObj["expr"] === "object" ||
-                    typeof typedObj["expr"] === "function") &&
-                typedObj["expr"]["type"] === "number" &&
-                typeof typedObj["expr"]["value"] === "string"))
+            (typedObj["type"] === "rows" ||
+                typedObj["type"] === "range") &&
+            isWindowFrameBound(typedObj["expr"]) as boolean)
     )
 }
 

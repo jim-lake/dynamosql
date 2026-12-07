@@ -443,7 +443,7 @@ set_op_stmt
 // Group parentheses are recorded on the first and last node of the group, so the
 // flat _next list keeps its shape and the stringifier can print the grouping.
 set_op_chain
-  = head:set_op_operand tail:(__ set_op __ set_op_operand)* {
+  = head:set_op_operand tail:(__ set_op __ set_op_rhs)* {
       let cur = head.last
       for (let i = 0; i < tail.length; i++) {
         cur._next = tail[i][3].head
@@ -462,6 +462,14 @@ set_op_operand
       return c
     }
   / s:select_stmt { return { head: s, last: s } }
+
+set_op_rhs
+  = LPAREN __ s:select_stmt __ RPAREN {
+      s._open_parens = (s._open_parens || 0) + 1
+      s._close_parens = (s._close_parens || 0) + 1
+      return { head: s, last: s }
+    }
+  / set_op_operand
 
 column_order_list
   = head:column_order_item tail:(__ COMMA __ column_order_item)* {
@@ -2911,7 +2919,7 @@ table_join
       t.on = expr;
       return t;
     }
-  / op:(join_op / set_op) __ LPAREN __ stmt:set_op_stmt __ RPAREN __ alias:alias_clause? __ expr:on_clause? {
+  / op:join_op __ LPAREN __ stmt:set_op_stmt __ RPAREN __ alias:alias_clause? __ expr:on_clause? {
     stmt.parentheses = true;
     return {
       expr: stmt,
@@ -3476,7 +3484,7 @@ or_expr
     }
 
 and_expr
-  = head:not_expr tail:(___ KW_AND __ not_expr)* {
+  = head:not_expr tail:(___ KW_AND __ not_expr / __ OPERATOR_AND __ not_expr)* {
       return createBinaryExprChain(head, tail);
   }
 //here we should use `NOT` instead of `comparision_expr` to support chain-expr
@@ -3488,7 +3496,7 @@ not_expr
     }
 
 comparison_expr
-  = left:additive_expr __ rh:comparison_op_right? tail:(__ comparison_op_right)* {
+  = left:bit_or_expr __ rh:comparison_op_right? tail:(__ comparison_op_right)* {
       // comparison operators share one precedence level in MySQL and associate left to right,
       // so `1 MEMBER OF('[1]') = 1` and `1 = 1 MEMBER OF('[1]')` fold into nested binary exprs
       const apply = (l, r) => {
@@ -3527,7 +3535,7 @@ comparison_op_right
   / sounds_like_op_right
 
 sounds_like_op_right
-  = 'SOUNDS'i !ident_part __ KW_LIKE __ right:additive_expr {
+  = 'SOUNDS'i !ident_part __ KW_LIKE __ right:bit_or_expr {
     return { op: 'SOUNDS LIKE', right: right };
   }
 
@@ -3537,7 +3545,7 @@ member_of_op_right
   }
 
 arithmetic_op_right
-  = l:(__ arithmetic_comparison_operator __ additive_expr)+ __ i:in_op_right? {
+  = l:(__ arithmetic_comparison_operator __ bit_or_expr)+ __ i:in_op_right? {
       return { type: 'arithmetic', tail: l, in: i };
     }
 
@@ -3545,10 +3553,10 @@ arithmetic_comparison_operator
   = "<=>" / ">=" / ">" / "<=" / "<>" / "<" / "=" / "!="
 
 is_op_right
-  = KW_IS __ right:(KW_UNKNOWN_LITERAL / additive_expr) {
+  = KW_IS __ right:(KW_UNKNOWN_LITERAL / bit_or_expr) {
       return { op: 'IS', right: right };
     }
-  / (KW_IS __ KW_NOT) __ right:(KW_UNKNOWN_LITERAL / additive_expr) {
+  / (KW_IS __ KW_NOT) __ right:(KW_UNKNOWN_LITERAL / bit_or_expr) {
       return { op: 'IS NOT', right: right };
   }
 
@@ -3556,7 +3564,7 @@ KW_UNKNOWN_LITERAL
   = 'UNKNOWN'i !ident_part { return { type: 'origin', value: 'UNKNOWN' } }
 
 between_op_right
-  = op:between_or_not_between_op __  begin:additive_expr __ KW_AND __ end:additive_expr {
+  = op:between_or_not_between_op __  begin:bit_or_expr __ KW_AND __ end:bit_or_expr {
       return {
         op: op,
         right: {
@@ -3592,7 +3600,7 @@ in_op
   / KW_IN
 
 regexp_op_right
-  = op:regexp_op __ b:'BINARY'i? __ e:(func_call / literal_string / column_ref) {
+  = op:regexp_op __ b:'BINARY'i? __ e:(func_call / literal_string / literal_null / column_ref) {
     return  { op: b ? `${op} ${b}` :  op, right: e };
   }
 
@@ -3610,6 +3618,30 @@ in_op_right
       return { op: op, right: e };
     }
 
+bit_or_expr
+  = head:bit_and_expr tail:(__ bit_or_operator __ bit_and_expr)* {
+      return createBinaryExprChain(head, tail);
+    }
+
+bit_or_operator
+  = '|' !'|' { return '|' }
+
+bit_and_expr
+  = head:shift_expr tail:(__ bit_and_operator __ shift_expr)* {
+      return createBinaryExprChain(head, tail);
+    }
+
+bit_and_operator
+  = '&' !'&' { return '&' }
+
+shift_expr
+  = head:additive_expr tail:(__ shift_operator __ additive_expr)* {
+      return createBinaryExprChain(head, tail);
+    }
+
+shift_operator
+  = '<<' / '>>'
+
 additive_expr
   = head: multiplicative_expr
     tail:(__ additive_operator  __ multiplicative_expr)* {
@@ -3624,10 +3656,16 @@ additive_operator
   = "+" / "-"
 
 multiplicative_expr
-  = head:unary_expr_or_primary
-    tail:(__  (multiplicative_operator / LOGIC_OPERATOR)  __ unary_expr_or_primary)* {
+  = head:bit_xor_expr
+    tail:(__ (expr_multiplicative_operator / OPERATOR_CONCATENATION / OPERATOR_XOR) __ bit_xor_expr)* {
       return createBinaryExprChain(head, tail)
     }
+
+expr_multiplicative_operator
+  = "*" / "/" / "%"
+  / k:("div"i / "mod"i) {
+    return k.toUpperCase()
+  }
 
 multiplicative_operator
   = "*" / "/" / "%" / "||"
@@ -3636,8 +3674,17 @@ multiplicative_operator
   }
   / '&' / '>>' / '<<' / '^' / '|'
 
+bit_xor_expr
+  = head:unary_expr_or_primary
+    tail:(__ '^' __ unary_expr_or_primary)* {
+      return createBinaryExprChain(head, tail)
+    }
+
 unary_expr_or_primary
-  = jsonb_expr
+  = KW_BINARY __ e:unary_expr_or_primary {
+    return createUnaryExpr('BINARY', e)
+  }
+  / jsonb_expr
   / op:(unary_operator) tail:(__ unary_expr_or_primary) {
     // if (op === '!') op = 'NOT'
     return createUnaryExpr(op, tail[1])
@@ -3995,16 +4042,10 @@ window_specification_frameless
   }
 
 window_frame_clause
-  = kw:KW_ROWS __ s:(window_frame_following / window_frame_preceding) {
-    return {
-      type: 'rows',
-      expr: s
-    }
-  }
-  / KW_ROWS __ op:KW_BETWEEN __ p:window_frame_preceding __ KW_AND __ f:window_frame_following {
+  = u:window_frame_unit __ op:KW_BETWEEN __ p:window_frame_bound __ KW_AND __ f:window_frame_bound {
     const left = {
       type: 'origin',
-      value: 'rows',
+      value: u,
     }
     const right = {
       type: 'expr_list',
@@ -4012,18 +4053,32 @@ window_frame_clause
     }
     return createBinaryExpr(op, left, right)
   }
+  / u:window_frame_unit __ s:window_frame_start {
+    return {
+      type: u,
+      expr: s
+    }
+  }
 
-window_frame_following
-  = s:window_frame_value __ 'FOLLOWING'i  {
-    // => string
-    s.value += ' FOLLOWING'
+window_frame_unit
+  = KW_ROWS { return 'rows' }
+  / 'RANGE'i !ident_start { return 'range' }
+
+window_frame_start
+  = i:interval_expr __ k:'PRECEDING'i {
+    return { ...i, suffix: { type: 'origin', value: 'PRECEDING' } }
+  }
+  / s:window_frame_value __ 'PRECEDING'i {
+    s.value += ' PRECEDING'
     return s
   }
   / window_frame_current_row
 
-window_frame_preceding
-  = s:window_frame_value __ k:('PRECEDING'i / 'FOLLOWING'i)  {
-    // => string
+window_frame_bound
+  = i:interval_expr __ k:('PRECEDING'i / 'FOLLOWING'i) {
+    return { ...i, suffix: { type: 'origin', value: k.toUpperCase() } }
+  }
+  / s:window_frame_value __ k:('PRECEDING'i / 'FOLLOWING'i) {
     s.value += ` ${k.toUpperCase()}`
     return s
   }
@@ -4111,7 +4166,7 @@ convert_args
 extract_filed
   = f:(
     'YEAR_MONTH'i / 'DAY_HOUR'i / 'DAY_MINUTE'i / 'DAY_SECOND'i / 'DAY_MICROSECOND'i / 'HOUR_MINUTE'i / 'HOUR_SECOND'i/ 'HOUR_MICROSECOND'i / 'MINUTE_SECOND'i / 'MINUTE_MICROSECOND'i / 'SECOND_MICROSECOND'i / 'TIMEZONE_HOUR'i / 'TIMEZONE_MINUTE'i
-    / 'CENTURY'i / 'DAY'i / 'DATE'i / 'DECADE'i / 'DOW'i / 'DOY'i / 'EPOCH'i / 'HOUR'i / 'ISODOW'i / 'ISOWEEK'i / 'ISOYEAR'i / 'MICROSECONDS'i / 'MILLENNIUM'i / 'MILLISECONDS'i / 'MINUTE'i / 'MONTH'i / 'QUARTER'i / 'SECOND'i / 'TIME'i / 'TIMEZONE'i / 'WEEK'i / 'YEAR'i
+    / 'CENTURY'i / 'DAY'i / 'DATE'i / 'DECADE'i / 'DOW'i / 'DOY'i / 'EPOCH'i / 'HOUR'i / 'ISODOW'i / 'ISOWEEK'i / 'ISOYEAR'i / 'MICROSECONDS'i / 'MICROSECOND'i / 'MILLENNIUM'i / 'MILLISECONDS'i / 'MINUTE'i / 'MONTH'i / 'QUARTER'i / 'SECOND'i / 'TIME'i / 'TIMEZONE'i / 'WEEK'i / 'YEAR'i
   ) {
     return f
   }
@@ -4213,6 +4268,34 @@ func_call
     };
   }
   / json_value_func
+  / kw:$('UTC_TIMESTAMP'i / 'UTC_TIME'i / 'UTC_DATE'i) !ident_part __ args:(LPAREN __ expr_list? __ RPAREN)? {
+    return {
+        type: 'function',
+        name: { name: [{ type: 'origin', value: kw.toUpperCase() }] },
+        args: args ? (args[2] || { type: 'expr_list', value: [] }) : undefined,
+        over: null,
+        ...getLocationObject(),
+    }
+  }
+  / 'GET_FORMAT'i __ LPAREN __ t:(KW_DATE / KW_TIME / KW_DATETIME / KW_TIMESTAMP) __ COMMA __ f:expr __ RPAREN {
+    return {
+      type: 'function',
+      name: { name: [{ type: 'default', value: 'GET_FORMAT' }] },
+      args: { type: 'expr_list', value: [{ type: 'origin', value: t.toLowerCase() }, f] },
+      over: null,
+      ...getLocationObject(),
+    };
+  }
+  / 'CHAR'i __ LPAREN __ l:expr_list __ KW_USING __ cs:ident_name __ RPAREN {
+    l.value[l.value.length - 1].suffix = `USING ${cs.toUpperCase()}`
+    return {
+      type: 'function',
+      name: { name: [{ type: 'default', value: 'CHAR' }] },
+      args: l,
+      over: null,
+      ...getLocationObject(),
+    };
+  }
   / name:scalar_func __ LPAREN __ l:expr_list? __ RPAREN __ bc:over_partition? {
       return {
         type: 'function',
@@ -4353,7 +4436,7 @@ cast_expr
       keyword: c.toLowerCase(),
       expr: e,
       symbol: 'as',
-      target: [t]
+      target: [t.dataType === 'DOUBLE PRECISION' ? { ...t, dataType: 'DOUBLE' } : t]
     };
   }
   / c:KW_CAST __ LPAREN __ e:expr __ KW_AS __ KW_DECIMAL __ LPAREN __ precision:int __ RPAREN __ RPAREN {
@@ -4378,14 +4461,14 @@ cast_expr
         }]
       };
     }
-  / c:KW_CAST __ LPAREN __ e:expr __ KW_AS __ s:signedness __ t:KW_INTEGER? __ RPAREN { /* MySQL cast to un-/signed integer */
+  / c:KW_CAST __ LPAREN __ e:expr __ KW_AS __ s:signedness __ KW_INTEGER? __ RPAREN {
     return {
       type: 'cast',
       keyword: c.toLowerCase(),
       expr: e,
       symbol: 'as',
       target: [{
-        dataType: [s, t].filter(Boolean).join(' ')
+        dataType: s
       }]
     };
   }
