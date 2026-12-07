@@ -1,0 +1,33 @@
+-- DIV operator tests
+SELECT 8 DIV 3 AS static_basic;
+SELECT -8 DIV 3 AS static_neg_left;
+SELECT 8 DIV -3 AS static_neg_right;
+SELECT -8 DIV -3 AS static_both_neg;
+SELECT 7 DIV 2.5 AS static_decimal_right;
+SELECT 7.9 DIV 2 AS static_decimal_left;
+SELECT 7.5e0 DIV 2 AS static_double_left;
+SELECT 1 DIV 0 AS static_div_zero;
+SELECT NULL DIV 2 AS static_null_left;
+SELECT 2 DIV NULL AS static_null_right;
+SELECT 9223372036854775807 DIV 1 AS static_int64_max;
+
+CREATE DATABASE IF NOT EXISTS op_div_cols;
+CREATE TEMPORARY TABLE op_div_cols.probe (id INT PRIMARY KEY, i INT, b BIGINT, u BIGINT UNSIGNED, d DECIMAL(10,2), s VARCHAR(20), x DOUBLE);
+INSERT INTO op_div_cols.probe VALUES (1, 7, 9223372036854775807, 18446744073709551615, 7.50, '7', 7.5), (2, -7, -9223372036854775808, 0, NULL, NULL, NULL), (3, 0, 3, 1, 0.00, 'abc', 0);
+SELECT id, i DIV 2 AS col_static_right FROM op_div_cols.probe ORDER BY id;
+SELECT id, 2 DIV i AS static_left_col FROM op_div_cols.probe ORDER BY id;
+SELECT id, i DIV i AS both_col FROM op_div_cols.probe ORDER BY id;
+SELECT id, b DIV 2 AS big_col_static FROM op_div_cols.probe ORDER BY id;
+SELECT id, u DIV 2 AS unsigned_col_static FROM op_div_cols.probe ORDER BY id;
+SELECT id, b DIV u AS big_col_unsigned FROM op_div_cols.probe ORDER BY id;
+SELECT id, d DIV 2 AS dec_col_static FROM op_div_cols.probe ORDER BY id;
+SELECT id, x DIV 2 AS double_col_static FROM op_div_cols.probe ORDER BY id;
+SELECT id, s DIV 2 AS str_col_static FROM op_div_cols.probe ORDER BY id;
+SELECT id, i DIV d AS col_dec_divisor FROM op_div_cols.probe ORDER BY id;
+SELECT id, i DIV x AS col_double_divisor FROM op_div_cols.probe ORDER BY id;
+SELECT id, i DIV NULL AS col_null_divisor FROM op_div_cols.probe ORDER BY id;
+SELECT id, i DIV 0 AS col_zero_divisor FROM op_div_cols.probe ORDER BY id;
+SELECT id, IF(id = 1, 1, 9223372036854775807 DIV 0) AS unselected_arm FROM op_div_cols.probe ORDER BY id;
+SELECT SUM(i DIV 2) AS sum_agg FROM op_div_cols.probe;
+SELECT id, SUM(i DIV 2) OVER () AS sum_window FROM op_div_cols.probe ORDER BY id;
+DROP TEMPORARY TABLE op_div_cols.probe;

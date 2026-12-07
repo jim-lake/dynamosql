@@ -12,8 +12,10 @@ SELECT MAKEDATE(2020, NULL) AS makedate_null2;
 SELECT MAKETIME(12, 30, 45) AS maketime_1;
 SELECT MAKETIME(0, 0, 0) AS maketime_zero;
 SELECT MAKETIME(23, 59, 59) AS maketime_max;
--- Skipping negative hour test due to timezone conversion issue
--- SELECT MAKETIME(-12, 30, 45) AS maketime_neg;
+SELECT MAKETIME(-12, 30, 45) AS maketime_neg;
+SELECT MAKETIME(-1, 30, 1.5) AS maketime_neg_fraction;
+SELECT MAKETIME(1, 1, '1.25') AS maketime_string_seconds;
+SELECT MAKETIME(838, 59, 59) AS maketime_max_clamp;
 SELECT MAKETIME(100, 30, 45) AS maketime_large;
 SELECT MAKETIME(12, 60, 45) AS maketime_invalid_min;
 SELECT MAKETIME(12, 30, 60) AS maketime_invalid_sec;

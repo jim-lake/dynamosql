@@ -35,7 +35,9 @@ import {
   jsonUnquoteExtractOperator,
   memberOfOperator,
 } from './func_json_query';
-import { numericOperandValue } from './leaf_values';
+import { soundsLikeOperator } from './func_string_encoding';
+import { notRegexpOperator, regexpOperator } from './func_string_regexp';
+import { bitIntegerConverter, numericOperandValue } from './leaf_values';
 
 import type { SQLDate } from '../../types/sql_date';
 import type { SQLDateTime } from '../../types/sql_datetime';
@@ -697,7 +699,268 @@ function modulo(expr: Binary, state: CompileState): GetValueResult {
   };
 }
 
+function bitwiseAnd(expr: Binary, state: CompileState): GetValueResult {
+  const convertLeft = bitIntegerConverter(
+    getExprMysqlType(expr.left, state).type
+  );
+  const convertRight = bitIntegerConverter(
+    getExprMysqlType(expr.right, state).type
+  );
+  const left = numericOperandValue(expr.left, state);
+  const right = numericOperandValue(expr.right, state);
+  if (left.kind === 'static') {
+    const a = convertLeft(left.value);
+    if (a === null) {
+      return { kind: 'static', value: null };
+    }
+    if (right.kind === 'static') {
+      const b = convertRight(right.value);
+      return { kind: 'static', value: b === null ? null : a & b };
+    }
+    return {
+      kind: 'row',
+      func: (runState, row) => {
+        const b = convertRight(right.func(runState, row));
+        return b === null ? null : a & b;
+      },
+    };
+  }
+  if (right.kind === 'static') {
+    const b = convertRight(right.value);
+    if (b === null) {
+      return { kind: 'static', value: null };
+    }
+    return {
+      kind: 'row',
+      func: (runState, row) => {
+        const a = convertLeft(left.func(runState, row));
+        return a === null ? null : a & b;
+      },
+    };
+  }
+  return {
+    kind: 'row',
+    func: (runState, row) => {
+      const a = convertLeft(left.func(runState, row));
+      const b = convertRight(right.func(runState, row));
+      return a === null || b === null ? null : a & b;
+    },
+  };
+}
+
+function bitwiseOr(expr: Binary, state: CompileState): GetValueResult {
+  const convertLeft = bitIntegerConverter(
+    getExprMysqlType(expr.left, state).type
+  );
+  const convertRight = bitIntegerConverter(
+    getExprMysqlType(expr.right, state).type
+  );
+  const left = numericOperandValue(expr.left, state);
+  const right = numericOperandValue(expr.right, state);
+  if (left.kind === 'static') {
+    const a = convertLeft(left.value);
+    if (a === null) {
+      return { kind: 'static', value: null };
+    }
+    if (right.kind === 'static') {
+      const b = convertRight(right.value);
+      return { kind: 'static', value: b === null ? null : a | b };
+    }
+    return {
+      kind: 'row',
+      func: (runState, row) => {
+        const b = convertRight(right.func(runState, row));
+        return b === null ? null : a | b;
+      },
+    };
+  }
+  if (right.kind === 'static') {
+    const b = convertRight(right.value);
+    if (b === null) {
+      return { kind: 'static', value: null };
+    }
+    return {
+      kind: 'row',
+      func: (runState, row) => {
+        const a = convertLeft(left.func(runState, row));
+        return a === null ? null : a | b;
+      },
+    };
+  }
+  return {
+    kind: 'row',
+    func: (runState, row) => {
+      const a = convertLeft(left.func(runState, row));
+      const b = convertRight(right.func(runState, row));
+      return a === null || b === null ? null : a | b;
+    },
+  };
+}
+
+function bitwiseXor(expr: Binary, state: CompileState): GetValueResult {
+  const convertLeft = bitIntegerConverter(
+    getExprMysqlType(expr.left, state).type
+  );
+  const convertRight = bitIntegerConverter(
+    getExprMysqlType(expr.right, state).type
+  );
+  const left = numericOperandValue(expr.left, state);
+  const right = numericOperandValue(expr.right, state);
+  if (left.kind === 'static') {
+    const a = convertLeft(left.value);
+    if (a === null) {
+      return { kind: 'static', value: null };
+    }
+    if (right.kind === 'static') {
+      const b = convertRight(right.value);
+      return { kind: 'static', value: b === null ? null : a ^ b };
+    }
+    return {
+      kind: 'row',
+      func: (runState, row) => {
+        const b = convertRight(right.func(runState, row));
+        return b === null ? null : a ^ b;
+      },
+    };
+  }
+  if (right.kind === 'static') {
+    const b = convertRight(right.value);
+    if (b === null) {
+      return { kind: 'static', value: null };
+    }
+    return {
+      kind: 'row',
+      func: (runState, row) => {
+        const a = convertLeft(left.func(runState, row));
+        return a === null ? null : a ^ b;
+      },
+    };
+  }
+  return {
+    kind: 'row',
+    func: (runState, row) => {
+      const a = convertLeft(left.func(runState, row));
+      const b = convertRight(right.func(runState, row));
+      return a === null || b === null ? null : a ^ b;
+    },
+  };
+}
+
+function shiftLeftBits(value: bigint, count: bigint): bigint {
+  return count >= 64n ? 0n : BigInt.asUintN(64, value << count);
+}
+
+function shiftLeft(expr: Binary, state: CompileState): GetValueResult {
+  const convertLeft = bitIntegerConverter(
+    getExprMysqlType(expr.left, state).type
+  );
+  const convertRight = bitIntegerConverter(
+    getExprMysqlType(expr.right, state).type
+  );
+  const left = numericOperandValue(expr.left, state);
+  const right = numericOperandValue(expr.right, state);
+  if (left.kind === 'static') {
+    const a = convertLeft(left.value);
+    if (a === null) {
+      return { kind: 'static', value: null };
+    }
+    if (right.kind === 'static') {
+      const b = convertRight(right.value);
+      return { kind: 'static', value: b === null ? null : shiftLeftBits(a, b) };
+    }
+    return {
+      kind: 'row',
+      func: (runState, row) => {
+        const b = convertRight(right.func(runState, row));
+        return b === null ? null : shiftLeftBits(a, b);
+      },
+    };
+  }
+  if (right.kind === 'static') {
+    const b = convertRight(right.value);
+    if (b === null) {
+      return { kind: 'static', value: null };
+    }
+    return {
+      kind: 'row',
+      func: (runState, row) => {
+        const a = convertLeft(left.func(runState, row));
+        return a === null ? null : shiftLeftBits(a, b);
+      },
+    };
+  }
+  return {
+    kind: 'row',
+    func: (runState, row) => {
+      const a = convertLeft(left.func(runState, row));
+      const b = convertRight(right.func(runState, row));
+      return a === null || b === null ? null : shiftLeftBits(a, b);
+    },
+  };
+}
+
+function shiftRightBits(value: bigint, count: bigint): bigint {
+  return count >= 64n ? 0n : value >> count;
+}
+
+function shiftRight(expr: Binary, state: CompileState): GetValueResult {
+  const convertLeft = bitIntegerConverter(
+    getExprMysqlType(expr.left, state).type
+  );
+  const convertRight = bitIntegerConverter(
+    getExprMysqlType(expr.right, state).type
+  );
+  const left = numericOperandValue(expr.left, state);
+  const right = numericOperandValue(expr.right, state);
+  if (left.kind === 'static') {
+    const a = convertLeft(left.value);
+    if (a === null) {
+      return { kind: 'static', value: null };
+    }
+    if (right.kind === 'static') {
+      const b = convertRight(right.value);
+      return {
+        kind: 'static',
+        value: b === null ? null : shiftRightBits(a, b),
+      };
+    }
+    return {
+      kind: 'row',
+      func: (runState, row) => {
+        const b = convertRight(right.func(runState, row));
+        return b === null ? null : shiftRightBits(a, b);
+      },
+    };
+  }
+  if (right.kind === 'static') {
+    const b = convertRight(right.value);
+    if (b === null) {
+      return { kind: 'static', value: null };
+    }
+    return {
+      kind: 'row',
+      func: (runState, row) => {
+        const a = convertLeft(left.func(runState, row));
+        return a === null ? null : shiftRightBits(a, b);
+      },
+    };
+  }
+  return {
+    kind: 'row',
+    func: (runState, row) => {
+      const a = convertLeft(left.func(runState, row));
+      const b = convertRight(right.func(runState, row));
+      return a === null || b === null ? null : shiftRightBits(a, b);
+    },
+  };
+}
+
 export const OperatorHandlers: Record<string, OperatorHandler> = {
+  '&': bitwiseAnd,
+  '|': bitwiseOr,
+  '^': bitwiseXor,
+  '<<': shiftLeft,
+  '>>': shiftRight,
   '+': plus,
   '-': minus,
   '*': multiply,
@@ -727,6 +990,11 @@ export const OperatorHandlers: Record<string, OperatorHandler> = {
   XOR: xorOperator,
   LIKE: likeOperator,
   'NOT LIKE': notLikeOperator,
+  REGEXP: regexpOperator,
+  'SOUNDS LIKE': soundsLikeOperator,
+  RLIKE: regexpOperator,
+  'NOT REGEXP': notRegexpOperator,
+  'NOT RLIKE': notRegexpOperator,
   BETWEEN: betweenOperator,
   'NOT BETWEEN': notBetweenOperator,
 };

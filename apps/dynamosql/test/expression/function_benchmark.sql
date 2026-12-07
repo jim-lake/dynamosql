@@ -1,0 +1,10 @@
+SELECT BENCHMARK(10, 1 + 1) AS bench_positive;
+SELECT BENCHMARK(0, 1 + 1) AS bench_zero;
+SELECT BENCHMARK(-1, 1) AS bench_negative;
+SELECT BENCHMARK(NULL, 1) AS bench_null_count;
+SELECT BENCHMARK(3, NULL) AS bench_null_expr;
+SELECT BENCHMARK(2.6, 'abc') AS bench_rounded_up;
+SELECT BENCHMARK(-0.4, 1) AS bench_rounded_zero;
+SELECT BENCHMARK(1, 1) + 1 AS bench_arithmetic;
+SELECT BENCHMARK(2, 'x') IS NULL AS bench_is_null;
+SELECT BENCHMARK(1, 1) AS bench_result_type;

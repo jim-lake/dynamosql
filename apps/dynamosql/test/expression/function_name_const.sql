@@ -1,0 +1,12 @@
+SELECT NAME_CONST('my_int', 5) AS int_value;
+SELECT NAME_CONST('my_neg', -5) AS negative_value;
+SELECT NAME_CONST('my_str', 'abc') AS string_value;
+SELECT NAME_CONST('my_dq', "xyz") AS double_quoted_value;
+SELECT NAME_CONST('my_null', NULL) AS null_value;
+SELECT NAME_CONST('my_dec', 1.50) AS decimal_value;
+SELECT NAME_CONST('my_hex', 0x41) AS hex_value;
+SELECT NAME_CONST('my_bit', b'101') AS bit_value;
+SELECT NAME_CONST('my_arith', 2) + 3 AS arithmetic_value;
+SELECT NAME_CONST('my_is', NULL) IS NULL AS is_null_value;
+SELECT NAME_CONST('myname', 14);
+SELECT NAME_CONST('a', 'x'), NAME_CONST(5, 1);

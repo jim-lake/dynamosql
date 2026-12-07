@@ -6,23 +6,32 @@ import {
   convertDateTimeOrDate,
   convertNum,
   convertString,
+  convertTime,
 } from '../../helpers/sql_conversion';
+import {
+  strToDateLiteralFormat,
+  strToDateShape,
+  strToDateValue,
+  tokenizeStrToDateFormat,
+} from '../../helpers/str_to_date';
 import { createSQLDate } from '../../types/sql_date';
+import { createSQLDateTime, SQLDateTime } from '../../types/sql_datetime';
 import { createSQLInterval } from '../../types/sql_interval';
+import { createSQLTime, SQLTime } from '../../types/sql_time';
 import { getExprMysqlType } from '../mysql_type';
 
 import { getValue } from './get_value';
 
 import type { SQLDate } from '../../types/sql_date';
-import type { SQLDateTime } from '../../types/sql_datetime';
 import type { SQLInterval } from '../../types/sql_interval';
-import type { SQLTime } from '../../types/sql_time';
 import type { MysqlValue } from '../../types/value_type';
 import type { GetValueResult, RowFunc } from '../evaluate';
 import type { CompileState, FunctionHandler } from './types';
 import type { Function as FunctionExpr } from 'node-sql-parser/build/mysql';
 
 const DAY_MS = 86400000;
+const MAX_TIME_SECONDS = 838 * 3600 + 59 * 60 + 59;
+const TIME_ONLY_PATTERN = /^-?\d+:\d+(:\d+(\.\d+)?)?$/;
 const TEMPORAL_TYPES = ['DATE', 'DATETIME', 'TIMESTAMP', 'TIME'];
 const TIMESTAMP_UNIT_MICROS = new Map<string, bigint>([
   ['microsecond', 1n],
@@ -67,7 +76,7 @@ function dayNumber(year: number, month: number, day: number): number {
   return Math.floor(date.getTime() / DAY_MS);
 }
 
-function wallDay(date: SQLDateTime, timeZone: string): number {
+export function wallDay(date: SQLDateTime, timeZone: string): number {
   return Math.floor(date.toDate(timeZone).getTime() / DAY_MS);
 }
 
@@ -90,7 +99,10 @@ function weekStartDay(year: number, mode: number): number {
   return lead > 3 ? jan1 - lead + 7 : jan1 - lead;
 }
 
-function weekOf(day: number, mode: number): { year: number; week: number } {
+export function weekOf(
+  day: number,
+  mode: number
+): { year: number; week: number } {
   const year = new Date(day * DAY_MS).getUTCFullYear();
   const yearAware = (mode & 2) !== 0;
   const start = weekStartDay(year, mode);
@@ -204,21 +216,11 @@ function dateArithmeticHandler(
   expr: FunctionExpr,
   state: CompileState,
   sign: 1 | -1,
-  dayDefault: boolean
+  unit: string,
+  amountExpr: unknown,
+  dateExpr: unknown
 ): GetValueResult {
-  assertArgCount(expr, 2);
   const info = getExprMysqlType(expr, state);
-  const [dateExpr, second] = expr.args.value;
-  if (second === undefined) {
-    throw new SQLError({ err: 'ER_PARSE_ERROR' });
-  }
-  const interval =
-    'type' in second && second.type === 'interval' ? second : null;
-  if (!interval && !dayDefault) {
-    throw new SQLError({ err: 'ER_PARSE_ERROR' });
-  }
-  const unit = interval ? interval.unit : 'day';
-  const amountExpr = interval ? interval.expr : second;
   const { timeZone } = state.session;
   const baseType = getExprMysqlType(dateExpr, state).type;
   const isTemporalBase = TEMPORAL_TYPES.includes(baseType);
@@ -248,6 +250,97 @@ function dateArithmeticHandler(
         timeZone,
         sign
       );
+      return isString ? convertString({ value: result, timeZone }) : result;
+    }
+  );
+}
+
+function dateArithmeticFromArgs(
+  expr: FunctionExpr,
+  state: CompileState,
+  sign: 1 | -1,
+  dayDefault: boolean
+): GetValueResult {
+  assertArgCount(expr, 2);
+  const [dateExpr, second] = expr.args.value;
+  if (second === undefined) {
+    throw new SQLError({ err: 'ER_PARSE_ERROR' });
+  }
+  const interval =
+    'type' in second && second.type === 'interval' ? second : null;
+  if (!interval && !dayDefault) {
+    throw new SQLError({ err: 'ER_PARSE_ERROR' });
+  }
+  const unit = interval ? interval.unit : 'day';
+  const amountExpr = interval ? interval.expr : second;
+  return dateArithmeticHandler(expr, state, sign, unit, amountExpr, dateExpr);
+}
+
+function timeOrDateTime(
+  value: MysqlValue,
+  timeZone: string
+): SQLTime | SQLDateTime | null {
+  if (value instanceof SQLTime) {
+    return value;
+  }
+  if (typeof value === 'string' && TIME_ONLY_PATTERN.test(value)) {
+    return convertTime({ value, timeZone });
+  }
+  return convertDateTime({ value, timeZone });
+}
+
+function clampedTime(seconds: number, decimals: number): SQLTime | null {
+  const magnitude = Math.min(Math.abs(seconds), MAX_TIME_SECONDS);
+  return createSQLTime({ time: Math.sign(seconds) * magnitude, decimals });
+}
+
+function addTimeHandler(
+  expr: FunctionExpr,
+  state: CompileState,
+  sign: 1 | -1
+): GetValueResult {
+  assertArgCount(expr, 2);
+  const { timeZone } = state.session;
+  const [baseExpr, amountExpr] = expr.args.value;
+  const isString = ['CHAR', 'VARCHAR'].includes(
+    getExprMysqlType(baseExpr, state).type
+  );
+  return compileOperands(
+    expr,
+    state,
+    [
+      { expr: baseExpr, convert: (value) => timeOrDateTime(value, timeZone) },
+      {
+        expr: amountExpr,
+        convert: (value) => convertTime({ value, timeZone }),
+      },
+    ],
+    ([base, amount]) => {
+      const shift = amount as SQLTime;
+      const decimals = Math.max(
+        (base as SQLTime | SQLDateTime).getDecimals(),
+        shift.getDecimals()
+      );
+      let result: MysqlValue;
+      if (base instanceof SQLTime) {
+        result = clampedTime(base.getTime() + shift.getTime() * sign, decimals);
+      } else {
+        const micros = Math.round(shift.getTime() * 1000000);
+        const interval = createSQLInterval(
+          micros,
+          'microsecond'
+        ) as SQLInterval;
+        const added = interval.add(
+          base as SQLDateTime,
+          timeZone,
+          sign
+        ) as SQLDateTime;
+        result = createSQLDateTime({
+          time: added.getTime(),
+          fraction: added.getFraction(),
+          decimals,
+        });
+      }
       return isString ? convertString({ value: result, timeZone }) : result;
     }
   );
@@ -410,13 +503,152 @@ function makeDateHandler(
   );
 }
 
+function strToDateHandler(
+  expr: FunctionExpr,
+  state: CompileState
+): GetValueResult {
+  assertArgCount(expr, 2);
+  const { timeZone } = state.session;
+  const [textExpr, formatExpr] = expr.args.value;
+  const failOnInvalid =
+    state.isWrite === true &&
+    state.session.strictMode &&
+    state.isIgnore !== true;
+  const literalFormat = strToDateLiteralFormat(formatExpr);
+  const literalTokens =
+    literalFormat === undefined
+      ? undefined
+      : tokenizeStrToDateFormat(literalFormat);
+  const isLiteral = literalTokens !== undefined;
+  return compileOperands(
+    expr,
+    state,
+    [
+      {
+        expr: textExpr,
+        convert: (value) => (value === null ? null : String(value)),
+      },
+      {
+        expr: formatExpr,
+        convert: (value) => (value === null ? null : String(value)),
+      },
+    ],
+    ([text, format]) => {
+      const tokens =
+        literalTokens === undefined
+          ? tokenizeStrToDateFormat(format as string)
+          : literalTokens;
+      const parsed =
+        tokens === null ? null : strToDateValue(text as string, tokens);
+      if (parsed === null) {
+        if (failOnInvalid) {
+          throw new SQLError({ err: 'ER_WRONG_VALUE_FOR_TYPE' });
+        }
+        return null;
+      }
+      const shape = strToDateShape(tokens as string[]);
+      if (!parsed.complete && failOnInvalid && shape.kind !== 'TIME') {
+        throw new SQLError({ err: 'ER_TRUNCATED_WRONG_VALUE' });
+      }
+      if (shape.kind === 'TIME' && !isLiteral) {
+        return null;
+      }
+      if (shape.kind === 'DATE' && isLiteral) {
+        return createSQLDate({ time: parsed.seconds, timeZone });
+      }
+      const decimals = shape.hasFraction || !isLiteral ? 6 : 0;
+      if (shape.kind === 'TIME') {
+        return createSQLTime({
+          time: parsed.seconds + parsed.fraction,
+          decimals,
+        });
+      }
+      return createSQLDateTime({
+        time: parsed.seconds,
+        fraction: parsed.fraction,
+        decimals,
+      });
+    }
+  );
+}
+
 export const DateCalcFunctions: Record<string, FunctionHandler> = {
   date_format: dateFormatHandler,
+  str_to_date: strToDateHandler,
   datediff: dateDiffHandler,
-  adddate: (expr, state) => dateArithmeticHandler(expr, state, 1, true),
-  date_add: (expr, state) => dateArithmeticHandler(expr, state, 1, false),
-  date_sub: (expr, state) => dateArithmeticHandler(expr, state, -1, false),
-  subdate: (expr, state) => dateArithmeticHandler(expr, state, -1, true),
+  adddate: (expr, state) => dateArithmeticFromArgs(expr, state, 1, true),
+  date_add: (expr, state) => dateArithmeticFromArgs(expr, state, 1, false),
+  date_sub: (expr, state) => dateArithmeticFromArgs(expr, state, -1, false),
+  subdate: (expr, state) => dateArithmeticFromArgs(expr, state, -1, true),
+  addtime: (expr, state) => addTimeHandler(expr, state, 1),
+  subtime: (expr, state) => addTimeHandler(expr, state, -1),
+  timediff: (expr, state) => {
+    assertArgCount(expr, 2);
+    const { timeZone } = state.session;
+    const [first, second] = expr.args.value;
+    return compileOperands(
+      expr,
+      state,
+      [
+        { expr: first, convert: (value) => timeOrDateTime(value, timeZone) },
+        { expr: second, convert: (value) => timeOrDateTime(value, timeZone) },
+      ],
+      ([a, b]) => {
+        const decimals = Math.max(
+          (a as SQLTime | SQLDateTime).getDecimals(),
+          (b as SQLTime | SQLDateTime).getDecimals()
+        );
+        if (a instanceof SQLTime && b instanceof SQLTime) {
+          return clampedTime(a.getTime() - b.getTime(), decimals);
+        }
+        if (a instanceof SQLDateTime && b instanceof SQLDateTime) {
+          const micros = wallMicros(a, timeZone) - wallMicros(b, timeZone);
+          return clampedTime(Number(micros) / 1000000, decimals);
+        }
+        return null;
+      }
+    );
+  },
+  timestampadd: (expr, state) => {
+    assertArgCount(expr, 3);
+    const unitNode = expr.args.value[0] as { type?: string; value?: unknown };
+    if (unitNode.type !== 'origin') {
+      throw new SQLError({ err: 'ER_PARSE_ERROR' });
+    }
+    const [, amountExpr, dateExpr] = expr.args.value;
+    return dateArithmeticHandler(
+      expr,
+      state,
+      1,
+      String(unitNode.value).toLowerCase(),
+      amountExpr,
+      dateExpr
+    );
+  },
+  timestamp: (expr, state) => {
+    assertArgCount(expr, 1, 2);
+    const { timeZone } = state.session;
+    const [dateExpr, timeExpr] = expr.args.value;
+    const operands: Operand[] = [dateOperand(dateExpr, timeZone)];
+    if (timeExpr !== undefined) {
+      operands.push({
+        expr: timeExpr,
+        convert: (value) => convertTime({ value, timeZone }),
+      });
+    }
+    return compileOperands(expr, state, operands, (values) => {
+      const datetime = values[0] as SQLDateTime;
+      if (values.length === 1) {
+        return datetime;
+      }
+      const time = values[1] as SQLTime;
+      return createSQLDateTime({
+        time: datetime.getTime() + time.getTime(),
+        fraction: datetime.getFraction() + time.getFraction(),
+        decimals: Math.max(datetime.getDecimals(), time.getDecimals()),
+      });
+    });
+  },
   timestampdiff: timestampDiffHandler,
   dayname: (expr, state) => dateNameHandler(expr, state, '%W'),
   monthname: (expr, state) => dateNameHandler(expr, state, '%M'),

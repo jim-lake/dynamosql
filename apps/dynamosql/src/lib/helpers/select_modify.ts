@@ -4,7 +4,7 @@ import { SQLError } from '../../error';
 import { getEngine } from '../schema_manager';
 import { internalQuery } from '../select_handler';
 
-import type { EngineValue } from '../engine';
+import type { EngineValue, TableInfoMap } from '../engine';
 import type { HandlerParams, SourceRowResult } from '../handler_types';
 import type { RequestInfo } from './column_ref_helper';
 import type { Select, Delete, From, Update } from 'node-sql-parser/build/mysql';
@@ -23,16 +23,21 @@ type SourceRowOrMap = SourceRowResult | Map<EngineValue, SourceRowResult>;
 
 export type SelectModifyAST = Select | Update | Delete;
 
+export interface RunSelectResult {
+  result_list: SelectResultItem[];
+  tableInfoMap: TableInfoMap;
+}
+
 export async function runSelect(
   params: HandlerParams<SelectModifyAST> & RequestInfo
-): Promise<SelectResultItem[]> {
+): Promise<RunSelectResult> {
   const { dynamodb, session, signal, ast, requestSets, columnRefMap } = params;
   const result_list: SelectResultItem[] = [];
 
   const from_list = ast.type === 'update' ? ast.table : ast.from;
 
   if (!from_list || !Array.isArray(from_list)) {
-    return result_list;
+    return { result_list, tableInfoMap: new Map() };
   }
 
   // Get table info for all tables
@@ -73,7 +78,7 @@ export async function runSelect(
     columnRefMap,
   };
 
-  const { row_list } = await internalQuery(opts);
+  const { row_list, state } = await internalQuery(opts);
 
   for (const object of from_list) {
     const key_list = keyListMap.get(object)?.slice() ?? [];
@@ -113,7 +118,7 @@ export async function runSelect(
     });
   }
 
-  return result_list;
+  return { result_list, tableInfoMap: state.tableInfoMap ?? new Map() };
 }
 function isTwoElementTuple(
   keys: [EngineValue] | [EngineValue, EngineValue]

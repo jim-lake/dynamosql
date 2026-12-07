@@ -1,0 +1,36 @@
+-- Shift operator tests: << >>
+SELECT 1 << 3 AS static_left;
+SELECT 16 >> 2 AS static_right;
+SELECT 1 << 63 AS static_left_high_bit;
+SELECT 18446744073709551615 >> 63 AS static_right_uint64_max;
+SELECT 1 << 64 AS static_left_64;
+SELECT 1 >> 64 AS static_right_64;
+SELECT 1 << 100 AS static_left_big;
+SELECT 255 >> 100 AS static_right_big;
+SELECT 1 << -1 AS static_left_neg_count;
+SELECT 16 >> -2 AS static_right_neg_count;
+SELECT -1 << 1 AS static_left_neg_value;
+SELECT -16 >> 2 AS static_right_neg_value;
+SELECT 1 << 0 AS static_left_zero;
+SELECT 2.5 << 1 AS static_left_decimal;
+SELECT 7.5e0 >> 1 AS static_right_double;
+SELECT '8' >> 1 AS static_right_string;
+SELECT 1 << NULL AS static_left_null_count;
+SELECT NULL >> 1 AS static_right_null_value;
+
+CREATE DATABASE IF NOT EXISTS op_shift_cols;
+CREATE TEMPORARY TABLE op_shift_cols.probe (id INT PRIMARY KEY, i INT, u BIGINT UNSIGNED, d DECIMAL(10,2), x DOUBLE, s VARCHAR(20), sh INT);
+INSERT INTO op_shift_cols.probe VALUES (1, 6, 18446744073709551615, 2.50, 2.5, '8', 3), (2, -1, 1, -2.50, -3.5, '-2', 64), (3, 0, 0, NULL, NULL, NULL, -1);
+SELECT id, i << 2 AS col_left_static FROM op_shift_cols.probe ORDER BY id;
+SELECT id, 1 << sh AS static_left_col_count FROM op_shift_cols.probe ORDER BY id;
+SELECT id, i >> sh AS col_right_col_count FROM op_shift_cols.probe ORDER BY id;
+SELECT id, u >> 1 AS unsigned_right_static FROM op_shift_cols.probe ORDER BY id;
+SELECT id, u << 1 AS unsigned_left_static FROM op_shift_cols.probe ORDER BY id;
+SELECT id, d << 1 AS dec_left_static, 1 >> d AS static_right_dec FROM op_shift_cols.probe ORDER BY id;
+SELECT id, x >> 1 AS dbl_right_static FROM op_shift_cols.probe ORDER BY id;
+SELECT id, s << 1 AS str_left_static FROM op_shift_cols.probe ORDER BY id;
+SELECT id, i << NULL AS col_left_null FROM op_shift_cols.probe ORDER BY id;
+SELECT id, IF(id = 1, 1, 18446744073709551615 << NULL) AS unselected_arm FROM op_shift_cols.probe ORDER BY id;
+SELECT SUM(i << 1) AS sum_agg FROM op_shift_cols.probe;
+SELECT id, SUM(i >> 1) OVER () AS sum_window FROM op_shift_cols.probe ORDER BY id;
+DROP TEMPORARY TABLE op_shift_cols.probe;

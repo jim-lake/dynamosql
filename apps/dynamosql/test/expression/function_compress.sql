@@ -1,0 +1,22 @@
+-- COMPRESS, UNCOMPRESS and UNCOMPRESSED_LENGTH tests
+SELECT HEX(COMPRESS('a')) AS compress_a;
+SELECT HEX(COMPRESS('')) AS compress_empty;
+SELECT COMPRESS(NULL) AS compress_null;
+SELECT HEX(UNCOMPRESS(COMPRESS('hello'))) AS uncompress_roundtrip;
+SELECT HEX(UNCOMPRESS(COMPRESS(''))) AS uncompress_empty_roundtrip;
+SELECT UNCOMPRESS(NULL) AS uncompress_null;
+SELECT UNCOMPRESS('') AS uncompress_empty;
+SELECT UNCOMPRESS('abc') AS uncompress_invalid;
+SELECT UNCOMPRESSED_LENGTH(COMPRESS('hello')) AS ul_roundtrip;
+SELECT UNCOMPRESSED_LENGTH('abc') AS ul_short;
+SELECT UNCOMPRESSED_LENGTH('') AS ul_empty;
+SELECT UNCOMPRESSED_LENGTH(NULL) AS ul_null;
+SELECT UNCOMPRESSED_LENGTH(UNHEX('0A0000007881FF')) AS ul_header;
+SELECT LENGTH(HEX(COMPRESS(REPEAT('x', 1000)))) < 2000 AS compress_shrinks;
+
+CREATE DATABASE IF NOT EXISTS fn_compress;
+CREATE TEMPORARY TABLE fn_compress.probe (id INT PRIMARY KEY, s VARCHAR(64));
+INSERT INTO fn_compress.probe VALUES (1, 'alpha'), (2, NULL);
+SELECT id, UNCOMPRESS(COMPRESS(s)) AS roundtrip FROM fn_compress.probe ORDER BY id;
+SELECT id, UNCOMPRESSED_LENGTH(COMPRESS(s)) AS len FROM fn_compress.probe ORDER BY id;
+DROP TEMPORARY TABLE fn_compress.probe;

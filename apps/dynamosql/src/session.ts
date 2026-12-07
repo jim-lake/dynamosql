@@ -90,6 +90,7 @@ export class Session extends SQLMode implements PoolConnection {
   private readonly _defaultStorageEngine = 'MEMORY';
   private _insertId = 0n;
   private _lastInsertId = 0n;
+  private _rowCount = 0;
 
   public get collationConnection() {
     return this._collationConnection;
@@ -105,6 +106,12 @@ export class Session extends SQLMode implements PoolConnection {
   }
   public get lastInsertId() {
     return this._lastInsertId;
+  }
+  public get rowCount() {
+    return this._rowCount;
+  }
+  public setRowCount(value: number) {
+    this._rowCount = value;
   }
   public get insertId() {
     return this._insertId;

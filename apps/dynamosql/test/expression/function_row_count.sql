@@ -1,0 +1,18 @@
+CREATE DATABASE IF NOT EXISTS fn_row_count;
+USE fn_row_count;
+SELECT ROW_COUNT() AS fresh_count;
+SELECT 1 AS first_select;
+SELECT ROW_COUNT() AS after_select;
+SET @row_count_var = 1;
+SELECT ROW_COUNT() AS after_set;
+CREATE TEMPORARY TABLE row_count_tmp (id INT);
+SELECT ROW_COUNT() AS after_create;
+INSERT INTO row_count_tmp VALUES (1), (2), (3);
+SELECT ROW_COUNT() AS after_insert;
+UPDATE row_count_tmp SET id = id + 10;
+SELECT ROW_COUNT() AS after_update;
+DELETE FROM row_count_tmp WHERE id > 11;
+SELECT ROW_COUNT() AS after_delete;
+DROP TEMPORARY TABLE row_count_tmp;
+SELECT ROW_COUNT() AS after_drop;
+SELECT ROW_COUNT() + 1 AS row_count_arithmetic;

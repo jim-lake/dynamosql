@@ -8,7 +8,7 @@ import {
 import { getExprMysqlType } from '../mysql_type';
 
 import { getValue } from './get_value';
-import { numericOperandValue } from './leaf_values';
+import { bitIntegerConverter, numericOperandValue } from './leaf_values';
 
 import type { MysqlValue } from '../../types/value_type';
 import type { GetValueResult } from '../evaluate';
@@ -130,6 +130,29 @@ function negateHandler(expr: Unary, state: CompileState): GetValueResult {
   return { kind: 'row', func: (runState, row) => negate(func(runState, row)) };
 }
 
+function bitwiseInvertHandler(
+  expr: Unary,
+  state: CompileState
+): GetValueResult {
+  const convert = bitIntegerConverter(getExprMysqlType(expr.expr, state).type);
+  const operand = numericOperandValue(expr.expr, state);
+  if (operand.kind === 'static') {
+    const value = convert(operand.value);
+    return {
+      kind: 'static',
+      value: value === null ? null : BigInt.asUintN(64, ~value),
+    };
+  }
+  const { func } = operand;
+  return {
+    kind: 'row',
+    func: (runState, row) => {
+      const value = convert(func(runState, row));
+      return value === null ? null : BigInt.asUintN(64, ~value);
+    },
+  };
+}
+
 export function unaryHandler(expr: Unary, state: CompileState): GetValueResult {
   switch (String(expr.operator).toUpperCase()) {
     case 'NOT':
@@ -139,6 +162,8 @@ export function unaryHandler(expr: Unary, state: CompileState): GetValueResult {
       return negateHandler(expr, state);
     case '+':
       return getValue(expr.expr, state);
+    case '~':
+      return bitwiseInvertHandler(expr, state);
     default:
       throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }

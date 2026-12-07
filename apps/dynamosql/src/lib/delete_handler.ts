@@ -82,7 +82,7 @@ async function _multipleDelete(
   let affectedRows = 0;
 
   // Get rows to delete
-  const result_list = await runSelect(params);
+  const { result_list } = await runSelect(params);
 
   const from_list: {
     database: string;

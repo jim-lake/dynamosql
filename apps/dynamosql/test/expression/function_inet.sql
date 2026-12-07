@@ -22,3 +22,9 @@ SELECT INET_NTOA(4294967296) AS inet_ntoa_overflow;
 -- Round trip tests
 SELECT INET_NTOA(INET_ATON('192.168.1.1')) AS inet_roundtrip;
 SELECT INET_ATON(INET_NTOA(3232235777)) AS inet_roundtrip2;
+
+CREATE DATABASE IF NOT EXISTS fn_inet_cols;
+CREATE TEMPORARY TABLE fn_inet_cols.probe (id INT PRIMARY KEY, addr VARCHAR(64));
+INSERT INTO fn_inet_cols.probe VALUES (1, '192.168.1.1'), (2, '0.0.0.1'), (3, NULL), (4, '1.2.3.4.5'), (5, '10.1');
+SELECT id, INET_ATON(addr) AS n FROM fn_inet_cols.probe ORDER BY id;
+DROP TEMPORARY TABLE fn_inet_cols.probe;

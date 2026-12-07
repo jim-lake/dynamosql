@@ -261,6 +261,7 @@ export function _getExprCollation(
     case 'bigint':
     case 'bool':
     case 'unary_expr':
+    case 'extract':
       return NUMERIC;
     case 'null':
     case 'origin':

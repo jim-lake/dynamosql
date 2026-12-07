@@ -1,3 +1,4 @@
+import { FAMILY_BY_MYSQL_TYPE } from '../../../constants/mysql_type';
 import { MAX_PACKET_BYTES } from '../../../constants/string_limits';
 import { SQLError } from '../../../error';
 import { assertArgCount } from '../../helpers/arg_count';
@@ -100,10 +101,22 @@ function lengthHandler(
   state: CompileState
 ): GetValueResult {
   assertArgCount(expr, 1);
+  const operand = expr.args.value[0];
+  if (
+    FAMILY_BY_MYSQL_TYPE[getExprMysqlType(operand, state).type] === 'binary'
+  ) {
+    return compileOperands(
+      expr,
+      state,
+      [{ expr: operand, convert: (value) => value }],
+      ([value]) =>
+        Buffer.isBuffer(value) ? value.length : Buffer.byteLength(String(value))
+    );
+  }
   return compileOperands(
     expr,
     state,
-    [stringOperand(expr.args.value[0], state)],
+    [stringOperand(operand, state)],
     (values) => Buffer.byteLength(String(values[0]), 'utf8')
   );
 }

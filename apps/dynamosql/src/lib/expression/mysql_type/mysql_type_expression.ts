@@ -24,6 +24,7 @@ import type {
   Case,
   Cast,
   ColumnRef,
+  ExtractFunc,
   Function as FunctionExpr,
   Interval,
   Var,
@@ -125,6 +126,28 @@ export interface CastTarget {
   scale?: number;
 }
 
+const EXTRACT_LENGTH: Record<string, number> = {
+  microsecond: 7,
+  second: 3,
+  minute: 3,
+  hour: 4,
+  day: 3,
+  week: 3,
+  month: 3,
+  quarter: 2,
+  year: 5,
+  second_microsecond: 9,
+  minute_microsecond: 11,
+  minute_second: 5,
+  hour_microsecond: 14,
+  hour_second: 8,
+  hour_minute: 6,
+  day_second: 13,
+  day_minute: 11,
+  day_hour: 9,
+  year_month: 7,
+};
+
 export function getExprMysqlType(
   expr: unknown,
   state: EvaluationState
@@ -201,6 +224,8 @@ const PROPAGATING_FUNCTIONS: ReadonlySet<string> = new Set([
   'ascii',
   'ord',
   'instr',
+  'regexp_like',
+  'regexp_instr',
   'locate',
   'position',
   'strcmp',
@@ -252,6 +277,10 @@ const PROPAGATING_OPERATORS: ReadonlySet<string> = new Set([
   '>=',
   'LIKE',
   'NOT LIKE',
+  'REGEXP',
+  'RLIKE',
+  'NOT REGEXP',
+  'NOT RLIKE',
   'IN',
   'NOT IN',
   'AND',
@@ -420,6 +449,13 @@ function _exprMysqlType(
       };
     case 'binary_expr':
       return _binaryMysqlType(expr as Binary, state);
+    case 'extract': {
+      const length =
+        EXTRACT_LENGTH[(expr as ExtractFunc).args.field.toLowerCase()];
+      return length === undefined
+        ? { type: 'BIGINT' }
+        : { type: 'BIGINT', length };
+    }
     case 'unary_expr': {
       const { operator, expr: operand } = expr as {
         operator?: string;
@@ -427,6 +463,9 @@ function _exprMysqlType(
       };
       if (operator === 'NOT' || operator === '!') {
         return integerInfo(1);
+      }
+      if (operator === '~') {
+        return { type: 'BIGINT', length: 21, unsigned: true };
       }
       const info = getExprMysqlType(operand, state);
       if (operator !== '-') {
@@ -878,6 +917,11 @@ const BOOLEAN_OPERATORS: ReadonlySet<string> = new Set([
   '<=>',
   'LIKE',
   'NOT LIKE',
+  'REGEXP',
+  'RLIKE',
+  'NOT REGEXP',
+  'NOT RLIKE',
+  'SOUNDS LIKE',
   'IN',
   'NOT IN',
   'BETWEEN',

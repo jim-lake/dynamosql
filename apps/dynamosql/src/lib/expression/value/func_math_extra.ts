@@ -74,6 +74,83 @@ function convertConv(args: MysqlValue[], timeZone: string): string | null {
   return sign + digits.toString(Math.abs(toBase)).toUpperCase();
 }
 
+interface FormatUnit {
+  label: string;
+  scale: number;
+}
+
+interface FormatUnits {
+  units: FormatUnit[];
+  width: number;
+}
+
+function formatScaled(num: number, { units, width }: FormatUnits): string {
+  const magnitude = Math.max(Math.abs(num), 1);
+  let label = '';
+  let scale = 1;
+  for (const unit of units) {
+    if (unit.scale <= magnitude) {
+      ({ label, scale } = unit);
+    }
+  }
+  if (scale === 1) {
+    return `${String(Math.trunc(num)).padStart(width)} ${label}`;
+  }
+  return `${(num / scale).toFixed(2)} ${label}`;
+}
+
+function formatOperandValue(
+  value: MysqlValue | undefined,
+  units: FormatUnits
+): string | null {
+  const num = convertNum(value);
+  return num === null ? null : formatScaled(num, units);
+}
+
+function compileFormatScaled(
+  expr: FunctionExpr,
+  state: CompileState,
+  units: FormatUnits
+): GetValueResult {
+  assertArgCount(expr, 1);
+  const operand = getValue(expr.args.value[0], state);
+  if (operand.kind === 'static') {
+    return { kind: 'static', value: formatOperandValue(operand.value, units) };
+  }
+  return {
+    kind: 'row',
+    func: (runState, row) =>
+      formatOperandValue(operand.func(runState, row), units),
+  };
+}
+
+const BYTE_UNITS: FormatUnits = {
+  units: [
+    { label: 'bytes', scale: 1 },
+    { label: 'KiB', scale: 1024 },
+    { label: 'MiB', scale: 1024 ** 2 },
+    { label: 'GiB', scale: 1024 ** 3 },
+    { label: 'TiB', scale: 1024 ** 4 },
+    { label: 'PiB', scale: 1024 ** 5 },
+    { label: 'EiB', scale: 1024 ** 6 },
+  ],
+  width: 4,
+};
+
+const PICO_TIME_UNITS: FormatUnits = {
+  units: [
+    { label: 'ps', scale: 1 },
+    { label: 'ns', scale: 1e3 },
+    { label: 'us', scale: 1e6 },
+    { label: 'ms', scale: 1e9 },
+    { label: 's', scale: 1e12 },
+    { label: 'min', scale: 6e13 },
+    { label: 'h', scale: 3.6e15 },
+    { label: 'd', scale: 8.64e16 },
+  ],
+  width: 3,
+};
+
 function compileConv(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 3);
   const { timeZone } = state.session;
@@ -161,4 +238,7 @@ function compileRand(expr: FunctionExpr, state: CompileState): GetValueResult {
 export const MathExtraFunctions: Record<string, FunctionHandler> = {
   conv: compileConv,
   rand: compileRand,
+  format_bytes: (expr, state) => compileFormatScaled(expr, state, BYTE_UNITS),
+  format_pico_time: (expr, state) =>
+    compileFormatScaled(expr, state, PICO_TIME_UNITS),
 };

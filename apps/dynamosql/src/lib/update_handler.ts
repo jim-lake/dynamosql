@@ -81,7 +81,7 @@ async function _multipleUpdate(
   let changedRows = 0;
 
   // Get rows to update
-  const result_list = await runSelect(params);
+  const { result_list, tableInfoMap } = await runSelect(params);
 
   const updateListMap = new Map<
     From,
@@ -103,6 +103,7 @@ async function _multipleUpdate(
             session,
             signal,
             columnRefMap,
+            tableInfoMap,
             isWrite: true,
             isIgnore: Boolean(ast.ignore),
           },

@@ -156,6 +156,8 @@ const ERROR_MAP: Record<string, ErrorMapEntry> = {
   ER_TRUNCATED_WRONG_VALUE_FOR_FIELD: {
     code: 'ER_TRUNCATED_WRONG_VALUE_FOR_FIELD',
   },
+  ER_TRUNCATED_WRONG_VALUE: { code: 'ER_TRUNCATED_WRONG_VALUE' },
+  ER_WRONG_VALUE_FOR_TYPE: { code: 'ER_WRONG_VALUE_FOR_TYPE' },
   ER_WARN_DATA_OUT_OF_RANGE: { code: 'ER_WARN_DATA_OUT_OF_RANGE' },
   WARN_DATA_TRUNCATED: { code: 'WARN_DATA_TRUNCATED' },
   ER_DATA_TOO_LONG: { code: 'ER_DATA_TOO_LONG' },
@@ -280,6 +282,10 @@ const ERROR_MAP: Record<string, ErrorMapEntry> = {
     code: 'ER_WRONG_ARGUMENTS',
     sqlMessage: errStr`Incorrect arguments to ${0}`,
   },
+  ER_RESERVED_SYNTAX: {
+    code: 'ER_RESERVED_SYNTAX',
+    sqlMessage: errStr`The '${0}' syntax is reserved for purposes internal to the MySQL server`,
+  },
   ER_JSON_DOCUMENT_NULL_KEY: {
     code: 'ER_JSON_DOCUMENT_NULL_KEY',
     sqlMessage: 'JSON documents may not contain NULL member names.',
@@ -291,6 +297,43 @@ const ERROR_MAP: Record<string, ErrorMapEntry> = {
   ER_INCORRECT_TYPE: {
     code: 'ER_INCORRECT_TYPE',
     sqlMessage: errStr`Incorrect type for argument ${0} in function ${1}.`,
+  },
+  ER_REGEXP_MISMATCHED_PAREN: {
+    code: 'ER_REGEXP_MISMATCHED_PAREN',
+    sqlMessage: 'Mismatched parenthesis in regular expression.',
+  },
+  ER_REGEXP_BAD_ESCAPE_SEQUENCE: {
+    code: 'ER_REGEXP_BAD_ESCAPE_SEQUENCE',
+    sqlMessage: 'Unrecognized escape sequence in regular expression.',
+  },
+  ER_REGEXP_MAX_LT_MIN: {
+    code: 'ER_REGEXP_MAX_LT_MIN',
+    sqlMessage: 'The maximum is less than the minumum in a {min,max} interval.',
+  },
+  ER_REGEXP_MISSING_CLOSE_BRACKET: {
+    code: 'ER_REGEXP_MISSING_CLOSE_BRACKET',
+    sqlMessage:
+      'The regular expression contains an unclosed bracket expression.',
+  },
+  ER_REGEXP_RULE_SYNTAX: {
+    code: 'ER_REGEXP_RULE_SYNTAX',
+    sqlMessage: 'Syntax error in regular expression.',
+  },
+  ER_REGEXP_ILLEGAL_ARGUMENT: {
+    code: 'ER_REGEXP_ILLEGAL_ARGUMENT',
+    sqlMessage: 'Illegal argument to a regular expression.',
+  },
+  ER_REGEXP_INDEX_OUTOFBOUNDS_ERROR: {
+    code: 'ER_REGEXP_INDEX_OUTOFBOUNDS_ERROR',
+    sqlMessage: 'Index out of bounds in regular expression search.',
+  },
+  ER_REGEXP_INVALID_CAPTURE_GROUP_NAME: {
+    code: 'ER_REGEXP_INVALID_CAPTURE_GROUP_NAME',
+    sqlMessage: 'A capture group has an invalid name.',
+  },
+  ER_WRONG_PARAMETERS_TO_NATIVE_FCT: {
+    code: 'ER_WRONG_PARAMETERS_TO_NATIVE_FCT',
+    sqlMessage: errStr`Incorrect parameters in the call to native function '${0}'`,
   },
 };
 

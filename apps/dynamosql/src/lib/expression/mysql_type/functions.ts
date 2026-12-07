@@ -26,6 +26,11 @@ import {
   widestIntegerType,
 } from '../../helpers/merge_types';
 import { isParsableDateTimeString } from '../../helpers/sql_conversion';
+import {
+  strToDateLiteralFormat,
+  strToDateShape,
+  tokenizeStrToDateFormat,
+} from '../../helpers/str_to_date';
 
 import {
   binaryLiteralAsNumber,
@@ -463,7 +468,10 @@ const DATE_ARITHMETIC_CHAR: MysqlTypeInfo = {
   wireType: 'CHAR',
 };
 
-function temporalArgumentScale(arg: unknown, state: EvaluationState): number {
+export function temporalArgumentScale(
+  arg: unknown,
+  state: EvaluationState
+): number {
   const literal = arg as { type?: string; value?: unknown } | undefined;
   if (
     literal?.type === 'single_quote_string' ||
@@ -505,6 +513,38 @@ function dateArithmeticRule(
         )
       : null;
   return !result || result.type === 'CHAR' ? DATE_ARITHMETIC_CHAR : result;
+}
+
+function maxTemporalScale(args: unknown[], state: EvaluationState): number {
+  return Math.max(...args.map((arg) => temporalArgumentScale(arg, state)));
+}
+
+function addTimeRule(args: unknown[], state: EvaluationState): MysqlTypeInfo {
+  if (isNullLiteral(args[0])) {
+    return DATE_ARITHMETIC_CHAR;
+  }
+  const scale = maxTemporalScale(args, state);
+  const base = getExprMysqlType(args[0], state).type;
+  if (base === 'TIME') {
+    return { type: 'TIME', scale };
+  }
+  if (base === 'DATE' || base === 'DATETIME' || base === 'TIMESTAMP') {
+    return { type: 'DATETIME', scale };
+  }
+  return DATE_ARITHMETIC_CHAR;
+}
+
+function timestampAddRule(
+  args: unknown[],
+  state: EvaluationState
+): MysqlTypeInfo | null {
+  const unit = args[0] as { value?: unknown };
+  const interval = {
+    type: 'interval',
+    expr: args[1],
+    unit: String(unit.value).toLowerCase(),
+  } as Interval;
+  return dateArithmeticRule([args[2], interval], state);
 }
 
 const BLOB_TEXT_TYPES: ReadonlySet<MysqlType> = new Set<MysqlType>([
@@ -631,6 +671,65 @@ function dateFormatRule(
   return { type: 'VARCHAR', length: chars * 4 };
 }
 
+const TIME_FORMAT_WIDTHS: Record<string, number> = {
+  H: 7,
+  k: 7,
+  f: 6,
+  r: 11,
+  T: 8,
+  Y: 4,
+  h: 2,
+  I: 2,
+  l: 2,
+  i: 2,
+  s: 2,
+  S: 2,
+  p: 2,
+  y: 2,
+  m: 2,
+  c: 2,
+  d: 2,
+  e: 2,
+};
+
+function strToDateRule(args: unknown[]): MysqlTypeInfo {
+  const format = strToDateLiteralFormat(args[1]);
+  const tokens = format === undefined ? null : tokenizeStrToDateFormat(format);
+  if (tokens === null) {
+    return { type: 'DATETIME', scale: 6 };
+  }
+  const shape = strToDateShape(tokens);
+  if (shape.kind === 'DATE') {
+    return { type: 'DATE' };
+  }
+  if (shape.kind === 'TIME') {
+    return { type: 'TIME', scale: shape.hasFraction ? 6 : 0 };
+  }
+  return { type: 'DATETIME', scale: shape.hasFraction ? 6 : 0 };
+}
+
+function timeFormatRule(args: unknown[]): MysqlTypeInfo {
+  const format = args[1] as { type?: string; value?: unknown } | undefined;
+  if (
+    format?.type !== 'single_quote_string' &&
+    format?.type !== 'double_quote_string'
+  ) {
+    return returnsVarchar();
+  }
+  const text = String(format.value ?? '');
+  let chars = 0;
+  for (let i = 0; i < text.length; i++) {
+    const spec = text[i] === '%' ? text[i + 1] : undefined;
+    if (spec === undefined) {
+      chars++;
+    } else {
+      chars += TIME_FORMAT_WIDTHS[spec] ?? 1;
+      i++;
+    }
+  }
+  return { type: 'VARCHAR', length: chars };
+}
+
 function concatRule(
   args: unknown[],
   state: EvaluationState,
@@ -693,6 +792,17 @@ export const functionRules: Record<string, FunctionRule> = {
   date_sub: dateArithmeticRule,
   adddate: dateArithmeticRule,
   subdate: dateArithmeticRule,
+  addtime: addTimeRule,
+  subtime: addTimeRule,
+  timediff: (args, state) => ({
+    type: 'TIME',
+    scale: maxTemporalScale(args, state),
+  }),
+  timestamp: (args, state) => ({
+    type: 'DATETIME',
+    scale: maxTemporalScale(args, state),
+  }),
+  timestampadd: timestampAddRule,
   time: (args, state) => {
     return { type: 'TIME', scale: temporalArgumentScale(args[0], state) };
   },
@@ -730,10 +840,17 @@ export const functionRules: Record<string, FunctionRule> = {
   crc32: bigintRule(10),
   find_in_set: bigintRule(3),
   field: bigintRule(3),
+  interval: bigintRule(2),
   inet_aton: unsignedBigintRule(21),
   is_uuid: bigintRule(1),
+  regexp_like: bigintRule(1),
+  regexp_instr: bigintRule(21),
+  regexp_substr: sameLengthVarchar,
+  regexp_replace: () => ({ type: 'LONGTEXT', length: 67108864 }),
   to_days: bigintRule(8),
   to_seconds: bigintRule(21),
+  period_add: bigintRule(21),
+  period_diff: bigintRule(21),
   time_to_sec: bigintRule(10),
   sleep: bigintRule(21),
   makedate: () => ({ type: 'DATE' }),
@@ -897,6 +1014,14 @@ export const functionRules: Record<string, FunctionRule> = {
   schema: identifierVarchar,
   user: userVarchar,
   current_user: userVarchar,
+  current_role: () => ({
+    type: 'LONGTEXT',
+    length: MAX_LONGBLOB_BYTES,
+    wireType: 'LONGTEXT',
+  }),
+  last_insert_id: unsignedBigintRule(21),
+  row_count: bigintRule(21),
+  benchmark: bigintRule(1),
   session_user: userVarchar,
   system_user: userVarchar,
   unhex: (args, state) => {
@@ -926,6 +1051,12 @@ export const functionRules: Record<string, FunctionRule> = {
   position: bigintRule(11),
   mid: (args, state) => substringRule(args, state, 2),
   date_format: dateFormatRule,
+  time_format: timeFormatRule,
+  convert_tz: (args, state) => ({
+    type: 'DATETIME',
+    scale: temporalArgumentScale(args[0], state),
+  }),
+  str_to_date: strToDateRule,
   from_unixtime: (args, state) => {
     if (args.length > 1) {
       return dateFormatRule(args, state);
@@ -1027,6 +1158,7 @@ export const functionRules: Record<string, FunctionRule> = {
   ifnull: ifnullRule,
   coalesce: coalesceRule,
   any_value: (args, state) => getExprMysqlType(args[0], state),
+  name_const: (args, state) => getExprMysqlType(args[1], state),
   nullif: (args, state) => {
     if (isNullLiteral(args[0])) {
       return { type: 'NULL' };

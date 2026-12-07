@@ -1,0 +1,11 @@
+SELECT HEX(AES_ENCRYPT('text', 'key')) AS aes_enc;
+SELECT AES_DECRYPT(AES_ENCRYPT('text', 'key'), 'key') AS aes_roundtrip;
+SELECT HEX(AES_DECRYPT(AES_ENCRYPT('text', 'key'), 'key')) AS aes_roundtrip_hex;
+SELECT AES_DECRYPT(AES_ENCRYPT('text', 'key'), 'wrong') AS aes_wrong_key;
+SELECT AES_ENCRYPT(NULL, 'k') AS aes_enc_null_data;
+SELECT AES_ENCRYPT('x', NULL) AS aes_enc_null_key;
+SELECT AES_DECRYPT(NULL, 'k') AS aes_dec_null_data;
+SELECT HEX(AES_ENCRYPT('text', 'key', 'iviviviviviviviv')) AS aes_iv_ignored;
+SELECT HEX(AES_ENCRYPT('', 'key')) AS aes_enc_empty;
+SELECT HEX(AES_DECRYPT(UNHEX('00'), 'key')) AS aes_bad_data;
+SELECT HEX(AES_ENCRYPT('a very long key test string here', 'a much longer key than sixteen bytes')) AS aes_long_key;

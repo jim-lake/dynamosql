@@ -1,9 +1,13 @@
+import {
+  FAMILY_BY_MYSQL_TYPE,
+  INTEGER_FAMILIES,
+} from '../../../constants/mysql_type';
 import { SQLError } from '../../../error';
 import { assertArgCount } from '../../helpers/arg_count';
 import {
   convertNum,
+  convertString,
   convertTime,
-  getDecimals,
 } from '../../helpers/sql_conversion';
 import { offsetAtTime } from '../../helpers/timezone';
 import { createSQLTime } from '../../types/sql_time';
@@ -97,6 +101,93 @@ function hourHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
   );
 }
 
+const TIME_FORMAT_DATE_ONLY = new Set([
+  'W',
+  'a',
+  'b',
+  'M',
+  'D',
+  'x',
+  'X',
+  'j',
+  'U',
+  'u',
+  'V',
+  'v',
+  'w',
+]);
+
+function timeFormatHandler(
+  expr: FunctionExpr,
+  state: CompileState
+): GetValueResult {
+  assertArgCount(expr, 2);
+  return compileOperands(
+    expr,
+    state,
+    [
+      timeOperand(expr.args.value[0], state),
+      {
+        expr: expr.args.value[1],
+        convert: (value) =>
+          convertString({ value, timeZone: state.session.timeZone }),
+      },
+    ],
+    ([time, format]) => {
+      const seconds = Math.abs((time as SQLTime).getTime());
+      const hours = Math.floor(seconds / 3600);
+      const minutes = Math.floor((seconds % 3600) / 60);
+      const secs = Math.floor(seconds % 60);
+      const micros = Math.round((seconds % 1) * 1e6);
+      const hour12 = hours % 12 || 12;
+      const meridiem = hours % 24 < 12 ? 'AM' : 'PM';
+      const hh = String(hours).padStart(2, '0');
+      const hh12 = String(hour12).padStart(2, '0');
+      const mm = String(minutes).padStart(2, '0');
+      const ss = String(secs).padStart(2, '0');
+      const parts: Record<string, string> = {
+        H: hh,
+        k: String(hours),
+        h: hh12,
+        I: hh12,
+        l: String(hour12),
+        i: mm,
+        s: ss,
+        S: ss,
+        f: String(micros).padStart(6, '0'),
+        p: meridiem,
+        r: `${hh12}:${mm}:${ss} ${meridiem}`,
+        T: `${hh}:${mm}:${ss}`,
+        Y: '0000',
+        y: '00',
+        m: '00',
+        c: '0',
+        d: '00',
+        e: '0',
+        '%': '%',
+      };
+      const text = String(format);
+      if (text === '') {
+        return null;
+      }
+      let result = (time as SQLTime).getTime() < 0 ? '-' : '';
+      for (let i = 0; i < text.length; i++) {
+        if (text[i] !== '%' || i + 1 >= text.length) {
+          result += text[i];
+        } else {
+          i++;
+          const spec = text[i] ?? '';
+          if (TIME_FORMAT_DATE_ONLY.has(spec)) {
+            return null;
+          }
+          result += parts[spec] ?? spec;
+        }
+      }
+      return result;
+    }
+  );
+}
+
 function minuteHandler(
   expr: FunctionExpr,
   state: CompileState
@@ -160,11 +251,21 @@ function timeToSecHandler(
   );
 }
 
+function fractionDigits(expr: unknown, state: CompileState): number {
+  const info = getExprMysqlType(expr, state);
+  const family = FAMILY_BY_MYSQL_TYPE[info.type];
+  if (family === 'decimal') {
+    return Math.min(info.scale ?? 0, 6);
+  }
+  return family !== undefined && INTEGER_FAMILIES.has(family) ? 0 : 6;
+}
+
 function secToTimeHandler(
   expr: FunctionExpr,
   state: CompileState
 ): GetValueResult {
   assertArgCount(expr, 1);
+  const decimals = fractionDigits(expr.args.value[0], state);
   return compileOperands(
     expr,
     state,
@@ -172,10 +273,7 @@ function secToTimeHandler(
     ([seconds]) => {
       const num = seconds as number;
       const magnitude = Math.min(Math.abs(num), MAX_TIME_SECONDS);
-      return createSQLTime({
-        time: Math.sign(num) * magnitude,
-        decimals: getDecimals(num, 6),
-      });
+      return createSQLTime({ time: Math.sign(num) * magnitude, decimals });
     }
   );
 }
@@ -185,6 +283,7 @@ function makeTimeHandler(
   state: CompileState
 ): GetValueResult {
   assertArgCount(expr, 3);
+  const decimals = fractionDigits(expr.args.value[2], state);
   return compileOperands(
     expr,
     state,
@@ -196,10 +295,11 @@ function makeTimeHandler(
       if (minutes < 0 || minutes > 59 || secs < 0 || secs >= 60) {
         return null;
       }
-      const magnitude = Math.abs(hours) * 3600 + minutes * 60 + secs;
+      const total = Math.abs(hours) * 3600 + minutes * 60 + secs;
+      const magnitude = Math.min(total, MAX_TIME_SECONDS);
       return createSQLTime({
         time: hours < 0 ? -magnitude : magnitude,
-        decimals: getDecimals(secs, 6),
+        decimals,
       });
     }
   );
@@ -245,4 +345,5 @@ export const TimeFunctions: Record<string, FunctionHandler> = {
   time_to_sec: timeToSecHandler,
   sec_to_time: secToTimeHandler,
   maketime: makeTimeHandler,
+  time_format: timeFormatHandler,
 };

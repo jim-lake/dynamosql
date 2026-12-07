@@ -1,3 +1,7 @@
+import {
+  FAMILY_BY_MYSQL_TYPE,
+  INTEGER_FAMILIES,
+} from '../../../constants/mysql_type';
 import { SQLError } from '../../../error';
 import { assertArgCount } from '../../helpers/arg_count';
 import {
@@ -126,16 +130,26 @@ export const MathAdvancedFunctions: Record<string, FunctionHandler> = {
     }),
   bin: (expr, state) => unsignedBaseString(expr, state, 2),
   oct: (expr, state) => unsignedBaseString(expr, state, 8),
-  bit_count: (expr, state) =>
-    compileArgs(expr, state, 1, 1, ([value]) => {
-      const num = convertNum(value);
-      if (num === null) {
-        return null;
-      }
-      const big = BigInt(Math.round(num));
-      const unsigned = big < 0n ? (1n << 64n) + big : big;
-      return unsigned.toString(2).replace(/0/g, '').length;
-    }),
+  bit_count: (expr, state) => {
+    assertArgCount(expr, 1);
+    const operand = getExprMysqlType(expr.args.value[0], state);
+    const family = FAMILY_BY_MYSQL_TYPE[operand.type];
+    const toBig =
+      family !== undefined && INTEGER_FAMILIES.has(family)
+        ? convertBigInt
+        : (value: MysqlValue | undefined): bigint | null => {
+            const num = convertNum(value);
+            return num === null
+              ? null
+              : BigInt(Math.sign(num) * Math.round(Math.abs(num)));
+          };
+    return compileArgs(expr, state, 1, 1, ([value]) => {
+      const big = toBig(value);
+      return big === null
+        ? null
+        : BigInt.asUintN(64, big).toString(2).replace(/0/g, '').length;
+    });
+  },
   truncate: (expr, state) => {
     assertArgCount(expr, 2);
     const info = getExprMysqlType(expr, state);

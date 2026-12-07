@@ -1,4 +1,11 @@
-import { createHash, randomUUID } from 'node:crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes,
+  randomUUID,
+} from 'node:crypto';
+import { deflateSync, inflateSync } from 'node:zlib';
 
 import { COLLATIONS } from '../../../constants/mysql';
 import {
@@ -17,17 +24,28 @@ import {
 import { getExprCoercibility, getExprCollation } from '../collation';
 import { getExprMysqlType } from '../mysql_type';
 
+import { equalsOperator } from './func_comparison';
 import { getValue } from './get_value';
 
 import type { MysqlValue } from '../../types/value_type';
 import type { ExprArgument } from '../collation/types';
 import type { GetValueResult, RowFunc } from '../evaluate';
-import type { CompileState, FunctionHandler } from './types';
-import type { Function as FunctionExpr } from 'node-sql-parser/build/mysql';
+import type {
+  CompileState,
+  FunctionHandler,
+  SyncGetValueResult,
+} from './types';
+import type {
+  Binary,
+  Function as FunctionExpr,
+} from 'node-sql-parser/build/mysql';
 
 const UUID_BODY =
   '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-const UUID_PATTERN = new RegExp(`^(${UUID_BODY}|\\{${UUID_BODY}\\})$`, 'i');
+const UUID_PATTERN = new RegExp(
+  `^(${UUID_BODY}|[0-9a-f]{32}|\\{${UUID_BODY}\\})$`,
+  'i'
+);
 
 const QUOTE_ESCAPES: Partial<Record<string, string>> = {
   '\0': '\\0',
@@ -243,6 +261,25 @@ function soundex(expr: FunctionExpr, state: CompileState): GetValueResult {
   });
 }
 
+function soundexCall(operand: Binary['left']): FunctionExpr {
+  return {
+    type: 'function',
+    name: { name: [{ type: 'default', value: 'SOUNDEX' }] },
+    args: { type: 'expr_list', value: [operand] },
+    over: null,
+  } as unknown as FunctionExpr;
+}
+
+export function soundsLikeOperator(
+  expr: Binary,
+  state: CompileState
+): GetValueResult {
+  return equalsOperator(
+    { ...expr, left: soundexCall(expr.left), right: soundexCall(expr.right) },
+    state
+  );
+}
+
 function quote(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 1);
   const { timeZone } = state.session;
@@ -343,6 +380,234 @@ function uuid(expr: FunctionExpr, state: CompileState): GetValueResult {
   return { kind: 'row', func: () => randomUUID() };
 }
 
+function combineTwo(
+  left: SyncGetValueResult,
+  right: SyncGetValueResult,
+  compute: (leftValue: MysqlValue, rightValue: MysqlValue) => MysqlValue
+): GetValueResult {
+  if (left.kind === 'static' && right.kind === 'static') {
+    return staticOrThrow(() => compute(left.value, right.value));
+  }
+  const readLeft: RowFunc =
+    left.kind === 'static' ? () => left.value : left.func;
+  const readRight: RowFunc =
+    right.kind === 'static' ? () => right.value : right.func;
+  return {
+    kind: 'row',
+    func: (runState, row) =>
+      compute(readLeft(runState, row), readRight(runState, row)),
+  };
+}
+
+function compileOptionalSwap(
+  operand: unknown,
+  state: CompileState
+): SyncGetValueResult {
+  return operand === undefined
+    ? { kind: 'static', value: 0 }
+    : getValue(operand, state);
+}
+
+function uuidToBin(expr: FunctionExpr, state: CompileState): GetValueResult {
+  assertArgCount(expr, 1, 2);
+  getExprMysqlType(expr, state);
+  const { timeZone } = state.session;
+  const text = getValue(expr.args.value[0], state);
+  const swap = compileOptionalSwap(expr.args.value[1], state);
+  return combineTwo(text, swap, (value, swapValue) => {
+    if (value === null) {
+      return null;
+    }
+    const uuidText = convertString({ value, timeZone }) ?? '';
+    if (!UUID_PATTERN.test(uuidText)) {
+      throw new SQLError({
+        err: 'ER_WRONG_VALUE_FOR_TYPE',
+        args: ['string', uuidText, 'uuid_to_bin'],
+      });
+    }
+    const bytes = Buffer.from(uuidText.replace(/[{}-]/g, ''), 'hex');
+    if (!convertNum(swapValue)) {
+      return bytes;
+    }
+    return Buffer.concat([
+      bytes.subarray(6, 8),
+      bytes.subarray(4, 6),
+      bytes.subarray(0, 4),
+      bytes.subarray(8),
+    ]);
+  });
+}
+
+function binToUuid(expr: FunctionExpr, state: CompileState): GetValueResult {
+  assertArgCount(expr, 1, 2);
+  getExprMysqlType(expr, state);
+  const toBytes = bytesOf(expr.args.value[0], state);
+  const bin = getValue(expr.args.value[0], state);
+  const swap = compileOptionalSwap(expr.args.value[1], state);
+  return combineTwo(bin, swap, (value, swapValue) => {
+    const bytes = toBytes(value);
+    if (bytes === null) {
+      return null;
+    }
+    if (bytes.length !== 16) {
+      throw new SQLError({
+        err: 'ER_WRONG_VALUE_FOR_TYPE',
+        args: ['string', bytes.toString('hex'), 'bin_to_uuid'],
+      });
+    }
+    const ordered = convertNum(swapValue)
+      ? Buffer.concat([
+          bytes.subarray(4, 8),
+          bytes.subarray(2, 4),
+          bytes.subarray(0, 2),
+          bytes.subarray(8),
+        ])
+      : bytes;
+    const digits = ordered.toString('hex');
+    return [
+      digits.slice(0, 8),
+      digits.slice(8, 12),
+      digits.slice(12, 16),
+      digits.slice(16, 20),
+      digits.slice(20),
+    ].join('-');
+  });
+}
+
+let nextUuidShort = 1n;
+
+function uuidShort(expr: FunctionExpr, state: CompileState): GetValueResult {
+  assertArgCount(expr, 0);
+  getExprMysqlType(expr, state);
+  return { kind: 'row', func: () => nextUuidShort++ };
+}
+
+function randomBytesOf(
+  expr: FunctionExpr,
+  state: CompileState
+): GetValueResult {
+  assertArgCount(expr, 1);
+  getExprMysqlType(expr, state);
+  const length = getValue(expr.args.value[0], state);
+  const readLength: RowFunc =
+    length.kind === 'static' ? () => length.value : length.func;
+  return {
+    kind: 'row',
+    func: (runState, row) => {
+      const num = convertNum(readLength(runState, row));
+      if (num === null) {
+        return null;
+      }
+      const count = Math.round(num);
+      if (count < 1 || count > 1024) {
+        throw new SQLError({ err: 'ER_DATA_OUT_OF_RANGE' });
+      }
+      return randomBytes(count);
+    },
+  };
+}
+
+function compress(expr: FunctionExpr, state: CompileState): GetValueResult {
+  assertArgCount(expr, 1);
+  const toBytes = bytesOf(expr.args.value[0], state);
+  return compileUnary(expr, state, (value) => {
+    const bytes = toBytes(value);
+    if (bytes === null) {
+      return null;
+    }
+    if (bytes.length === 0) {
+      return Buffer.alloc(0);
+    }
+    const header = Buffer.alloc(4);
+    header.writeUInt32LE(bytes.length);
+    return Buffer.concat([header, deflateSync(bytes)]);
+  });
+}
+
+function uncompress(expr: FunctionExpr, state: CompileState): GetValueResult {
+  assertArgCount(expr, 1);
+  const toBytes = bytesOf(expr.args.value[0], state);
+  return compileUnary(expr, state, (value) => {
+    const bytes = toBytes(value);
+    if (bytes === null) {
+      return null;
+    }
+    if (bytes.length === 0) {
+      return Buffer.alloc(0);
+    }
+    try {
+      return inflateSync(bytes.subarray(4));
+    } catch {
+      return null;
+    }
+  });
+}
+
+function uncompressedLength(
+  expr: FunctionExpr,
+  state: CompileState
+): GetValueResult {
+  assertArgCount(expr, 1);
+  const toBytes = bytesOf(expr.args.value[0], state);
+  return compileUnary(expr, state, (value) => {
+    const bytes = toBytes(value);
+    if (bytes === null) {
+      return null;
+    }
+    return bytes.length <= 4 ? 0 : bytes.readUInt32LE(0) & 0x3fffffff;
+  });
+}
+
+function foldAesKey(key: Buffer): Buffer {
+  const folded = Buffer.alloc(16);
+  for (const [index, byte] of key.entries()) {
+    folded[index % 16] = (folded[index % 16] ?? 0) ^ byte;
+  }
+  return folded;
+}
+
+function aesEncrypt(expr: FunctionExpr, state: CompileState): GetValueResult {
+  assertArgCount(expr, 2, 3);
+  const toData = bytesOf(expr.args.value[0], state);
+  const toKey = bytesOf(expr.args.value[1], state);
+  const data = getValue(expr.args.value[0], state);
+  const key = getValue(expr.args.value[1], state);
+  return combineTwo(data, key, (dataValue, keyValue) => {
+    const plain = toData(dataValue);
+    const keyBytes = toKey(keyValue);
+    if (plain === null || keyBytes === null) {
+      return null;
+    }
+    const cipher = createCipheriv('aes-128-ecb', foldAesKey(keyBytes), null);
+    return Buffer.concat([cipher.update(plain), cipher.final()]);
+  });
+}
+
+function aesDecrypt(expr: FunctionExpr, state: CompileState): GetValueResult {
+  assertArgCount(expr, 2, 3);
+  const toData = bytesOf(expr.args.value[0], state);
+  const toKey = bytesOf(expr.args.value[1], state);
+  const data = getValue(expr.args.value[0], state);
+  const key = getValue(expr.args.value[1], state);
+  return combineTwo(data, key, (dataValue, keyValue) => {
+    const cipherBytes = toData(dataValue);
+    const keyBytes = toKey(keyValue);
+    if (cipherBytes === null || keyBytes === null) {
+      return null;
+    }
+    try {
+      const decipher = createDecipheriv(
+        'aes-128-ecb',
+        foldAesKey(keyBytes),
+        null
+      );
+      return Buffer.concat([decipher.update(cipherBytes), decipher.final()]);
+    } catch {
+      return null;
+    }
+  });
+}
+
 function isUuid(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 1);
   const { timeZone } = state.session;
@@ -360,7 +625,7 @@ function inetAton(expr: FunctionExpr, state: CompileState): GetValueResult {
     if (text === null) {
       return null;
     }
-    const parts = text.trim().split('.');
+    const parts = text.split('.');
     if (parts.length > 4 || !parts.every((part) => /^\d+$/.test(part))) {
       return null;
     }
@@ -409,6 +674,15 @@ export const StringEncodingFunctions: Record<string, FunctionHandler> = {
   to_base64: toBase64,
   from_base64: fromBase64,
   uuid,
+  uuid_to_bin: uuidToBin,
+  bin_to_uuid: binToUuid,
+  uuid_short: uuidShort,
+  random_bytes: randomBytesOf,
+  compress,
+  uncompress,
+  uncompressed_length: uncompressedLength,
+  aes_encrypt: aesEncrypt,
+  aes_decrypt: aesDecrypt,
   is_uuid: isUuid,
   inet_aton: inetAton,
   inet_ntoa: inetNtoa,

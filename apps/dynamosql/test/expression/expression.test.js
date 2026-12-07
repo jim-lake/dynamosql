@@ -41,6 +41,16 @@ describe('Expression', function () {
     { allowedErrors: 'SAME_CODE', verify_field_types: true }
   );
   runTests(
+    'function_default.sql',
+    path.join(__dirname, 'function_default.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_default_error.sql',
+    path.join(__dirname, 'function_default_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
+  runTests(
     'function_space_repeat_types.sql',
     path.join(__dirname, 'function_space_repeat_types.sql'),
     { verify_field_types: true }
@@ -217,6 +227,36 @@ describe('Expression', function () {
     verify_field_types: true,
   });
   runTests(
+    'function_last_insert_id.sql',
+    path.join(__dirname, 'function_last_insert_id.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_session_info.sql',
+    path.join(__dirname, 'function_session_info.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_row_count.sql',
+    path.join(__dirname, 'function_row_count.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_benchmark.sql',
+    path.join(__dirname, 'function_benchmark.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_name_const.sql',
+    path.join(__dirname, 'function_name_const.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_name_const_error.sql',
+    path.join(__dirname, 'function_name_const_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
+  runTests(
     'function_charset.sql',
     path.join(__dirname, 'function_charset.sql'),
     { verify_field_types: true }
@@ -246,10 +286,122 @@ describe('Expression', function () {
     verify_field_types: true,
   });
   runTests(
+    'function_addtime.sql',
+    path.join(__dirname, 'function_addtime.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_timediff.sql',
+    path.join(__dirname, 'function_timediff.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_timestamp.sql',
+    path.join(__dirname, 'function_timestamp.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_time_format.sql',
+    path.join(__dirname, 'function_time_format.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_convert_tz.sql',
+    path.join(__dirname, 'function_convert_tz.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_str_to_date.sql',
+    path.join(__dirname, 'function_str_to_date.sql'),
+    { verify_field_types: true }
+  );
+  runTests('function_period.sql', path.join(__dirname, 'function_period.sql'), {
+    verify_field_types: true,
+  });
+  runTests(
+    'function_regexp_like.sql',
+    path.join(__dirname, 'function_regexp_like.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_regexp_like_error.sql',
+    path.join(__dirname, 'function_regexp_like_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
+  runTests('operator_regexp.sql', path.join(__dirname, 'operator_regexp.sql'), {
+    verify_field_types: true,
+  });
+  runTests(
+    'operator_regexp_error.sql',
+    path.join(__dirname, 'operator_regexp_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
+  runTests(
+    'function_regexp_instr.sql',
+    path.join(__dirname, 'function_regexp_instr.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_regexp_instr_error.sql',
+    path.join(__dirname, 'function_regexp_instr_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
+  runTests(
+    'function_regexp_substr.sql',
+    path.join(__dirname, 'function_regexp_substr.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_regexp_substr_error.sql',
+    path.join(__dirname, 'function_regexp_substr_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
+  runTests(
+    'function_regexp_replace.sql',
+    path.join(__dirname, 'function_regexp_replace.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_regexp_replace_error.sql',
+    path.join(__dirname, 'function_regexp_replace_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
+  runTests(
+    'function_period_error.sql',
+    path.join(__dirname, 'function_period_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
+  runTests(
     'function_bit_count.sql',
     path.join(__dirname, 'function_bit_count.sql'),
     { verify_field_types: true }
   );
+  runTests('operator_div.sql', path.join(__dirname, 'operator_div.sql'), {
+    verify_field_types: true,
+  });
+  runTests(
+    'operator_div_error.sql',
+    path.join(__dirname, 'operator_div_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
+  runTests(
+    'operator_bitwise.sql',
+    path.join(__dirname, 'operator_bitwise.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'operator_bitwise_error.sql',
+    path.join(__dirname, 'operator_bitwise_error.sql'),
+    { allowedErrors: 'SAME_CODE' }
+  );
+  runTests(
+    'operator_logical_alias.sql',
+    path.join(__dirname, 'operator_logical_alias.sql'),
+    { verify_field_types: true }
+  );
+  runTests('operator_shift.sql', path.join(__dirname, 'operator_shift.sql'), {
+    verify_field_types: true,
+  });
   runTests('function_hash.sql', path.join(__dirname, 'function_hash.sql'), {
     verify_field_types: true,
   });
@@ -570,6 +722,54 @@ describe('Expression', function () {
     verify_field_types: true,
   });
   runTests(
+    'function_find_in_set.sql',
+    path.join(__dirname, 'function_find_in_set.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_extract.sql',
+    path.join(__dirname, 'function_extract.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_is_uuid.sql',
+    path.join(__dirname, 'function_is_uuid.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_uuid_bin.sql',
+    path.join(__dirname, 'function_uuid_bin.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_uuid_bin_error.sql',
+    path.join(__dirname, 'function_uuid_bin_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
+  runTests(
+    'function_uuid_short.sql',
+    path.join(__dirname, 'function_uuid_short.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_random_bytes.sql',
+    path.join(__dirname, 'function_random_bytes.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_random_bytes_error.sql',
+    path.join(__dirname, 'function_random_bytes_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
+  runTests(
+    'function_compress.sql',
+    path.join(__dirname, 'function_compress.sql'),
+    { verify_field_types: true }
+  );
+  runTests('function_aes.sql', path.join(__dirname, 'function_aes.sql'), {
+    verify_field_types: true,
+  });
+  runTests(
     'function_truncate_rand.sql',
     path.join(__dirname, 'function_truncate_rand.sql'),
     { verify_field_types: true }
@@ -657,6 +857,24 @@ describe('Expression', function () {
   runTests('function_elt.sql', path.join(__dirname, 'function_elt.sql'), {
     verify_field_types: true,
   });
+  runTests('function_field.sql', path.join(__dirname, 'function_field.sql'), {
+    verify_field_types: true,
+  });
+  runTests(
+    'function_interval.sql',
+    path.join(__dirname, 'function_interval.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'operator_sounds_like.sql',
+    path.join(__dirname, 'operator_sounds_like.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_format_bytes.sql',
+    path.join(__dirname, 'function_format_bytes.sql'),
+    { verify_field_types: true }
+  );
   runTests('function_insert.sql', path.join(__dirname, 'function_insert.sql'), {
     verify_field_types: true,
   });

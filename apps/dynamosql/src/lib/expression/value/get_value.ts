@@ -10,6 +10,7 @@ import { AggregateFunctions } from './aggregates';
 import { castHandler } from './cast';
 import { isWindowOver } from './frame';
 import { caseHandler } from './func_compare';
+import { extractHandler } from './func_extract';
 import { unaryHandler } from './func_is';
 import { FunctionHandlers } from './functions';
 import {
@@ -33,6 +34,7 @@ import type {
   Binary,
   Case,
   ColumnRefItem,
+  ExtractFunc,
   Function as FunctionExpr,
   Unary,
   Var,
@@ -176,6 +178,8 @@ function compileNode(expr: unknown, state: CompileState): GetValueResult {
       }
       return handler(func, state);
     }
+    case 'extract':
+      return extractHandler(expr as ExtractFunc, state);
     case 'case':
       return caseHandler(expr as Case, state);
     case 'cast':

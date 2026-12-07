@@ -11,6 +11,7 @@ import {
 import { SQLDate } from '../../types/sql_date';
 import { createSQLDateTime, SQLDateTime } from '../../types/sql_datetime';
 import { getExprMysqlType } from '../mysql_type';
+import { temporalArgumentScale } from '../mysql_type/functions';
 
 import { getValue } from './get_value';
 
@@ -278,9 +279,13 @@ function fromDaysHandler(
             return null;
           }
           const day = Math.round(dayNum);
-          return day < 366
-            ? '0000-00-00'
-            : new SQLDate({ time: (day - 719528) * 86400, timeZone: 'UTC' });
+          if (day < 366 || day >= 3652500) {
+            return '0000-00-00';
+          }
+          if (day > 3652424) {
+            return null;
+          }
+          return new SQLDate({ time: (day - 719528) * 86400, timeZone: 'UTC' });
         },
       },
     ],
@@ -327,7 +332,119 @@ function toSecondsHandler(
   );
 }
 
+function periodMonths(value: MysqlValue): MysqlValue {
+  const num = convertNum(value);
+  if (num === null) {
+    return null;
+  }
+  const period = Math.round(num);
+  const year = Math.floor(period / 100);
+  const month = period - year * 100;
+  if (period <= 0 || month < 1 || month > 12) {
+    throw new SQLError({ err: 'ER_WRONG_ARGUMENTS', args: ['period'] });
+  }
+  const fullYear = year < 70 ? year + 2000 : year < 100 ? year + 1900 : year;
+  return fullYear * 12 + month - 1;
+}
+
+function periodAddHandler(
+  expr: FunctionExpr,
+  state: CompileState
+): GetValueResult {
+  assertArgCount(expr, 2);
+  return compileArgs(
+    expr,
+    state,
+    [
+      { expr: expr.args.value[0], convert: periodMonths },
+      {
+        expr: expr.args.value[1],
+        convert: (value) =>
+          value === null ? null : Math.round(convertNum(value) ?? 0),
+      },
+    ],
+    ([months, add]) => {
+      const total = (months as number) + (add as number);
+      const year = Math.floor(total / 12);
+      return BigInt(year * 100 + (total - year * 12) + 1);
+    }
+  );
+}
+
+function periodDiffHandler(
+  expr: FunctionExpr,
+  state: CompileState
+): GetValueResult {
+  assertArgCount(expr, 2);
+  return compileArgs(
+    expr,
+    state,
+    [
+      { expr: expr.args.value[0], convert: periodMonths },
+      { expr: expr.args.value[1], convert: periodMonths },
+    ],
+    ([from, to]) => BigInt((from as number) - (to as number))
+  );
+}
+
+const TZ_OFFSET_REGEX = /^([+-])(\d{1,2}):(\d{2})$/;
+
+function tzOffsetOperand(expr: unknown): Operand {
+  return {
+    expr,
+    convert: (value) => {
+      const match = value === null ? null : TZ_OFFSET_REGEX.exec(String(value));
+      if (!match) {
+        return null;
+      }
+      const isNegative = match[1] === '-';
+      const minutes = Number(match[3]);
+      const total = Number(match[2]) * 60 + minutes;
+      const limit = isNegative ? 13 * 60 + 59 : 14 * 60;
+      if (minutes > 59 || total > limit) {
+        return null;
+      }
+      return (isNegative ? -total : total) * 60;
+    },
+  };
+}
+
+function convertTzHandler(
+  expr: FunctionExpr,
+  state: CompileState
+): GetValueResult {
+  assertArgCount(expr, 3);
+  const [dateArg, fromArg, toArg] = expr.args.value;
+  const decimals = Math.min(temporalArgumentScale(dateArg, state), 6);
+  return compileArgs(
+    expr,
+    state,
+    [
+      {
+        expr: dateArg,
+        convert: (value) =>
+          convertDateTime({ value, decimals, timeZone: '+00:00' }),
+      },
+      tzOffsetOperand(fromArg),
+      tzOffsetOperand(toArg),
+    ],
+    ([date, from, to]) => {
+      const input = date as SQLDateTime;
+      const utc = Math.floor(input.getTime()) - (from as number);
+      if (utc < 1 || utc > 32536771199) {
+        return input;
+      }
+      return createSQLDateTime({
+        time: input.getTime() - (from as number) + (to as number),
+        fraction: input.getFraction(),
+        decimals,
+      });
+    }
+  );
+}
+
 export const DateBasicFunctions: Record<string, FunctionHandler> = {
+  convert_tz: convertTzHandler,
   now: nowHandler,
   sysdate: sysdateHandler,
   localtime: nowHandler,
@@ -361,4 +478,6 @@ export const DateBasicFunctions: Record<string, FunctionHandler> = {
   from_days: fromDaysHandler,
   to_days: toDaysHandler,
   to_seconds: toSecondsHandler,
+  period_add: periodAddHandler,
+  period_diff: periodDiffHandler,
 };

@@ -1,5 +1,10 @@
 import { SQLError } from '../../../error';
 import GlobalSettings from '../../../global_settings';
+import {
+  convertBigInt,
+  convertNum,
+  roundDecimalText,
+} from '../../helpers/sql_conversion';
 import { toUserVariable } from '../../helpers/user_variable';
 import { getExprCollation } from '../collation';
 import { unescapeLiteral } from '../evaluate';
@@ -8,6 +13,7 @@ import { isBinaryLiteral } from '../mysql_type/mysql_type_expression';
 
 import { getValue } from './get_value';
 
+import type { MysqlValue } from '../../types/value_type';
 import type { ExprArgument } from '../collation';
 import type { GetValueResult } from '../evaluate';
 import type { CompileState, SyncGetValueResult } from './types';
@@ -137,4 +143,39 @@ export function bitLiteralHandler(expr: LiteralNode): GetValueResult {
 
 export function naturalStringHandler(expr: LiteralNode): GetValueResult {
   return { kind: 'static', value: unescapeLiteral(expr.value, "'") };
+}
+
+export function bitIntegerConverter(
+  type: string
+): (value: MysqlValue | undefined) => bigint | null {
+  if (type === 'DOUBLE') {
+    return (value) => {
+      const num = convertNum(value);
+      if (num === null) {
+        return null;
+      }
+      const floor = Math.floor(num);
+      const diff = num - floor;
+      const rounded =
+        diff > 0.5 || (diff === 0.5 && floor % 2 !== 0) ? floor + 1 : floor;
+      if (rounded < -(2 ** 63)) {
+        throw new SQLError({ err: 'ER_DATA_OUT_OF_RANGE' });
+      }
+      return rounded >= 2 ** 63
+        ? 9223372036854775807n
+        : BigInt.asUintN(64, BigInt(rounded));
+    };
+  }
+  if (type === 'DECIMAL') {
+    return (value) => {
+      const num = convertNum(value);
+      return num === null
+        ? null
+        : BigInt.asUintN(64, BigInt(roundDecimalText(num, 0)));
+    };
+  }
+  return (value) => {
+    const num = convertBigInt(value);
+    return num === null ? null : BigInt.asUintN(64, num);
+  };
 }

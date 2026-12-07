@@ -26,7 +26,10 @@ import type { SQLDateTime } from '../../types/sql_datetime';
 import type { MysqlValue } from '../../types/value_type';
 import type { EvaluationState, GetValueResult, RowFunc } from '../evaluate';
 import type { CompileState, FunctionHandler } from './types';
-import type { Function as FunctionExpr } from 'node-sql-parser/build/mysql';
+import type {
+  ColumnRefItem,
+  Function as FunctionExpr,
+} from 'node-sql-parser/build/mysql';
 
 function databaseHandler(expr: FunctionExpr): GetValueResult {
   assertArgCountParse(expr, 0);
@@ -39,6 +42,112 @@ function databaseHandler(expr: FunctionExpr): GetValueResult {
 function userHandler(expr: FunctionExpr): GetValueResult {
   assertArgCountParse(expr, 0);
   return { kind: 'static', value: `${userInfo().username}@localhost` };
+}
+
+function currentRoleHandler(expr: FunctionExpr): GetValueResult {
+  assertArgCountParse(expr, 0);
+  return { kind: 'static', value: 'NONE' };
+}
+
+function toUnsigned(input: MysqlValue | undefined): bigint | null {
+  const rounded =
+    typeof input === 'number'
+      ? Math.sign(input) * Math.round(Math.abs(input))
+      : input;
+  return input === null
+    ? null
+    : BigInt.asUintN(64, convertBigInt(rounded) ?? 0n);
+}
+
+function lastInsertIdHandler(
+  expr: FunctionExpr,
+  state: CompileState
+): GetValueResult {
+  assertArgCount(expr, 0, 1);
+  if (expr.args.value.length === 0) {
+    return { kind: 'row', func: (runState) => runState.session.lastInsertId };
+  }
+  const arg = getValue(expr.args.value[0], state);
+  if (arg.kind === 'static') {
+    const value = toUnsigned(arg.value);
+    return {
+      kind: 'row',
+      func: (runState) => {
+        runState.session.setSessionVariable('LAST_INSERT_ID', value ?? 0n);
+        return value;
+      },
+    };
+  }
+  const { func } = arg;
+  return {
+    kind: 'row',
+    func: (runState, row) => {
+      const value = toUnsigned(func(runState, row));
+      runState.session.setSessionVariable('LAST_INSERT_ID', value ?? 0n);
+      return value;
+    },
+  };
+}
+
+const NAME_CONST_LITERAL_TYPES = new Set([
+  'single_quote_string',
+  'double_quote_string',
+  'hex_string',
+  'full_hex_string',
+  'bit_string',
+  'number',
+  'null',
+]);
+
+function nameConstHandler(
+  expr: FunctionExpr,
+  state: CompileState
+): GetValueResult {
+  assertArgCount(expr, 2);
+  const [name, value] = expr.args.value;
+  if (!name || !value || !('type' in name) || !('type' in value)) {
+    throw new SQLError({ err: 'ER_WRONG_ARGUMENTS', args: ['NAME_CONST'] });
+  }
+  if (name.type === 'null') {
+    throw new SQLError({ err: 'ER_RESERVED_SYNTAX', args: ['NAME_CONST'] });
+  }
+  if (
+    !NAME_CONST_LITERAL_TYPES.has(name.type) ||
+    !NAME_CONST_LITERAL_TYPES.has(value.type)
+  ) {
+    throw new SQLError({ err: 'ER_WRONG_ARGUMENTS', args: ['NAME_CONST'] });
+  }
+  return getValue(value, state);
+}
+
+function benchmarkHandler(
+  expr: FunctionExpr,
+  state: CompileState
+): GetValueResult {
+  assertArgCount(expr, 2);
+  const countArg = getValue(expr.args.value[0], state);
+  const exprArg = getValue(expr.args.value[1], state);
+  const countFunc =
+    countArg.kind === 'static' ? () => countArg.value : countArg.func;
+  const exprFunc =
+    exprArg.kind === 'static' ? () => exprArg.value : exprArg.func;
+  return {
+    kind: 'row',
+    func: (runState, row) => {
+      const count = countFunc(runState, row);
+      if (count === null) {
+        return null;
+      }
+      const times = Math.round(convertNum(count) ?? 0);
+      if (times < 0) {
+        return null;
+      }
+      for (let i = 0; i < times; i++) {
+        exprFunc(runState, row);
+      }
+      return 0n;
+    },
+  };
 }
 
 function versionHandler(expr: FunctionExpr): GetValueResult {
@@ -364,9 +473,36 @@ export const MiscFunctions: Record<string, FunctionHandler> = {
   database: databaseHandler,
   schema: databaseHandler,
   isnull: isnullHandler,
+  default: (expr, state) => {
+    assertArgCount(expr, 1);
+    const [arg] = expr.args.value;
+    const ref = arg as ColumnRefItem;
+    const from = state.columnRefMap?.get(ref)?.from;
+    const info = from ? state.tableInfoMap?.get(from) : undefined;
+    const name = String(ref.column).toLowerCase();
+    const column = info?.columns.find((col) => col.name_lc === name);
+    if (!column) {
+      throw new SQLError({ err: 'column_not_found', args: [name] });
+    }
+    if (column.defaultValue === undefined) {
+      throw new SQLError({
+        err: 'ER_NO_DEFAULT_FOR_FIELD',
+        args: [column.name],
+      });
+    }
+    return { kind: 'static', value: column.defaultValue };
+  },
   not: notHandler,
   user: userHandler,
   current_user: userHandler,
+  current_role: currentRoleHandler,
+  benchmark: benchmarkHandler,
+  name_const: nameConstHandler,
+  last_insert_id: lastInsertIdHandler,
+  row_count: (expr) => {
+    assertArgCountParse(expr, 0);
+    return { kind: 'row', func: (runState) => runState.session.rowCount };
+  },
   session_user: userHandler,
   system_user: userHandler,
   version: versionHandler,

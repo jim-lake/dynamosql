@@ -21,7 +21,7 @@ type Convert = (value: MysqlValue) => MysqlValue;
 type ArgSpec = [argExpr: unknown, convert: Convert, nullable: boolean];
 type Reader = (runState: EvaluationState, row: SourceRow) => MysqlValue;
 
-function textArg(
+export function textArg(
   argExpr: unknown,
   state: CompileState,
   nullable = false
@@ -35,7 +35,7 @@ function textArg(
   ];
 }
 
-function countArg(argExpr: unknown): ArgSpec {
+export function countArg(argExpr: unknown): ArgSpec {
   return [
     argExpr,
     (value) => {
@@ -46,7 +46,7 @@ function countArg(argExpr: unknown): ArgSpec {
   ];
 }
 
-function compileArgs(
+export function compileArgs(
   expr: FunctionExpr,
   state: CompileState,
   specs: ArgSpec[],

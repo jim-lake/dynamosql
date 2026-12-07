@@ -15,3 +15,10 @@ SELECT RAND(1) >= 0 AND RAND(1) <= 1 AS rand_seed_range;
 SELECT RAND(1) = RAND(1) AS rand_seed_same;
 SELECT RAND(2) != RAND(3) AS rand_seed_diff;
 SELECT RAND(NULL) >= 0 AND RAND(NULL) <= 1 AS rand_null;
+
+CREATE DATABASE IF NOT EXISTS fn_truncate_cols;
+CREATE TEMPORARY TABLE fn_truncate_cols.probe (id INT PRIMARY KEY, b BIGINT, d DECIMAL(10,3), x DOUBLE, places INT);
+INSERT INTO fn_truncate_cols.probe VALUES (1, 9223372036854775807, 12.345, 1.99, 2), (2, -1234567, -9.999, -0.55, -2), (3, NULL, NULL, NULL, NULL), (4, 1500, 2.5, 3.456, 0);
+SELECT id, TRUNCATE(b, places) AS t_big, TRUNCATE(d, places) AS t_dec, TRUNCATE(x, places) AS t_dbl FROM fn_truncate_cols.probe ORDER BY id;
+SELECT id, TRUNCATE(b, -3) AS t_big_neg, TRUNCATE(d, 1) AS t_dec_fixed FROM fn_truncate_cols.probe ORDER BY id;
+DROP TEMPORARY TABLE fn_truncate_cols.probe;

@@ -23,6 +23,7 @@ import { StringAdvancedFunctions } from './func_string_advanced';
 import { StringBasicAFunctions } from './func_string_basic_a';
 import { StringBasicBFunctions } from './func_string_basic_b';
 import { StringEncodingFunctions } from './func_string_encoding';
+import { StringRegexpFunctions } from './func_string_regexp';
 import { TimeFunctions } from './func_time';
 import { ValuesFunctions } from './func_values';
 import { getValue } from './get_value';
@@ -84,6 +85,7 @@ export const FunctionHandlers: Record<string, FunctionHandler> = {
   ...StringBasicAFunctions,
   ...StringBasicBFunctions,
   ...StringEncodingFunctions,
+  ...StringRegexpFunctions,
   ...TimeFunctions,
   ...ValuesFunctions,
   convert: convertHandler,

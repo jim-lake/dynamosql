@@ -15,3 +15,10 @@ SELECT CONV('-10', 10, 2) AS conv_negative;
 SELECT CONV(NULL, 10, 16) AS conv_null;
 SELECT CONV('FF', NULL, 10) AS conv_null_from;
 SELECT CONV('FF', 16, NULL) AS conv_null_to;
+
+CREATE DATABASE IF NOT EXISTS fn_crc32_cols;
+CREATE TEMPORARY TABLE fn_crc32_cols.probe (id INT PRIMARY KEY, s VARCHAR(64), n BIGINT, u BIGINT UNSIGNED, d DECIMAL(10,3));
+INSERT INTO fn_crc32_cols.probe VALUES (1, 'test', 9223372036854775807, 18446744073709551615, 1.5), (2, NULL, NULL, NULL, NULL), (3, '', 0, 0, 0);
+SELECT id, CRC32(s) AS c_str, CRC32(n) AS c_big, CRC32(u) AS c_unsigned, CRC32(d) AS c_dec FROM fn_crc32_cols.probe ORDER BY id;
+SELECT SUM(CRC32(s)) AS total_crc FROM fn_crc32_cols.probe;
+DROP TEMPORARY TABLE fn_crc32_cols.probe;

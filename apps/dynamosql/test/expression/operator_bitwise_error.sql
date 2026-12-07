@@ -1,0 +1,3 @@
+SELECT -1e300 | 0 AS r;
+SELECT -9.3e18 & 1 AS r;
+SELECT ~-1e300 AS r;

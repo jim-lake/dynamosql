@@ -170,6 +170,11 @@ export class Query extends EventEmitter {
             result_list.push(transformed_list);
           }
         }
+        this._session.setRowCount(
+          !resultIter && !Array.isArray(result) && 'affectedRows' in result
+            ? result.affectedRows
+            : -1
+        );
       }
       if (list.length === 1) {
         return [result_list[0], schema_list[0]] as QueryListResult;

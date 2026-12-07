@@ -13,7 +13,7 @@ import { getExprMysqlType } from '../mysql_type';
 
 import { coerceValue } from './convert';
 import { chooseCompare } from './func_comparison';
-import { getValueAsync } from './get_value';
+import { getValueAsync, getValue } from './get_value';
 
 import type { SourceRow } from '../../handler_types';
 import type { MysqlValue } from '../../types/value_type';
@@ -86,7 +86,8 @@ function compileArm(
 function compileEquals(
   leftExpr: unknown,
   rightExpr: unknown,
-  state: CompileState
+  state: CompileState,
+  numericAll: boolean
 ): (a: MysqlValue, b: MysqlValue) => boolean {
   const families = [leftExpr, rightExpr].map(
     (operand) => FAMILY_BY_MYSQL_TYPE[getExprMysqlType(operand, state).type]
@@ -98,9 +99,11 @@ function compileEquals(
         b instanceof SQLJson ? b.node : b
       ) === 0;
   }
-  const numeric = families.some(
-    (family) => family !== undefined && NUMERIC_FAMILIES.has(family)
-  );
+  const numeric =
+    numericAll ||
+    families.some(
+      (family) => family !== undefined && NUMERIC_FAMILIES.has(family)
+    );
   if (numeric) {
     return (a, b) => {
       const num = convertNum(a);
@@ -421,6 +424,7 @@ function compileSearch(
   leftExpr: unknown,
   itemExprs: unknown[],
   state: CompileState,
+  numericAll: boolean,
   results: SearchResults
 ): GetValueResult {
   const left = getValueAsync(leftExpr, state);
@@ -432,7 +436,7 @@ function compileSearch(
   let isAsync = left.kind === 'async';
   for (const [index, itemExpr] of itemExprs.entries()) {
     const item = getValueAsync(itemExpr, state);
-    const equals = compileEquals(leftExpr, itemExpr, state);
+    const equals = compileEquals(leftExpr, itemExpr, state, numericAll);
     const position = index + 1;
     if (item.kind !== 'static') {
       isAsync ||= item.kind === 'async';
@@ -532,7 +536,7 @@ function inHandler(
     Array.isArray(list.value)
       ? (list.value as unknown[])
       : [];
-  return compileSearch(expr.left, itemExprs, state, {
+  return compileSearch(expr.left, itemExprs, state, false, {
     leftNull: null,
     found: () => (negate ? 0 : 1),
     missing: negate ? 1 : 0,
@@ -554,7 +558,11 @@ export function notInOperator(
 function fieldHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 2, Infinity);
   const [searchExpr, ...itemExprs] = expr.args.value;
-  return compileSearch(searchExpr, itemExprs, state, {
+  const numericAll = expr.args.value.some((arg) => {
+    const family = FAMILY_BY_MYSQL_TYPE[getExprMysqlType(arg, state).type];
+    return family !== undefined && NUMERIC_FAMILIES.has(family);
+  });
+  return compileSearch(searchExpr, itemExprs, state, numericAll, {
     leftNull: 0n,
     found: (position) => BigInt(position),
     missing: 0n,
@@ -661,7 +669,7 @@ function nullifHandler(
   assertArgCount(expr, 2);
   const to = getExprMysqlType(expr, state);
   const [leftExpr, rightExpr] = expr.args.value;
-  const equals = compileEquals(leftExpr, rightExpr, state);
+  const equals = compileEquals(leftExpr, rightExpr, state, false);
   const left = getValueAsync(leftExpr, state);
   const right = getValueAsync(rightExpr, state);
   const from = getExprMysqlType(leftExpr, state);
@@ -778,6 +786,60 @@ function eltHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
   };
 }
 
+function intervalIndex(search: MysqlValue, thresholds: MysqlValue[]): bigint {
+  const num = convertNum(search);
+  if (num === null) {
+    return -1n;
+  }
+  let count = 0n;
+  for (const threshold of thresholds) {
+    const limit = convertNum(threshold);
+    if (limit !== null && limit <= num) {
+      count += 1n;
+    }
+  }
+  return count;
+}
+
+function intervalHandler(
+  expr: FunctionExpr,
+  state: CompileState
+): GetValueResult {
+  assertArgCount(expr, 2, Infinity);
+  const [searchExpr, ...thresholdExprs] = expr.args.value;
+  const search = getValue(searchExpr, state);
+  const thresholds = thresholdExprs.map((arg) => getValue(arg, state));
+  const staticThresholds: MysqlValue[] = [];
+  for (const arm of thresholds) {
+    if (arm.kind !== 'static') {
+      break;
+    }
+    staticThresholds.push(arm.value);
+  }
+  if (
+    search.kind === 'static' &&
+    staticThresholds.length === thresholds.length
+  ) {
+    return {
+      kind: 'static',
+      value: intervalIndex(search.value, staticThresholds),
+    };
+  }
+  const searchFunc: RowFunc =
+    search.kind === 'static' ? () => search.value : search.func;
+  const thresholdFuncs: RowFunc[] = thresholds.map((arm) =>
+    arm.kind === 'static' ? () => arm.value : arm.func
+  );
+  return {
+    kind: 'row',
+    func: (runState, row) =>
+      intervalIndex(
+        searchFunc(runState, row),
+        thresholdFuncs.map((func) => func(runState, row))
+      ),
+  };
+}
+
 export const CompareFunctions: Record<string, FunctionHandler> = {
   if: ifHandler,
   ifnull: ifnullHandler,
@@ -785,4 +847,5 @@ export const CompareFunctions: Record<string, FunctionHandler> = {
   nullif: nullifHandler,
   elt: eltHandler,
   field: fieldHandler,
+  interval: intervalHandler,
 };
