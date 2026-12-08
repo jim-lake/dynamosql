@@ -33,7 +33,7 @@ The kind is determined by the operands that evaluation can reach. An operand tha
 ## Converting arms to the output type
 
 - The output type comes from `getExprMysqlType(expr, state)` for the whole expression.
-- Each result arm converts to the output type through the shared `compileArm(armExpr, state, to)` in `func_compare.ts`. It converts only when the arm's type differs from the output type (a different type, or a different DECIMAL scale).
+- Each result arm converts to the output type through the shared `compileArm(armExpr, state, to)` in `func_compare.ts`. It converts only when the conversion changes the value: a different type family, or a different DECIMAL scale. An arm whose value is already valid for the output type, such as a binary arm in a binary result, is returned unchanged. Conversion for no reason is always disallowed (see "MysqlType and MysqlValue" in `docs/GET_VALUE.md`).
 - A static arm is converted once at compile time. A `row` or `async` arm is converted inside its own function after the real value is read.
 - A condition is not converted to the output type. It is tested with `convertTruthValue(value) === 1`.
 

@@ -12,6 +12,26 @@ Evaluators return the SQL value directly. SQL `NULL` is the JavaScript value `nu
 
 For `CASE`, the resolver considers every `THEN` and `ELSE` expression before folding conditions. For `IF`, it considers both result arms. For example, `CASE WHEN 1 THEN 1 ELSE 'a' END` produces the string `'1'`. The `ELSE` expression contributes to the type even though only the `THEN` value is used. A selected `NULL` retains the expression's resolved output type. The same typing rules apply to static, row, and async results.
 
+## MysqlType and MysqlValue
+
+These rules apply to every handler, operator, aggregate, window, stage, and consumer.
+
+- `MysqlType` is the SQL type of an expression. `getExprMysqlType(expr, state)` resolves it at compile time, and nothing else does.
+- `MysqlValue` is the JavaScript value an evaluator returns: `null`, `string`, `number`, `bigint`, `Buffer`, `SQLDate`, `SQLDateTime`, `SQLTime`, `SQLInterval`, or `SQLJson`.
+- A `MysqlType` does not imply a JavaScript value type, explicitly or implicitly. A `VARBINARY` or `BLOB` value can be a `string` or a `Buffer`. A `BIGINT` value can be a `number` or a `bigint`. A `DECIMAL` value can be a `number` or a `string`. A `VARCHAR` value can be a `string` or a `Buffer`. Each of these is valid and is not a bug.
+- A JavaScript value type does not imply a `MysqlType`. Never infer an SQL type, scale, charset, or collation from a value, from `typeof`, `instanceof`, `Buffer.isBuffer`, `getDecimals()`, `getFraction()`, or any other runtime inspection.
+- A consumer never assumes a value's JavaScript type from its `MysqlType`. A consumer that needs bytes, a string, a number, or a temporal object gets it with the matching helper from `src/lib/helpers/sql_conversion.ts` (`convertString`, `convertNum`, `convertBigInt`, `convertDateTime`, and so on), or with the shared byte helper in `func_string_encoding.ts`. That helper accepts every representation the value can have.
+- Charset and collation come only from `getExprCollation(expr, state)`, at compile time. A handler that needs a byte encoding chooses it once at compile time from that result.
+
+### Conversion for no reason is always disallowed
+
+Never convert a value unless the operation needs the converted form to compute its result. No exceptions.
+
+- Do not convert a value only to make it match its `MysqlType`. `Buffer.from(text)` on a `VARBINARY` result, `String(value)` on a `VARCHAR` result, or `BigInt(value)` on a `BIGINT` result is always wrong when the operation does not use the converted form.
+- Do not convert a result for the benefit of the next consumer. The next consumer converts if it needs to.
+- Pass a value through unchanged when the operation does not change it. A branch arm whose type equals the output type, or that differs only in a way that does not change the value, is returned as is.
+- An operation that does need a converted form, such as arithmetic needing a number or a byte function needing bytes, converts once, as close to the use as possible. It chooses the conversion at compile time from the operand's `MysqlType`.
+
 ## Compiled expressions
 
 ```ts

@@ -1,5 +1,4 @@
 import { getSourceName, isBaseFrom, isDerivedFrom } from './ast_helper';
-import { getCollation } from './collation';
 import { convertType } from './column_type_helper';
 
 import type { COLLATIONS } from '../../constants/mysql';
@@ -100,7 +99,7 @@ export function expandStarColumns(
               ret.push({
                 expr: colRef,
                 as: null,
-                result: _makeResultColumn(c, colRef),
+                result: _makeResultColumn(c),
               });
             });
           }
@@ -117,8 +116,8 @@ export function expandStarColumns(
             const found = info.isCaseSensitive
               ? info.columns.find((c) => c.name === col_name)
               : info.columns.find((c) => c.name_lc === col_name);
-            if (found) {
-              result = _makeResultColumn(found, column.expr);
+            if (found && !column.expr.collate) {
+              result = _makeResultColumn(found);
             }
           }
         }
@@ -160,12 +159,7 @@ function _isColumnRef(
 ): expr is ColumnRef {
   return 'type' in expr && expr.type === 'column_ref';
 }
-function _makeResultColumn(
-  column: QueryColumnInfo,
-  expr: ColumnRef
-): QueryColumn['result'] {
-  const col_name = expr.collate?.collate?.name;
-  const collation = col_name ? getCollation(col_name) : column.collation;
+function _makeResultColumn(column: QueryColumnInfo): QueryColumn['result'] {
   return {
     mysqlType: column.mysqlType,
     orgName: column.name,
@@ -179,7 +173,7 @@ function _makeResultColumn(
     unsigned: column.unsigned,
     zerofill: column.zerofill,
     hasNoDefault: column.hasNoDefault ?? column.default === undefined,
-    collation,
+    collation: column.collation,
     nullable: column.nullable,
     default: column.default,
     comment: column.comment,

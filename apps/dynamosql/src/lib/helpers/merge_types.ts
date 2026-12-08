@@ -101,8 +101,36 @@ export function mergeTypes(
       ? { type: 'JSON', length: MAX_JSON_BYTES }
       : { type: 'LONGTEXT', length: MAX_LONGBLOB_BYTES };
   }
+  if (families.includes('binary')) {
+    const blobs = known.filter(
+      (info) =>
+        FAMILY_BY_MYSQL_TYPE[info.type] === 'text' ||
+        (FAMILY_BY_MYSQL_TYPE[info.type] === 'binary' &&
+          info.type !== 'VARBINARY' &&
+          info.type !== 'BINARY')
+    );
+    if (blobs.length > 0) {
+      return {
+        type: 'LONGBLOB',
+        length: Math.max(...blobs.map((info) => info.length ?? 0)),
+        wireType: 'BLOB',
+      };
+    }
+    const length = Math.max(
+      0,
+      ...known.map((info) => {
+        const family = FAMILY_BY_MYSQL_TYPE[info.type];
+        const bytes = concatPartLength(info) ?? 0;
+        return family &&
+          (NUMERIC_FAMILIES.has(family) || TEMPORAL_FAMILIES.has(family))
+          ? bytes / 4
+          : bytes;
+      })
+    );
+    return { type: 'VARBINARY', length };
+  }
   if (families.includes('text')) {
-    return { type: 'TEXT' };
+    return { type: 'LONGTEXT', length: MAX_LONGBLOB_BYTES };
   }
   if (families.every((f) => NUMERIC_FAMILIES.has(f))) {
     if (families.includes('double')) {

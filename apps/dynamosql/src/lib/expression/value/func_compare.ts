@@ -42,9 +42,13 @@ function coerceResult(
   to: MysqlTypeInfo,
   timeZone: string
 ): GetValueResult {
+  const isBinaryToBinary =
+    FAMILY_BY_MYSQL_TYPE[from.type] === 'binary' &&
+    FAMILY_BY_MYSQL_TYPE[to.type] === 'binary';
   if (
-    from.type === to.type &&
-    (to.type !== 'DECIMAL' || from.scale === to.scale)
+    isBinaryToBinary ||
+    (from.type === to.type &&
+      (to.type !== 'DECIMAL' || from.scale === to.scale))
   ) {
     return arm;
   }

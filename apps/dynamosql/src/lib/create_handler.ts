@@ -65,6 +65,10 @@ const TEXT_LENGTHS: Record<string, number> = {
   TEXT: 262140,
   MEDIUMTEXT: 67108860,
   LONGTEXT: 4294967295,
+  TINYBLOB: 255,
+  BLOB: 65535,
+  MEDIUMBLOB: 16777215,
+  LONGBLOB: 4294967295,
 };
 
 const MAX_COMPUTED_VARCHAR_CHARS = 512;
@@ -451,7 +455,11 @@ async function _createTable(
             : source?.hasNoDefault === true)
             ? undefined
             : is_text
-              ? ''
+              ? isCharType ||
+                mysqlType === 'VARBINARY' ||
+                mysqlType === 'BINARY'
+                ? ''
+                : undefined
               : NON_STRING_TYPES.has(mysqlType) && mysqlType !== 'JSON'
                 ? 0
                 : mysqlType === 'TIME'

@@ -16,6 +16,8 @@ A synchronous handler returns `static` or `row`. It returns `async` only when it
 
 Evaluators return the bare SQL value. SQL `NULL` is JavaScript `null`. No evaluator returns an error object, a `{ type, value }` cell, or any other wrapper.
 
+The rules in "MysqlType and MysqlValue" in `docs/GET_VALUE.md` apply to every handler. A `MysqlType` never implies a JavaScript value type, and a value's JavaScript type never implies a `MysqlType`. Converting a value for no reason is always disallowed.
+
 ## Where the code lives
 
 - Arithmetic and other binary operators: `src/lib/expression/value/operators.ts`, registered in `OperatorHandlers` under the parser's operator string uppercased (`'+'`, `'DIV'`, `'MOD'`, `'%'`). Run `npm run query:parse` to see the exact operator string, and register every spelling the parser produces.
@@ -27,7 +29,9 @@ Evaluators return the bare SQL value. SQL `NULL` is JavaScript `null`. No evalua
 
 - The output type comes only from `getExprMysqlType(expr, state)`. Read it once, at the top of the handler.
 - Throw `SQLError({ err: 'ER_NOT_SUPPORTED_YET' })` at compile time when `getExprMysqlType` returns `null` or an output type the handler does not implement.
-- Never infer a type from a runtime value. Never inspect `typeof` of a value to decide how to compute.
+- Never infer a type from a runtime value. Never inspect `typeof`, `instanceof`, or `Buffer.isBuffer` of a value to decide how to compute.
+- Never assume a value's JavaScript type from its `MysqlType`. A `VARBINARY` value can be a `string`. Convert with a `sql_conversion` helper when the operation needs a specific form.
+- Never convert a result to match its output type when the operation does not need it. `Buffer.from(...)` on a binary result is always wrong.
 - Operand types come from `getExprMysqlType(operandExpr, state)`, also read at compile time.
 - Nullability comes from `getExprMysqlType`. No code sets result metadata from the values a query returns.
 - Do not change `getExprMysqlType` or any other typing code to make a handler work. If its type differs from MySQL's, report the difference.

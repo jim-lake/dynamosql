@@ -242,7 +242,8 @@ export class Session extends SQLMode implements PoolConnection {
             args: [String(value)],
           });
         }
-        this._timeZone = String(value);
+        this._timeZone =
+          String(value).toUpperCase() === 'SYSTEM' ? 'SYSTEM' : String(value);
         return;
       case 'SQL_MODE':
         this.sqlMode = String(value);

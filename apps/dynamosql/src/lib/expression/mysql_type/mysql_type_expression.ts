@@ -1,5 +1,6 @@
 import {
   DEFAULT_DECIMAL_PRECISION,
+  FAMILY_BY_MYSQL_TYPE,
   INTEGER_COLUMN_LENGTH,
   MAX_DECIMAL_PRECISION,
   MAX_DECIMAL_SCALE,
@@ -101,7 +102,9 @@ const STRING_TYPES: ReadonlySet<MysqlType> = new Set<MysqlType>([
   'CHAR',
   'VARCHAR',
   'VARBINARY',
+  'TINYTEXT',
   'TEXT',
+  'MEDIUMTEXT',
   'LONGTEXT',
   'JSON',
   'DATE',
@@ -158,8 +161,9 @@ export function getExprMysqlType(
   }
   const collate = (expr as { collate?: unknown } | null)?.collate;
   const typed: MysqlTypeInfo =
-    info.type === 'JSON' && collate
-      ? { type: 'LONGTEXT', length: MAX_LONGBLOB_BYTES }
+    collate &&
+    !['char', 'varchar', 'text'].includes(FAMILY_BY_MYSQL_TYPE[info.type] ?? '')
+      ? charInfoOf(info)
       : info;
   return {
     ...typed,
@@ -238,6 +242,15 @@ const PROPAGATING_FUNCTIONS: ReadonlySet<string> = new Set([
   'pi',
   'rand',
   'make_set',
+  'period_add',
+  'period_diff',
+  'bit_count',
+  'bit_length',
+  'crc32',
+  'find_in_set',
+  'from_days',
+  'truncate',
+  'last_insert_id',
 ]);
 
 const NEVER_NULL_FUNCTIONS: ReadonlySet<string> = new Set([
@@ -265,6 +278,10 @@ const NEVER_NULL_FUNCTIONS: ReadonlySet<string> = new Set([
   'percent_rank',
   'cume_dist',
   'ntile',
+  'uuid_short',
+  'row_count',
+  'field',
+  'interval',
 ]);
 
 const PROPAGATING_OPERATORS: ReadonlySet<string> = new Set([
@@ -290,6 +307,13 @@ const PROPAGATING_OPERATORS: ReadonlySet<string> = new Set([
   '+',
   '-',
   '*',
+  '&',
+  '|',
+  '^',
+  '<<',
+  '>>',
+  '&&',
+  '||',
 ]);
 
 const NUMERIC_CAST_TARGETS: ReadonlySet<string> = new Set([
@@ -318,9 +342,14 @@ function _exprNullable(expr: unknown, state: EvaluationState): boolean {
     args?: unknown;
     name?: unknown;
     target?: { dataType?: string }[];
+    collate?: unknown;
   };
+  if (node.collate && state.session.strictMode) {
+    return true;
+  }
   switch (node.type) {
     case 'number':
+    case 'bigint':
     case 'single_quote_string':
     case 'double_quote_string':
     case 'bool':
@@ -431,11 +460,14 @@ function _exprMysqlType(
       const literal = integerInfo(integerLiteralLength(text), undefined, true);
       return { ...literal, precision: int_part.length, scale: 0 };
     }
-    case 'bigint':
-      return {
-        type: 'BIGINT',
-        length: integerLiteralLength('value' in expr ? String(expr.value) : ''),
-      };
+    case 'bigint': {
+      const length = integerLiteralLength(
+        'value' in expr ? String(expr.value) : ''
+      );
+      return isOversizedBigintLiteral(expr)
+        ? { type: 'BIGINT', length, unsigned: true }
+        : { type: 'BIGINT', length };
+    }
     case 'bool':
       return integerInfo(1);
     case 'single_quote_string':
@@ -452,9 +484,7 @@ function _exprMysqlType(
     case 'extract': {
       const length =
         EXTRACT_LENGTH[(expr as ExtractFunc).args.field.toLowerCase()];
-      return length === undefined
-        ? { type: 'BIGINT' }
-        : { type: 'BIGINT', length };
+      return integerInfo(length);
     }
     case 'unary_expr': {
       const { operator, expr: operand } = expr as {
@@ -594,48 +624,10 @@ function _exprMysqlType(
       if (target?.dataType.toUpperCase() !== 'CHAR') {
         return targetMysqlType(target);
       }
-      const operand = getExprMysqlType(cast.expr, state);
       if (target.length !== undefined) {
         return { type: 'VARCHAR', length: target.length * 4 };
       }
-      if (operand.type === 'NULL') {
-        return { type: 'VARCHAR', length: 0 };
-      }
-      const temporalChars = TEMPORAL_TEXT_CHARS[operand.type];
-      if (temporalChars !== undefined) {
-        const fsp = operand.scale ?? 0;
-        return {
-          type: 'VARCHAR',
-          length: (temporalChars + (fsp > 0 ? fsp + 1 : 0)) * 4,
-        };
-      }
-      if (operand.type === 'JSON') {
-        return { type: 'LONGTEXT', length: MAX_LONGBLOB_BYTES };
-      }
-      if (operand.type === 'DOUBLE') {
-        return { type: 'VARCHAR', length: MAX_DOUBLE_CHARS * 4 };
-      }
-      if (
-        operand.type === 'DECIMAL' &&
-        operand.precision !== undefined &&
-        operand.scale !== undefined
-      ) {
-        const width = operand.precision + 1 + (operand.scale > 0 ? 1 : 0);
-        return { type: 'VARCHAR', length: width * 4 };
-      }
-      if (
-        INTEGER_COLUMN_LENGTH[operand.type] !== undefined &&
-        operand.length !== undefined
-      ) {
-        return { type: 'VARCHAR', length: operand.length * 4 };
-      }
-      return {
-        type: 'VARCHAR',
-        length:
-          operand.type === 'VARCHAR' || operand.type === 'CHAR'
-            ? operand.length
-            : undefined,
-      };
+      return charInfoOf(getExprMysqlType(cast.expr, state));
     }
     case 'function': {
       const fn = expr as FunctionExpr & { returning?: CastTarget };
@@ -826,11 +818,11 @@ function _temporalAsNumber(info: MysqlTypeInfo): MysqlTypeInfo {
     case 'TIMESTAMP':
       return fsp > 0
         ? { type: 'DECIMAL', precision: 14 + fsp, scale: fsp }
-        : { type: 'BIGINT', length: 14 };
+        : { type: 'BIGINT', length: 15 };
     case 'TIME':
       return fsp > 0
         ? { type: 'DECIMAL', precision: 7 + fsp, scale: fsp }
-        : { type: 'INT', length: 7 };
+        : { type: 'INT', length: 8 };
     default:
       return info;
   }
@@ -934,6 +926,47 @@ const BOOLEAN_OPERATORS: ReadonlySet<string> = new Set([
   'IS NOT',
   'MEMBER OF',
 ]);
+
+function charInfoOf(operand: MysqlTypeInfo): MysqlTypeInfo {
+  if (operand.type === 'NULL') {
+    return { type: 'VARCHAR', length: 0 };
+  }
+  const temporalChars = TEMPORAL_TEXT_CHARS[operand.type];
+  if (temporalChars !== undefined) {
+    const fsp = operand.scale ?? 0;
+    return {
+      type: 'VARCHAR',
+      length: (temporalChars + (fsp > 0 ? fsp + 1 : 0)) * 4,
+    };
+  }
+  if (operand.type === 'JSON') {
+    return { type: 'LONGTEXT', length: MAX_LONGBLOB_BYTES };
+  }
+  if (operand.type === 'DOUBLE') {
+    return { type: 'VARCHAR', length: MAX_DOUBLE_CHARS * 4 };
+  }
+  if (
+    operand.type === 'DECIMAL' &&
+    operand.precision !== undefined &&
+    operand.scale !== undefined
+  ) {
+    const width = operand.precision + 1 + (operand.scale > 0 ? 1 : 0);
+    return { type: 'VARCHAR', length: width * 4 };
+  }
+  if (
+    INTEGER_COLUMN_LENGTH[operand.type] !== undefined &&
+    operand.length !== undefined
+  ) {
+    return { type: 'VARCHAR', length: operand.length * 4 };
+  }
+  return {
+    type: 'VARCHAR',
+    length:
+      operand.type === 'VARCHAR' || operand.type === 'CHAR'
+        ? operand.length
+        : undefined,
+  };
+}
 
 const MAX_DOUBLE_CHARS = 22;
 

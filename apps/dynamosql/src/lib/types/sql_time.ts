@@ -22,7 +22,7 @@ export class SQLTime {
   constructor(params: SQLTimeConstructorParams) {
     this._decimals = params.decimals ?? 0;
     this._time =
-      params.decimals === undefined
+      params.decimals === undefined || params.time === 0
         ? params.time
         : parseFloat(params.time.toFixed(params.decimals));
   }
@@ -51,7 +51,7 @@ export class SQLTime {
         seconds += remainder;
       }
 
-      const neg = seconds < 0 ? '-' : '';
+      const neg = seconds < 0 || Object.is(this._time, -0) ? '-' : '';
       if (neg) {
         seconds = -seconds;
       }

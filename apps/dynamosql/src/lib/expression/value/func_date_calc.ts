@@ -586,6 +586,7 @@ export const DateCalcFunctions: Record<string, FunctionHandler> = {
     assertArgCount(expr, 2);
     const { timeZone } = state.session;
     const [first, second] = expr.args.value;
+    const decimals = getExprMysqlType(expr, state).scale ?? 0;
     return compileOperands(
       expr,
       state,
@@ -594,10 +595,6 @@ export const DateCalcFunctions: Record<string, FunctionHandler> = {
         { expr: second, convert: (value) => timeOrDateTime(value, timeZone) },
       ],
       ([a, b]) => {
-        const decimals = Math.max(
-          (a as SQLTime | SQLDateTime).getDecimals(),
-          (b as SQLTime | SQLDateTime).getDecimals()
-        );
         if (a instanceof SQLTime && b instanceof SQLTime) {
           return clampedTime(a.getTime() - b.getTime(), decimals);
         }
@@ -629,6 +626,7 @@ export const DateCalcFunctions: Record<string, FunctionHandler> = {
     assertArgCount(expr, 1, 2);
     const { timeZone } = state.session;
     const [dateExpr, timeExpr] = expr.args.value;
+    const decimals = getExprMysqlType(expr, state).scale ?? 0;
     const operands: Operand[] = [dateOperand(dateExpr, timeZone)];
     if (timeExpr !== undefined) {
       operands.push({
@@ -639,13 +637,13 @@ export const DateCalcFunctions: Record<string, FunctionHandler> = {
     return compileOperands(expr, state, operands, (values) => {
       const datetime = values[0] as SQLDateTime;
       if (values.length === 1) {
-        return datetime;
+        return datetime.clone({ decimals });
       }
       const time = values[1] as SQLTime;
       return createSQLDateTime({
         time: datetime.getTime() + time.getTime(),
         fraction: datetime.getFraction() + time.getFraction(),
-        decimals: Math.max(datetime.getDecimals(), time.getDecimals()),
+        decimals,
       });
     });
   },

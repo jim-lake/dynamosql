@@ -66,6 +66,15 @@ function quoteResult(
     : [coll, coer];
 }
 
+// Result takes the collation of the first argument only, as REPLACE, LPAD, and similar functions do.
+function firstArgStringResult(
+  args: ExprArgument[],
+  state: EvaluationState,
+  collate: CollateArgs
+): ExprResult {
+  return stringResult(args.slice(0, 1), state, collate);
+}
+
 // Result takes the collation of all arguments combined (MySQL aggregation).
 function aggregateResult(
   args: ExprArgument[],
@@ -89,11 +98,65 @@ function positionResult(
   return [COLLATIONS.BINARY, coercibility];
 }
 
+// REGEXP results are binary, with the coercibility of the subject and pattern.
+export function regexpResult(
+  args: ExprArgument[],
+  state: EvaluationState,
+  collate: CollateArgs
+): ExprResult {
+  const [, coer] = collate(args.slice(0, 2), state);
+  return [COLLATIONS.BINARY, coer];
+}
+
+// REGEXP_SUBSTR and REGEXP_REPLACE: a numeric subject or pattern gives the latin1 default collation.
+function regexpStringResult(
+  args: ExprArgument[],
+  state: EvaluationState,
+  collate: CollateArgs
+): ExprResult {
+  const [coll, coer] = collate(args.slice(0, 2), state);
+  if (coer === COERCIBILITY.NUMERIC) {
+    return [COLLATIONS.LATIN1_SWEDISH_CI, coer];
+  }
+  return [coll, coer];
+}
+
+// FIELD is numeric when any argument is numeric; otherwise it takes the first argument's coercibility.
+function fieldResult(
+  args: ExprArgument[],
+  state: EvaluationState,
+  collate: CollateArgs
+): ExprResult {
+  const anyNumeric = args.some(
+    (arg) => collate(arg, state)[1] === COERCIBILITY.NUMERIC
+  );
+  if (anyNumeric) {
+    return numeric();
+  }
+  const [, coer] = collate(args.slice(0, 1), state);
+  return [COLLATIONS.BINARY, coer];
+}
+
 // CONVERT(x USING cs) takes the default collation of cs; CONVERT(x, type) acts like CAST(x AS type).
 const CONVERT_USING_COLLATION: Partial<Record<CHARSETS, COLLATIONS>> = {
   [CHARSETS.LATIN1]: COLLATIONS.LATIN1_SWEDISH_CI,
   [CHARSETS.UTF8MB4]: COLLATIONS.UTF8MB4_0900_AI_CI,
 };
+
+export function usingCollation(charset: string): COLLATIONS {
+  const charsetId = getCharset(charset);
+  return (
+    CONVERT_USING_COLLATION[charsetId] ??
+    CHARSET_DEFAULT_COLLATION_MAP[charsetId]
+  );
+}
+
+function charResult(args: ExprArgument[]): ExprResult {
+  const charset = getUsingCharset(args.at(-1));
+  return charset
+    ? [usingCollation(charset), COERCIBILITY.STRING]
+    : [COLLATIONS.BINARY, COERCIBILITY.STRING];
+}
 
 function convertResult(
   args: ExprArgument[],
@@ -102,12 +165,7 @@ function convertResult(
   const [value, target] = args;
   const charset = getUsingCharset(value);
   if (charset) {
-    const charsetId = getCharset(charset);
-    return [
-      CONVERT_USING_COLLATION[charsetId] ??
-        CHARSET_DEFAULT_COLLATION_MAP[charsetId],
-      COERCIBILITY.COLUMN_TYPE,
-    ];
+    return [usingCollation(charset), COERCIBILITY.COLUMN_TYPE];
   }
   const dataType = target && 'dataType' in target ? target.dataType : undefined;
   switch (dataType?.toUpperCase()) {
@@ -219,8 +277,8 @@ export const functionRules: Record<string, FunctionRule | undefined> = {
   collation: constant(COLLATIONS.UTF8_GENERAL_CI, COERCIBILITY.STRING),
   coercibility: numeric,
   bin: connectionCollation,
-  format_bytes: connectionCollation,
-  format_pico_time: connectionCollation,
+  format_bytes: constant(COLLATIONS.UTF8_GENERAL_CI, COERCIBILITY.STRING),
+  format_pico_time: constant(COLLATIONS.UTF8_GENERAL_CI, COERCIBILITY.STRING),
   oct: connectionCollation,
   conv: connectionCollation,
   space: connectionCollation,
@@ -290,15 +348,16 @@ export const functionRules: Record<string, FunctionRule | undefined> = {
   is_used_lock: numeric,
   release_all_locks: numeric,
   is_uuid: numeric,
-  regexp_like: numeric,
-  regexp_instr: numeric,
-  regexp_substr: stringResult,
-  regexp_replace: stringResult,
+  regexp_like: regexpResult,
+  regexp_instr: regexpResult,
+  regexp_substr: regexpStringResult,
+  regexp_replace: regexpStringResult,
   locate: positionResult,
   position: positionResult,
   instr: positionResult,
-  field: positionResult,
-  interval: positionResult,
+  field: fieldResult,
+  interval: numeric,
+  default: (args, state, collate) => collate(args.slice(0, 1), state),
   concat: stringResult,
   concat_ws: stringResult,
   left: stringResult,
@@ -307,25 +366,34 @@ export const functionRules: Record<string, FunctionRule | undefined> = {
   lcase: stringResult,
   upper: stringResult,
   ucase: stringResult,
-  trim: stringResult,
-  ltrim: stringResult,
-  rtrim: stringResult,
+  trim: (args, state, collate) => {
+    const fromIndex = args.findIndex(
+      (arg) =>
+        !!arg &&
+        'type' in arg &&
+        arg.type === 'origin' &&
+        String(arg.value).toLowerCase() === 'from'
+    );
+    return stringResult([args[fromIndex + 1]], state, collate);
+  },
+  ltrim: firstArgStringResult,
+  rtrim: firstArgStringResult,
   reverse: stringResult,
   repeat: stringResult,
   substring: stringResult,
   substr: stringResult,
   mid: stringResult,
-  replace: stringResult,
-  lpad: stringResult,
-  rpad: stringResult,
-  substring_index: stringResult,
-  insert: stringResult,
+  replace: firstArgStringResult,
+  lpad: firstArgStringResult,
+  rpad: firstArgStringResult,
+  substring_index: firstArgStringResult,
+  insert: firstArgStringResult,
   elt: stringResult,
   make_set: stringResult,
   export_set: stringResult,
   coalesce: aggregateResult,
   ifnull: aggregateResult,
-  nullif: aggregateResult,
+  nullif: (args, state, collate) => collate(args.slice(0, 1), state),
   greatest: aggregateResult,
   least: aggregateResult,
   if: (args, state, collate) => aggregateResult(args.slice(1), state, collate),
@@ -338,12 +406,12 @@ export const functionRules: Record<string, FunctionRule | undefined> = {
   sha2: connectionCollation,
   to_base64: connectionCollation,
   hex: connectionCollation,
-  char: constant(COLLATIONS.BINARY, COERCIBILITY.STRING),
+  char: charResult,
   unhex: constant(COLLATIONS.BINARY, COERCIBILITY.STRING),
   from_base64: constant(COLLATIONS.BINARY, COERCIBILITY.STRING),
   uuid: constant(COLLATIONS.UTF8_GENERAL_CI, COERCIBILITY.STRING),
   uuid_to_bin: constant(COLLATIONS.BINARY, COERCIBILITY.STRING),
-  bin_to_uuid: constant(COLLATIONS.UTF8MB4_GENERAL_CI, COERCIBILITY.STRING),
+  bin_to_uuid: connectionCollation,
   uuid_short: numeric,
   random_bytes: constant(COLLATIONS.BINARY, COERCIBILITY.STRING),
   compress: constant(COLLATIONS.BINARY, COERCIBILITY.STRING),

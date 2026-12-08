@@ -1,10 +1,16 @@
-import { COLLATIONS } from '../../../constants/mysql';
+import { CHARSETS, COLLATIONS } from '../../../constants/mysql';
 import { SQLError } from '../../../error';
 import { getFunctionName } from '../../helpers/ast_helper';
-import { getCollation } from '../../helpers/collation';
+import { COLLATION_CHARSET_MAP, charsetName } from '../../helpers/charset';
+import { collationName, getCollation } from '../../helpers/collation';
 import { isSelectSubquery } from '../evaluate';
 
-import { aggregateRules, functionRules } from './functions';
+import {
+  aggregateRules,
+  functionRules,
+  regexpResult,
+  usingCollation,
+} from './functions';
 import { COERCIBILITY } from './types';
 
 import type { EvaluationState } from '../evaluate';
@@ -13,6 +19,20 @@ import type { ExprArgument, ExprResult } from './types';
 interface Operand {
   result: ExprResult;
   ascii: boolean;
+}
+
+function checkCollateCharset(operand: ExprResult, collation: COLLATIONS): void {
+  const [operandCollation, coercibility] = operand;
+  if (coercibility === COERCIBILITY.NUMERIC) {
+    return;
+  }
+  const charset: CHARSETS = COLLATION_CHARSET_MAP[operandCollation];
+  if (charset !== COLLATION_CHARSET_MAP[collation]) {
+    throw new SQLError({
+      err: 'ER_COLLATION_CHARSET_MISMATCH',
+      args: [collationName(collation), charsetName(charset)],
+    });
+  }
 }
 
 const ASCII_FUNCTIONS = new Set([
@@ -51,7 +71,8 @@ const UTF8MB4_BIN_COLLATIONS = new Set<COLLATIONS>([
 export function _getExprCollation(
   expr: ExprArgument | ExprArgument[],
   state: EvaluationState,
-  strict = true
+  strict = true,
+  ignoreCollate = false
 ): ExprResult {
   if (!expr) {
     return IGNORABLE;
@@ -120,6 +141,15 @@ export function _getExprCollation(
           continue;
         }
       }
+      const curCharset: CHARSETS = COLLATION_CHARSET_MAP[cur_coll];
+      const nextCharset: CHARSETS = COLLATION_CHARSET_MAP[next_coll];
+      if (
+        [curCharset, nextCharset].includes(CHARSETS.UTF8MB3) &&
+        [curCharset, nextCharset].includes(CHARSETS.UTF8MB4)
+      ) {
+        current = curCharset === CHARSETS.UTF8MB4 ? current : next;
+        continue;
+      }
       if (strict) {
         throw new SQLError({
           err: 'ER_CANT_AGGREGATE_2COLLATIONS',
@@ -147,10 +177,15 @@ export function _getExprCollation(
     return current.result;
   }
 
-  if ('collate' in expr && expr.collate) {
+  if (!ignoreCollate && 'collate' in expr && expr.collate) {
     const name = expr.collate.name ?? expr.collate.collate?.name;
     if (name) {
-      return [getCollation(name), COERCIBILITY.EXPLICIT];
+      const collation = getCollation(name);
+      checkCollateCharset(
+        _getExprCollation(expr, state, strict, true),
+        collation
+      );
+      return [collation, COERCIBILITY.EXPLICIT];
     }
   }
   if (isSelectSubquery(expr)) {
@@ -196,6 +231,11 @@ export function _getExprCollation(
       if (expr.operator === '->>') {
         return [COLLATIONS.UTF8MB4_BIN, COERCIBILITY.STRING];
       }
+      if (expr.operator === 'REGEXP' || expr.operator === 'RLIKE') {
+        return regexpResult([expr.left, expr.right], state, (e, s) =>
+          _getExprCollation(e, s, false)
+        );
+      }
       return NUMERIC;
     case 'function': {
       const rule = functionRules[getFunctionName(expr.name).toLowerCase()];
@@ -234,16 +274,39 @@ export function _getExprCollation(
           return NUMERIC;
       }
     }
+    case 'hex_string':
+    case 'full_hex_string':
+    case 'bit_string': {
+      const name =
+        typeof expr.suffix === 'object'
+          ? expr.suffix.collate?.collate?.name
+          : undefined;
+      const natural: ExprResult = [COLLATIONS.BINARY, COERCIBILITY.STRING];
+      if (name && !ignoreCollate) {
+        const collation = getCollation(name);
+        checkCollateCharset(natural, collation);
+        return [collation, COERCIBILITY.EXPLICIT];
+      }
+      return natural;
+    }
     case 'single_quote_string':
     case 'double_quote_string': {
       const name =
         typeof expr.suffix === 'object'
           ? expr.suffix.collate?.collate?.name
           : undefined;
-      if (name) {
-        return [getCollation(name), COERCIBILITY.EXPLICIT];
+      const { prefix } = expr as { prefix?: string };
+      const introducer = prefix ? usingCollation(prefix.slice(1)) : undefined;
+      const natural: ExprResult = [
+        introducer ?? state.session.collationConnection,
+        COERCIBILITY.STRING,
+      ];
+      if (name && !ignoreCollate) {
+        const collation = getCollation(name);
+        checkCollateCharset(natural, collation);
+        return [collation, COERCIBILITY.EXPLICIT];
       }
-      return [state.session.collationConnection, COERCIBILITY.STRING];
+      return natural;
     }
     case 'var': {
       if (expr.prefix === '@@') {
@@ -258,6 +321,8 @@ export function _getExprCollation(
         COERCIBILITY.COLUMN_TYPE,
       ];
     }
+    case 'assign':
+      return _getExprCollation(expr.right, state, false);
     case 'expr_list':
       return _getExprCollation(expr.value as ExprArgument[], state, false);
     case 'number':
@@ -269,10 +334,6 @@ export function _getExprCollation(
     case 'null':
     case 'origin':
       return IGNORABLE;
-    case 'hex_string':
-    case 'full_hex_string':
-    case 'bit_string':
-      return [COLLATIONS.BINARY, COERCIBILITY.STRING];
     case 'natural_string':
       return [COLLATIONS.UTF8_GENERAL_CI, COERCIBILITY.STRING];
     default:

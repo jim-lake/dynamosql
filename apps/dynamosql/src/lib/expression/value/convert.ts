@@ -40,6 +40,7 @@ export function coerceValue(
     case 'char':
     case 'varchar':
     case 'text':
+    case 'binary':
       return convertString({
         value,
         decimals:

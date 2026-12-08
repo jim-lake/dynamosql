@@ -1,3 +1,4 @@
+import { FAMILY_BY_MYSQL_TYPE, STRING_FAMILIES } from '../constants/mysql_type';
 import { SQLError } from '../error';
 import { Types } from '../types';
 
@@ -502,6 +503,10 @@ async function _evaluateReturn(
       column.result.wireType = typeInfo.wireType;
       column.result.nullable ??= typeInfo.nullable;
       column.result.length ??= typeInfo.length;
+      const family = FAMILY_BY_MYSQL_TYPE[typeInfo.type];
+      if (family !== undefined && STRING_FAMILIES.has(family)) {
+        column.result.collation ??= getExprCollation(column.expr, state);
+      }
       const isBareColumn =
         'type' in column.expr && column.expr.type === 'column_ref';
       const computedRefs: unknown[] = [];

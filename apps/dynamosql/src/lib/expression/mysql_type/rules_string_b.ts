@@ -126,14 +126,26 @@ export const StringBRules: Record<string, FunctionRule> = {
         );
       }
     ),
-  from_base64: (args, state) =>
-    argWidth(
-      'from_base64',
-      args,
-      state,
-      () => true,
-      (chars) => 3 * Math.floor(chars / 4) + Math.max((chars % 4) - 1, 0)
-    ),
+  from_base64: (args, state): MysqlTypeInfo => {
+    const arg = args[0] as { type?: string; value?: unknown } | undefined;
+    if (isNullLiteral(arg)) {
+      return { type: 'VARBINARY', length: 0 };
+    }
+    const info = getExprMysqlType(arg, state);
+    const largeBytes =
+      arg?.type === 'column_ref'
+        ? LARGE_RESULT_BYTES.from_base64?.[info.type]
+        : undefined;
+    if (largeBytes !== undefined) {
+      const type = info.type === 'BLOB' ? 'BLOB' : 'LONGBLOB';
+      return { type, length: largeBytes };
+    }
+    const bytes = concatPartLength(info) ?? 0;
+    return {
+      type: 'VARBINARY',
+      length: 3 * Math.floor(bytes / 4) + Math.max((bytes % 4) - 1, 0),
+    };
+  },
   quote: (args, state) =>
     argWidth(
       'quote',

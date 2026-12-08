@@ -34,23 +34,11 @@ Matching MySQL is not a goal for illegal statements. Parse errors (`ER_PARSE_ERR
 - MySQL 8.4: `1` and `86400`.
 - DynamoSQL: `0` and `0`. Dates after year 0 match MySQL.
 
-## Fractional seconds in TIME and DATETIME results
-
-- Query: `SELECT TIMEDIFF('2000-01-01 00:00:00.5', '2000-01-01 00:00:00') AS r;` and `SELECT TIMESTAMP('2003-12-31 12:00:00.5') AS r;`
-- MySQL 8.4: `00:00:00.5` and `2003-12-31 12:00:00.5`. The text shows the fraction at the width of the input.
-- DynamoSQL: `00:00:00.500000` and `2003-12-31 12:00:00.500000`. The value is the same, but the display always has six fraction digits.
-
 ## Fraction width of ADDTIME and SUBTIME on string input
 
 - Query: `SELECT ADDTIME('00:00:01.5', '00:00:00.25') AS r;` and `SELECT SUBTIME('00:00:01.5', '00:00:00.25') AS r;`
 - MySQL 8.4: `00:00:01.750000` and `00:00:01.250000`. Whole-second results such as `00:00:03` have no fraction.
 - DynamoSQL: `00:00:01.75` and `00:00:01.25`. The value is the same, but the fraction is shorter than MySQL's six digits.
-
-## Negative zero TIME values
-
-- Query: `SELECT CAST('-00:00:00' AS TIME) AS r;` and `SELECT TIME_FORMAT('-00:00:00', '%H') AS r;`
-- MySQL 8.4: `-00:00:00` and `-00`. MySQL keeps the sign on a zero TIME.
-- DynamoSQL: `00:00:00` and `00`. The TIME value has no sign when it is zero.
 
 ## LONGTEXT results inside IF and MAX report the wrong field type
 

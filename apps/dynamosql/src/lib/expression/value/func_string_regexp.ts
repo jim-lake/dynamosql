@@ -32,6 +32,21 @@ const SYNTAX_ERROR_CODES: [RegExp, string][] = [
   [/numbers out of order/, 'ER_REGEXP_MAX_LT_MIN'],
 ];
 
+const POSIX_CLASS_SETS = new Map<string, string>([
+  ['alpha', '\\p{Alphabetic}'],
+  ['digit', '\\p{Nd}'],
+  ['alnum', '\\p{Alphabetic}\\p{Nd}'],
+  ['space', '\\p{White_Space}'],
+  ['blank', '\\p{Zs}\\t'],
+  ['upper', '\\p{Uppercase}'],
+  ['lower', '\\p{Lowercase}'],
+  ['punct', '\\p{P}'],
+  ['xdigit', '0-9A-Fa-f'],
+  ['cntrl', '\\p{Cc}'],
+  ['graph', '\\p{L}\\p{M}\\p{N}\\p{P}\\p{S}'],
+  ['print', '\\p{L}\\p{M}\\p{N}\\p{P}\\p{S}\\p{Zs}'],
+]);
+
 function buildRegExp(
   pattern: string,
   matchType: string,
@@ -56,8 +71,24 @@ function buildRegExp(
     throw new SQLError({ err: 'ER_REGEXP_ILLEGAL_ARGUMENT' });
   }
   const flags = `${ignoreCase ? 'i' : ''}${multiline ? 'm' : ''}${dotAll ? 's' : ''}gu`;
+  const source = pattern.replace(
+    /\\.|\[(\^?)((?:\\.|\[:\w*:\]|[^\]\\])*)\]/g,
+    (match, negate: string, content: string | undefined) => {
+      if (content === undefined) {
+        return match;
+      }
+      const translated = content.replace(/\[:(\w*):\]/g, (_, name: string) => {
+        const set = POSIX_CLASS_SETS.get(name);
+        if (set === undefined) {
+          throw new SQLError({ err: 'ER_REGEXP_ILLEGAL_ARGUMENT' });
+        }
+        return set;
+      });
+      return `[${negate}${translated}]`;
+    }
+  );
   try {
-    return new RegExp(pattern, flags);
+    return new RegExp(source, flags);
   } catch (err) {
     if (!(err instanceof SyntaxError)) {
       throw err;

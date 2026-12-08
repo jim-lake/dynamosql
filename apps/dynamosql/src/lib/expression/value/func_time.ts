@@ -166,7 +166,8 @@ function timeFormatHandler(
       if (text === '') {
         return null;
       }
-      let result = (time as SQLTime).getTime() < 0 ? '-' : '';
+      const signed = (time as SQLTime).getTime();
+      let result = signed < 0 || Object.is(signed, -0) ? '-' : '';
       for (let i = 0; i < text.length; i++) {
         if (text[i] !== '%' || i + 1 >= text.length) {
           result += text[i];
@@ -260,7 +261,10 @@ function secToTimeHandler(
     ([seconds]) => {
       const num = seconds as number;
       const magnitude = Math.min(Math.abs(num), MAX_TIME_SECONDS);
-      return createSQLTime({ time: Math.sign(num) * magnitude, decimals });
+      return createSQLTime({
+        time: num < 0 ? -magnitude : magnitude,
+        decimals,
+      });
     }
   );
 }

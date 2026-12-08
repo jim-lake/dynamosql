@@ -8,6 +8,7 @@ import {
   convertString,
   roundDecimalText,
 } from '../../helpers/sql_conversion';
+import { offsetAtTime } from '../../helpers/timezone';
 import { SQLDate } from '../../types/sql_date';
 import { createSQLDateTime, SQLDateTime } from '../../types/sql_datetime';
 import { getExprMysqlType } from '../mysql_type';
@@ -393,6 +394,9 @@ function tzOffsetOperand(expr: unknown): Operand {
   return {
     expr,
     convert: (value) => {
+      if (String(value).toUpperCase() === 'SYSTEM') {
+        return offsetAtTime('SYSTEM', Date.now() / 1000);
+      }
       const match = value === null ? null : TZ_OFFSET_REGEX.exec(String(value));
       if (!match) {
         return null;

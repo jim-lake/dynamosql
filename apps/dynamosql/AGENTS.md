@@ -113,6 +113,7 @@ The entire point of the query engine is its async iterator, end to end. Rows flo
 ### Reuse existing helpers
 
 - Do not write new conversion helpers. Use `String()` for basic string conversion and `convertString()` from `src/lib/helpers/sql_conversion.ts` for temporal types.
+- A `MysqlType` never implies a JavaScript value type, and a value's JavaScript type never implies a `MysqlType`. A `VARBINARY` value can be a `string`. Converting a value for no reason is always disallowed.
 - Temporal types (SQLDate, SQLDateTime, SQLTime) need the existing helpers. Do not handle them ad hoc.
 - Use the comparison and conversion logic in `compare.ts` rather than re-implementing it.
 

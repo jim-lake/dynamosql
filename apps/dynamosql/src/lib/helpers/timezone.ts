@@ -5,6 +5,12 @@ export function offsetAtTime(
   time_zone: string,
   unix_time: number
 ): number | null {
+  if (time_zone.toUpperCase() === 'SYSTEM') {
+    return offsetAtTime(
+      Intl.DateTimeFormat().resolvedOptions().timeZone,
+      unix_time
+    );
+  }
   const simple_match = OFFSET_REGEX.exec(time_zone);
   if (simple_match) {
     const sign = simple_match[1] === '+' ? 1 : -1;

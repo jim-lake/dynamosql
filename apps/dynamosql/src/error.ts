@@ -241,6 +241,10 @@ const ERROR_MAP: Record<string, ErrorMapEntry> = {
     code: 'ER_CANT_AGGREGATE_2COLLATIONS',
     sqlMessage: errStr`Illegal mix of collations (${0}) and (${1}) for operation`,
   },
+  ER_COLLATION_CHARSET_MISMATCH: {
+    code: 'ER_COLLATION_CHARSET_MISMATCH',
+    sqlMessage: errStr`COLLATION '${0}' is not valid for CHARACTER SET '${1}'`,
+  },
   ER_INVALID_JSON_TEXT: {
     code: 'ER_INVALID_JSON_TEXT',
     sqlMessage: 'Invalid JSON text',

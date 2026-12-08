@@ -108,6 +108,13 @@ function absRule(args: unknown[], state: EvaluationState): MysqlTypeInfo {
     const unsigned = literal.type === 'bit_string' ? undefined : true;
     return { type: 'DOUBLE', precision: 22, scale: 0, unsigned };
   }
+  const family = familyOf(args[0], state);
+  if (family && TEMPORAL_FAMILIES.has(family)) {
+    return getExprMysqlType(
+      { type: 'unary_expr', operator: '-', expr: args[0] },
+      state
+    );
+  }
   return preserveNumericRule(args, state);
 }
 
@@ -119,9 +126,19 @@ function roundRule(args: unknown[], state: EvaluationState): MysqlTypeInfo {
   if (INTEGER_RANK.includes(info.type)) {
     return { type: 'BIGINT', length: 21 };
   }
-  const digits = args[1] as { type?: string; value?: unknown } | undefined;
+  return reducedScaleInfo(info, args[1], 1);
+}
+
+function reducedScaleInfo(
+  info: MysqlTypeInfo,
+  digits: unknown,
+  carryDigits: number
+): MysqlTypeInfo {
+  const literal = digits as { type?: string; value?: unknown } | undefined;
   const isLiteralDigits =
-    digits === undefined || digits.type === 'number' || isNullLiteral(digits);
+    literal === undefined ||
+    literal.type === 'number' ||
+    isNullLiteral(literal);
   if (
     info.type !== 'DECIMAL' ||
     info.precision === undefined ||
@@ -130,13 +147,13 @@ function roundRule(args: unknown[], state: EvaluationState): MysqlTypeInfo {
   ) {
     return info;
   }
-  const target = Math.max(Math.round(Number(digits?.value ?? 0)), 0);
+  const target = Math.max(Math.round(Number(literal?.value ?? 0)), 0);
   if (target >= info.scale) {
     return info;
   }
   return {
     type: 'DECIMAL',
-    precision: info.precision - info.scale + 1 + target,
+    precision: info.precision - info.scale + carryDigits + target,
     scale: target,
   };
 }
@@ -185,15 +202,10 @@ export const aggregateRules: Record<string, FunctionRule> = {
       return { type: 'DOUBLE', precision: 17, scale: 0 };
     }
     const raw = getExprMysqlType(args[0], state);
-    const info = isBinaryLiteral(args[0])
-      ? binaryLiteralAsNumber(args[0], raw)
-      : raw;
+    const info = binaryLiteralAsNumber(args[0], raw);
     const family = FAMILY_BY_MYSQL_TYPE[info.type];
     if (!family) {
       return null;
-    }
-    if (TEMPORAL_FAMILIES.has(family)) {
-      return { type: 'DECIMAL' };
     }
     if (!EXACT_FAMILIES.has(family)) {
       return { type: 'DOUBLE' };
@@ -720,13 +732,19 @@ function strToDateRule(args: unknown[]): MysqlTypeInfo {
   return { type: 'DATETIME', scale: shape.hasFraction ? 6 : 0 };
 }
 
-function timeFormatRule(args: unknown[]): MysqlTypeInfo {
+function timeFormatRule(
+  args: unknown[],
+  state: EvaluationState
+): MysqlTypeInfo {
   const format = args[1] as { type?: string; value?: unknown } | undefined;
   if (
     format?.type !== 'single_quote_string' &&
     format?.type !== 'double_quote_string'
   ) {
-    return returnsVarchar();
+    const bytes = concatPartLength(getExprMysqlType(format, state));
+    return bytes === undefined
+      ? returnsVarchar()
+      : { type: 'VARCHAR', length: bytes * DATE_FORMAT_EXPANSION };
   }
   const text = String(format.value ?? '');
   let chars = 0;
@@ -739,7 +757,7 @@ function timeFormatRule(args: unknown[]): MysqlTypeInfo {
       i++;
     }
   }
-  return { type: 'VARCHAR', length: chars };
+  return { type: 'VARCHAR', length: chars * 4 };
 }
 
 function concatRule(
@@ -849,7 +867,7 @@ export const functionRules: Record<string, FunctionRule> = {
   },
   bit_length: bigintRule(10),
   bit_count: bigintRule(21),
-  crc32: bigintRule(10),
+  crc32: unsignedBigintRule(10),
   find_in_set: bigintRule(3),
   field: bigintRule(3),
   interval: bigintRule(2),
@@ -1161,17 +1179,17 @@ export const functionRules: Record<string, FunctionRule> = {
     if (isNullLiteral(args[0])) {
       return { type: 'DOUBLE' };
     }
-    const families = familiesOf(
-      args.filter((arg) => !isNullLiteral(arg)),
-      state
-    );
+    const families = familiesOf([args[0]], state);
     if (!families) {
       return null;
     }
     if (families.some((f) => f === 'double' || STRING_FAMILIES.has(f))) {
       return { type: 'DOUBLE' };
     }
-    return { type: families.includes('decimal') ? 'DECIMAL' : 'BIGINT' };
+    if (!families.includes('decimal')) {
+      return { type: 'BIGINT' };
+    }
+    return reducedScaleInfo(preserveNumericRule(args, state), args[1], 0);
   },
   ifnull: ifnullRule,
   coalesce: coalesceRule,
