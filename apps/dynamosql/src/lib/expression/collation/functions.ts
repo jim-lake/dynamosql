@@ -61,8 +61,11 @@ function quoteResult(
   collate: CollateArgs
 ): ExprResult {
   const [coll, coer] = stringResult(args, state, collate);
-  return coer === COERCIBILITY.IGNORABLE
-    ? [state.session.collationConnection, coer]
+  if (coer === COERCIBILITY.IGNORABLE) {
+    return [state.session.collationConnection, coer];
+  }
+  return coll === COLLATIONS.BINARY
+    ? [COLLATIONS.UTF8MB4_GENERAL_CI, coer]
     : [coll, coer];
 }
 

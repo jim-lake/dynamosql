@@ -1,3 +1,4 @@
+import { FAMILY_BY_MYSQL_TYPE } from '../../../constants/mysql_type';
 import {
   MAX_PACKET_BYTES,
   MAX_STRING_BYTES,
@@ -9,6 +10,12 @@ import { convertNum, convertString } from '../../helpers/sql_conversion';
 import { getExprCollation } from '../collation';
 import { getExprMysqlType } from '../mysql_type';
 
+import {
+  bytesAsLatin1,
+  bytesOf,
+  finishByteMode,
+  textEncoding,
+} from './func_string_encoding';
 import { getValue } from './get_value';
 
 import type { SourceRow } from '../../handler_types';
@@ -18,7 +25,12 @@ import type { CompileState, FunctionHandler } from './types';
 import type { Function as FunctionExpr } from 'node-sql-parser/build/mysql';
 
 type Convert = (value: MysqlValue) => MysqlValue;
-type ArgSpec = [argExpr: unknown, convert: Convert, nullable: boolean];
+type ArgSpec = [
+  argExpr: unknown,
+  convert: Convert,
+  nullable: boolean,
+  text?: boolean,
+];
 type Reader = (runState: EvaluationState, row: SourceRow) => MysqlValue;
 
 export function textArg(
@@ -32,6 +44,7 @@ export function textArg(
     argExpr,
     (value) => convertString({ value, decimals, timeZone }),
     nullable,
+    true,
   ];
 }
 
@@ -53,11 +66,19 @@ export function compileArgs(
   compute: (values: MysqlValue[]) => MysqlValue
 ): GetValueResult {
   getExprMysqlType(expr, state);
+  const byteMode = specs.some(
+    ([argExpr, , , text]) =>
+      text === true &&
+      FAMILY_BY_MYSQL_TYPE[getExprMysqlType(argExpr, state).type] === 'binary'
+  );
+  const finish = byteMode ? finishByteMode(expr, state, compute) : compute;
   const statics: MysqlValue[] = [];
   const readers: Reader[] = [];
   let allStatic = true;
   let nullStatic = false;
-  for (const [argExpr, convert, nullable] of specs) {
+  for (const [argExpr, baseConvert, nullable, text] of specs) {
+    const convert =
+      byteMode && text ? bytesAsLatin1(argExpr, state) : baseConvert;
     const arg = getValue(argExpr, state);
     if (arg.kind === 'static') {
       const value = convert(arg.value);
@@ -75,7 +96,7 @@ export function compileArgs(
   }
   if (allStatic) {
     try {
-      return { kind: 'static', value: compute(statics) };
+      return { kind: 'static', value: finish(statics) };
     } catch (err) {
       if (!(err instanceof SQLError)) {
         throw err;
@@ -90,44 +111,39 @@ export function compileArgs(
   }
   return {
     kind: 'row',
-    func: (runState, row) =>
-      compute(readers.map((read) => read(runState, row))),
+    func: (runState, row) => finish(readers.map((read) => read(runState, row))),
   };
 }
 
 function asciiHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 1);
+  const toBytes = bytesOf(expr.args.value[0], state);
   return compileArgs(
     expr,
     state,
-    [textArg(expr.args.value[0], state)],
-    ([str]) => {
-      if (str === null) {
-        return null;
-      }
-      return Buffer.from(str as string, 'utf8')[0] ?? 0;
-    }
+    [[expr.args.value[0], (value) => toBytes(value), false]],
+    ([bytes]) => (bytes === null ? null : ((bytes as Buffer)[0] ?? 0))
   );
 }
 
 function ordHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 1);
-  return compileArgs(
-    expr,
-    state,
-    [textArg(expr.args.value[0], state)],
-    ([str]) => {
-      if (str === null) {
-        return null;
-      }
-      const [firstChar = ''] = Array.from(str as string);
-      let value = 0;
-      for (const byte of Buffer.from(firstChar, 'utf8')) {
-        value = value * 256 + byte;
-      }
-      return value;
+  const arg = expr.args.value[0];
+  const encoding =
+    FAMILY_BY_MYSQL_TYPE[getExprMysqlType(arg, state).type] === 'binary'
+      ? 'latin1'
+      : textEncoding(getExprCollation(arg, state));
+  return compileArgs(expr, state, [textArg(arg, state)], ([str]) => {
+    if (str === null) {
+      return null;
     }
-  );
+    const [firstChar = ''] = Array.from(str as string);
+    let value = 0;
+    for (const byte of Buffer.from(firstChar, encoding)) {
+      value = value * 256 + byte;
+    }
+    return value;
+  });
 }
 
 function spaceHandler(expr: FunctionExpr, state: CompileState): GetValueResult {

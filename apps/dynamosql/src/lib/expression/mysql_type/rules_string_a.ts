@@ -1,7 +1,11 @@
 import { MAX_LONGBLOB_BYTES } from '../../../constants/mysql_type';
 import { concatPartLength, integerDigits } from '../../helpers/merge_types';
 
-import { getExprMysqlType, isNullLiteral } from './mysql_type_expression';
+import {
+  getExprMysqlType,
+  getUsingCharset,
+  isNullLiteral,
+} from './mysql_type_expression';
 
 import type { EvaluationState } from '../evaluate';
 import type { FunctionRule } from './functions';
@@ -98,7 +102,10 @@ function exportSetRule(args: unknown[], state: EvaluationState): MysqlTypeInfo {
 }
 
 function charRule(args: unknown[]): MysqlTypeInfo {
-  return { type: 'VARBINARY', length: args.length * CHAR_BYTES };
+  const length = args.length * CHAR_BYTES;
+  return getUsingCharset(args.at(-1)) === ''
+    ? { type: 'VARBINARY', length }
+    : { type: 'VARCHAR', length };
 }
 
 function insertRule(args: unknown[], state: EvaluationState): MysqlTypeInfo {

@@ -186,11 +186,18 @@ function coalesceRule(
   args: unknown[],
   state: EvaluationState
 ): MysqlTypeInfo | null {
-  return mergeTypes(
-    args
-      .filter((arg) => !isNullLiteral(arg))
-      .map((arg) => getExprMysqlType(arg, state))
-  );
+  const infos = args
+    .filter((arg) => !isNullLiteral(arg))
+    .map((arg) => bareTextWire(arg, getExprMysqlType(arg, state)));
+  return mergeTypes(infos);
+}
+
+function bareTextWire(arg: unknown, info: MysqlTypeInfo): MysqlTypeInfo {
+  const isBareColumn = (arg as { type?: string }).type === 'column_ref';
+  if (isBareColumn && FAMILY_BY_MYSQL_TYPE[info.type] === 'text') {
+    return { ...info, wireType: 'TEXT' };
+  }
+  return info;
 }
 
 const SUM_PRECISION_INCREMENT = 22;
@@ -274,10 +281,7 @@ export const aggregateRules: Record<string, FunctionRule> = {
 };
 
 function minMaxRule(args: unknown[], state: EvaluationState): MysqlTypeInfo {
-  const info = getExprMysqlType(args[0], state);
-  if (info.type === 'TEXT' || info.type === 'LONGTEXT') {
-    return { ...info, wireType: 'TEXT' };
-  }
+  const info = bareTextWire(args[0], getExprMysqlType(args[0], state));
   if (!INTEGER_RANK.includes(info.type)) {
     return info;
   }

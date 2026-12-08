@@ -7,7 +7,7 @@ import {
 } from 'node:crypto';
 import { deflateSync, inflateSync } from 'node:zlib';
 
-import { COLLATIONS } from '../../../constants/mysql';
+import { CHARSETS, COLLATIONS } from '../../../constants/mysql';
 import {
   FAMILY_BY_MYSQL_TYPE,
   INTEGER_FAMILIES,
@@ -15,6 +15,7 @@ import {
 } from '../../../constants/mysql_type';
 import { SQLError } from '../../../error';
 import { assertArgCount } from '../../helpers/arg_count';
+import { COLLATION_CHARSET_MAP } from '../../helpers/charset';
 import { collationName } from '../../helpers/collation';
 import {
   convertBigInt,
@@ -99,8 +100,8 @@ function staticOrThrow(compute: () => MysqlValue): GetValueResult {
   }
 }
 
-function bytesOf(
-  expr: unknown,
+export function bytesOf(
+  expr: ExprArgument,
   state: CompileState
 ): (value: MysqlValue) => Buffer | null {
   const info = getExprMysqlType(expr, state);
@@ -109,9 +110,36 @@ function bytesOf(
     return (value) => (value === null ? null : Buffer.from(value as string));
   }
   const decimals = info.type === 'DECIMAL' ? info.scale : undefined;
+  const encoding = textEncoding(getExprCollation(expr, state));
   return (value) => {
     const text = convertString({ value, decimals, timeZone });
-    return text === null ? null : Buffer.from(text, 'utf8');
+    return text === null ? null : Buffer.from(text, encoding);
+  };
+}
+
+export function textEncoding(coll: COLLATIONS): BufferEncoding {
+  return COLLATION_CHARSET_MAP[coll] === CHARSETS.LATIN1 ? 'latin1' : 'utf8';
+}
+
+export function bytesAsLatin1(
+  expr: unknown,
+  state: CompileState
+): (value: MysqlValue) => MysqlValue {
+  const toBytes = bytesOf(expr as ExprArgument, state);
+  return (value) => toBytes(value)?.toString('latin1') ?? null;
+}
+
+export function finishByteMode(
+  expr: unknown,
+  state: CompileState,
+  compute: (values: MysqlValue[]) => MysqlValue
+): (values: MysqlValue[]) => MysqlValue {
+  if (FAMILY_BY_MYSQL_TYPE[getExprMysqlType(expr, state).type] !== 'binary') {
+    return compute;
+  }
+  return (values) => {
+    const text = compute(values);
+    return text === null ? null : Buffer.from(text as string, 'latin1');
   };
 }
 

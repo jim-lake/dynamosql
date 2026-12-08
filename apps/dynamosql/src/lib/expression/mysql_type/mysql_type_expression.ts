@@ -1,3 +1,4 @@
+import { COLLATIONS } from '../../../constants/mysql';
 import {
   DEFAULT_DECIMAL_PRECISION,
   FAMILY_BY_MYSQL_TYPE,
@@ -13,11 +14,17 @@ import { SYSTEM_VARIABLE_TYPES } from '../../../constants/system_variables';
 import { SQLError } from '../../../error';
 import { getFunctionName } from '../../helpers/ast_helper';
 import { integerDigits, integerInfo } from '../../helpers/merge_types';
+import {
+  COERCIBILITY,
+  getExprCoercibility,
+  getExprCollation,
+} from '../collation';
 import { isSelectSubquery } from '../evaluate';
 
 import { aggregateRules, functionRules } from './functions';
 
 import type { MysqlType } from '../../types/value_type';
+import type { ExprArgument } from '../collation';
 import type { EvaluationState } from '../evaluate';
 import type {
   AggrFunc,
@@ -112,6 +119,15 @@ const STRING_TYPES: ReadonlySet<MysqlType> = new Set<MysqlType>([
   'TIME',
 ]);
 
+const BINARY_STRING_TYPES: Partial<Record<MysqlType, MysqlType>> = {
+  CHAR: 'VARBINARY',
+  VARCHAR: 'VARBINARY',
+  TINYTEXT: 'TINYBLOB',
+  TEXT: 'BLOB',
+  MEDIUMTEXT: 'MEDIUMBLOB',
+  LONGTEXT: 'LONGBLOB',
+};
+
 export interface MysqlTypeInfo {
   type: MysqlType;
   length?: number;
@@ -160,11 +176,20 @@ export function getExprMysqlType(
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
   const collate = (expr as { collate?: unknown } | null)?.collate;
-  const typed: MysqlTypeInfo =
+  const charInfo: MysqlTypeInfo =
     collate &&
     !['char', 'varchar', 'text'].includes(FAMILY_BY_MYSQL_TYPE[info.type] ?? '')
       ? charInfoOf(info)
       : info;
+  const binaryType = BINARY_STRING_TYPES[charInfo.type];
+  const isBinaryResult =
+    binaryType !== undefined &&
+    (expr as { type?: string } | null)?.type === 'function' &&
+    getExprCollation(expr as ExprArgument, state) === COLLATIONS.BINARY &&
+    getExprCoercibility(expr as ExprArgument, state) !== COERCIBILITY.NUMERIC;
+  const typed: MysqlTypeInfo = isBinaryResult
+    ? { ...charInfo, type: binaryType }
+    : charInfo;
   return {
     ...typed,
     unsigned: typed.type === 'YEAR' ? true : typed.unsigned,

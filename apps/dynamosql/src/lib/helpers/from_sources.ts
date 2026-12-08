@@ -164,6 +164,15 @@ export async function loadFromSources(
                 result.mysqlType === 'TEXT' ||
                 result.mysqlType === 'MEDIUMTEXT' ||
                 result.mysqlType === 'LONGTEXT';
+              const isAggregate =
+                expr !== undefined &&
+                'type' in expr &&
+                expr.type === 'aggr_func';
+              const isBlobText =
+                (result.mysqlType === 'TEXT' ||
+                  result.mysqlType === 'MEDIUMTEXT' ||
+                  result.mysqlType === 'LONGTEXT') &&
+                (isInnerColumnRef || isAggregate);
               const bytes = result.length ?? 0;
               const derivedTextWire = !isTextType
                 ? undefined
@@ -183,7 +192,9 @@ export async function loadFromSources(
                     : isComputedChar && result.length !== undefined
                       ? Math.round(result.length / 4)
                       : result.length,
-                computedTextWire: result.computedTextWire ?? derivedTextWire,
+                computedTextWire: isBlobText
+                  ? Types.BLOB
+                  : (result.computedTextWire ?? derivedTextWire),
                 displayLength: result.displayLength,
                 precision: result.precision,
                 scale: result.scale,

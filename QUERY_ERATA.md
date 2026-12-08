@@ -118,3 +118,10 @@ MySQL truncates when a `CAST(... AS DOUBLE)` result is cast directly to an integ
 MySQL shows `PI()` with 6 decimal places in the text protocol, because the result field has `decimals` 6. The value is still the full double. Other DOUBLE results print full precision. DynamoSQL treats `PI()` as a plain DOUBLE and returns the full value, so it does not reproduce the 6-place display.
 
 - `SELECT PI();`: MySQL returns `3.141593`. DynamoSQL returns `3.141592653589793`.
+
+## COLLATE errors in branches that are never evaluated
+
+DynamoSQL does not compile an operand that a constant condition makes unreachable, such as the right side of `0 AND x` or an unselected `IF` arm. MySQL checks every `COLLATE` clause in the statement before it runs, so it raises `ER_COLLATION_CHARSET_MISMATCH` even for an operand that is never evaluated. DynamoSQL raises the error only when it compiles the operand.
+
+- `SELECT 1 WHERE 0 AND 'b' COLLATE latin1_bin = 'x';`: MySQL returns `ER_COLLATION_CHARSET_MISMATCH`. DynamoSQL returns an empty result.
+- `SELECT 'b' COLLATE latin1_bin = 'x';`: both return `ER_COLLATION_CHARSET_MISMATCH`.

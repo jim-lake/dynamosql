@@ -130,7 +130,12 @@ export function mergeTypes(
     return { type: 'VARBINARY', length };
   }
   if (families.includes('text')) {
-    return { type: 'LONGTEXT', length: MAX_LONGBLOB_BYTES };
+    const isBlobWire = known.some((info) => info.wireType === 'TEXT');
+    return {
+      type: 'LONGTEXT',
+      length: MAX_LONGBLOB_BYTES,
+      wireType: isBlobWire ? 'TEXT' : undefined,
+    };
   }
   if (families.every((f) => NUMERIC_FAMILIES.has(f))) {
     if (families.includes('double')) {

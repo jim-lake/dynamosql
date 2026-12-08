@@ -1,4 +1,5 @@
 import { CHARSETS, COLLATIONS } from '../../../constants/mysql';
+import { FAMILY_BY_MYSQL_TYPE } from '../../../constants/mysql_type';
 import { SQLError } from '../../../error';
 import { getFunctionName } from '../../helpers/ast_helper';
 import { COLLATION_CHARSET_MAP, charsetName } from '../../helpers/charset';
@@ -111,6 +112,13 @@ export function _getExprCollation(
         };
         continue;
       }
+      if (
+        current.result[0] === COLLATIONS.BINARY ||
+        next.result[0] === COLLATIONS.BINARY
+      ) {
+        current = current.result[0] === COLLATIONS.BINARY ? current : next;
+        continue;
+      }
       if (current.result[1] === COERCIBILITY.EXPLICIT) {
         throw new SQLError({
           err: 'ER_CANT_AGGREGATE_2COLLATIONS',
@@ -217,6 +225,9 @@ export function _getExprCollation(
         }
         if (col.mysqlType === 'JSON') {
           return [COLLATIONS.UTF8MB4_BIN, COERCIBILITY.COLUMN_TYPE];
+        }
+        if (FAMILY_BY_MYSQL_TYPE[col.mysqlType ?? ''] === 'binary') {
+          return [COLLATIONS.BINARY, COERCIBILITY.COLUMN_TYPE];
         }
         return [COLLATIONS.BINARY, COERCIBILITY.NUMERIC];
       } else if (ref_info?.column?.expr) {

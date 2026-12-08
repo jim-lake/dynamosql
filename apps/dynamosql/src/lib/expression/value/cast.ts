@@ -21,10 +21,12 @@ import {
   compileNode,
   TEXT_FAMILIES,
 } from './func_json_common';
+import { bytesOf } from './func_string_encoding';
 import { getValue } from './get_value';
 import { numericOperandValue } from './leaf_values';
 
 import type { MysqlValue } from '../../types/value_type';
+import type { ExprArgument } from '../collation';
 import type { GetValueResult } from '../evaluate';
 import type { CastTarget } from '../mysql_type/mysql_type_expression';
 import type { CompileState } from './types';
@@ -40,6 +42,7 @@ const INT_MIN = -9223372036854775808n;
 const INT_MAX = 9223372036854775807n;
 const UINT_MAX = 18446744073709551615n;
 const MAX_FSP = 6;
+const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true });
 
 export function castHandler(
   expr: CastNode,
@@ -161,13 +164,10 @@ export function castHandler(
     }
     case 'VARBINARY': {
       const bytesLength = target?.length;
+      const toBytes = bytesOf(expr.expr as ExprArgument, state);
       convert = (value) => {
-        const text = convertString({ value, timeZone });
-        if (text === null) {
-          return null;
-        }
-        const bytes = Buffer.from(text, 'utf8');
-        if (bytesLength === undefined) {
+        const bytes = toBytes(value);
+        if (bytes === null || bytesLength === undefined) {
           return bytes;
         }
         const padded = Buffer.alloc(bytesLength);
@@ -179,8 +179,20 @@ export function castHandler(
     case 'VARCHAR':
     case 'LONGTEXT': {
       const length = info.type === 'VARCHAR' ? target?.length : undefined;
+      const toBytes = bytesOf(expr.expr as ExprArgument, state);
+      const toText: (value: MysqlValue) => string | null =
+        operandFamily === 'binary'
+          ? (value) => {
+              const bytes = toBytes(value);
+              try {
+                return bytes === null ? null : STRICT_UTF8.decode(bytes);
+              } catch {
+                return null;
+              }
+            }
+          : (value) => convertString({ value, timeZone });
       convert = (value) => {
-        const text = convertString({ value, timeZone });
+        const text = toText(value);
         if (text === null || length === undefined) {
           return text;
         }
@@ -222,7 +234,10 @@ export function castHandler(
       throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
   const operand =
-    info.type === 'JSON'
+    info.type === 'JSON' ||
+    info.type === 'VARCHAR' ||
+    info.type === 'LONGTEXT' ||
+    info.type === 'VARBINARY'
       ? getValue(expr.expr, state)
       : numericOperandValue(expr.expr, state);
   if (operand.kind === 'static') {
@@ -268,7 +283,12 @@ function convertUsingHandler(
 ): GetValueResult {
   const charset = getUsingCharset(operandExpr);
   const operand = getValue(operandExpr, state);
-  const convert = usingConverter(charset, state.session.timeZone);
+  const convert = usingConverter(
+    charset,
+    state.session.timeZone,
+    operandExpr,
+    state
+  );
   if (operand.kind === 'static') {
     return { kind: 'static', value: convert(operand.value) };
   }
@@ -278,13 +298,12 @@ function convertUsingHandler(
 
 function usingConverter(
   charset: string,
-  timeZone: string
+  timeZone: string,
+  operandExpr: unknown,
+  state: CompileState
 ): (value: MysqlValue) => MysqlValue {
   if (charset === 'BINARY') {
-    return (value) => {
-      const text = convertString({ value, timeZone });
-      return text === null ? null : Buffer.from(text, 'utf8');
-    };
+    return bytesOf(operandExpr as ExprArgument, state);
   }
   return (value) => {
     const text = convertString({ value, timeZone });

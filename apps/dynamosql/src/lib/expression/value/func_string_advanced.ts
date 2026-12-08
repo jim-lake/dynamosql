@@ -7,13 +7,21 @@ import { assertArgCount } from '../../helpers/arg_count';
 import { stringCompare } from '../../helpers/collation';
 import { convertNum, convertString } from '../../helpers/sql_conversion';
 import { getExprCollation } from '../collation';
+import { usingCollation } from '../collation/functions';
 import { getExprMysqlType } from '../mysql_type';
+import { getUsingCharset } from '../mysql_type/mysql_type_expression';
 
+import { textEncoding } from './func_string_encoding';
 import { getValue } from './get_value';
+import { numericOperandValue } from './leaf_values';
 
 import type { MysqlValue } from '../../types/value_type';
 import type { GetValueResult, RowFunc } from '../evaluate';
-import type { CompileState, FunctionHandler } from './types';
+import type {
+  CompileState,
+  FunctionHandler,
+  SyncGetValueResult,
+} from './types';
 import type { Function as FunctionExpr } from 'node-sql-parser/build/mysql';
 
 const INT64_MIN = -(2n ** 63n);
@@ -37,10 +45,11 @@ function clampBits(value: MysqlValue | undefined): bigint {
 function compileOperands(
   expr: FunctionExpr,
   state: CompileState,
-  compute: (values: MysqlValue[]) => MysqlValue
+  compute: (values: MysqlValue[]) => MysqlValue,
+  readArg: (arg: unknown, state: CompileState) => SyncGetValueResult = getValue
 ): GetValueResult {
   getExprMysqlType(expr, state);
-  const operands = (expr.args?.value ?? []).map((arg) => getValue(arg, state));
+  const operands = (expr.args?.value ?? []).map((arg) => readArg(arg, state));
   const staticValues = operands.flatMap((operand) =>
     operand.kind === 'static' ? [operand.value] : []
   );
@@ -201,18 +210,29 @@ function formatHandler(
 
 function charHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 1, Infinity);
-  return compileOperands(expr, state, (values) => {
-    const parts: Buffer[] = [];
-    for (const value of values) {
-      if (value !== null) {
-        const bytes = Buffer.alloc(4);
-        bytes.writeUInt32BE(Number(BigInt.asUintN(32, clampBits(value))));
-        const first = bytes.findIndex((byte) => byte !== 0);
-        parts.push(first === -1 ? bytes.subarray(3) : bytes.subarray(first));
+  const args = expr.args.value;
+  const usingCharset = getUsingCharset(args.at(-1));
+  const encoding =
+    usingCharset === '' ? null : textEncoding(usingCollation(usingCharset));
+  const finish: (bytes: Buffer) => MysqlValue =
+    encoding === null ? (bytes) => bytes : (bytes) => bytes.toString(encoding);
+  return compileOperands(
+    expr,
+    state,
+    (values) => {
+      const parts: Buffer[] = [];
+      for (const value of values) {
+        if (value !== null) {
+          const bytes = Buffer.alloc(4);
+          bytes.writeUInt32BE(Number(BigInt.asUintN(32, clampBits(value))));
+          const first = bytes.findIndex((byte) => byte !== 0);
+          parts.push(first === -1 ? bytes.subarray(3) : bytes.subarray(first));
+        }
       }
-    }
-    return Buffer.concat(parts);
-  });
+      return finish(Buffer.concat(parts));
+    },
+    numericOperandValue
+  );
 }
 
 export const StringAdvancedFunctions: Record<string, FunctionHandler> = {

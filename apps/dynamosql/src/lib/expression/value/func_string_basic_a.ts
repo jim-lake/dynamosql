@@ -5,6 +5,7 @@ import { assertArgCount } from '../../helpers/arg_count';
 import { convertNum, convertString } from '../../helpers/sql_conversion';
 import { getExprMysqlType } from '../mysql_type';
 
+import { bytesAsLatin1, bytesOf, finishByteMode } from './func_string_encoding';
 import { getValue } from './get_value';
 
 import type { MysqlValue } from '../../types/value_type';
@@ -15,6 +16,7 @@ import type { Function as FunctionExpr } from 'node-sql-parser/build/mysql';
 interface Operand {
   expr: unknown;
   convert: (value: MysqlValue) => MysqlValue;
+  text?: boolean;
 }
 
 interface RowOperand {
@@ -30,6 +32,7 @@ function stringOperand(expr: unknown, state: CompileState): Operand {
   return {
     expr,
     convert: (value) => convertString({ value, decimals, timeZone }),
+    text: true,
   };
 }
 
@@ -60,10 +63,22 @@ function trimString(
 function compileOperands(
   expr: FunctionExpr,
   state: CompileState,
-  operands: Operand[],
+  specs: Operand[],
   compute: (values: MysqlValue[]) => MysqlValue
 ): GetValueResult {
   getExprMysqlType(expr, state);
+  const byteMode = specs.some(
+    (operand) =>
+      operand.text &&
+      FAMILY_BY_MYSQL_TYPE[getExprMysqlType(operand.expr, state).type] ===
+        'binary'
+  );
+  const operands = specs.map((operand) =>
+    byteMode && operand.text
+      ? { ...operand, convert: bytesAsLatin1(operand.expr, state) }
+      : operand
+  );
+  const finish = byteMode ? finishByteMode(expr, state, compute) : compute;
   const values: MysqlValue[] = [];
   const rowOperands: RowOperand[] = [];
   let hasStaticNull = false;
@@ -82,7 +97,7 @@ function compileOperands(
     return { kind: 'static', value: null };
   }
   if (rowOperands.length === 0) {
-    return { kind: 'static', value: compute(values) };
+    return { kind: 'static', value: finish(values) };
   }
   return {
     kind: 'row',
@@ -91,7 +106,7 @@ function compileOperands(
       for (const { index, func, convert } of rowOperands) {
         current[index] = convert(func(runState, row));
       }
-      return current.includes(null) ? null : compute(current);
+      return current.includes(null) ? null : finish(current);
     },
   };
 }
@@ -102,22 +117,12 @@ function lengthHandler(
 ): GetValueResult {
   assertArgCount(expr, 1);
   const operand = expr.args.value[0];
-  if (
-    FAMILY_BY_MYSQL_TYPE[getExprMysqlType(operand, state).type] === 'binary'
-  ) {
-    return compileOperands(
-      expr,
-      state,
-      [{ expr: operand, convert: (value) => value }],
-      ([value]) =>
-        Buffer.isBuffer(value) ? value.length : Buffer.byteLength(String(value))
-    );
-  }
+  const toBytes = bytesOf(operand, state);
   return compileOperands(
     expr,
     state,
-    [stringOperand(operand, state)],
-    (values) => Buffer.byteLength(String(values[0]), 'utf8')
+    [{ expr: operand, convert: (value) => toBytes(value)?.length ?? null }],
+    ([length = null]) => length
   );
 }
 
@@ -170,21 +175,27 @@ function rightHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
 
 function lowerHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 1);
-  return compileOperands(
-    expr,
-    state,
-    [stringOperand(expr.args.value[0], state)],
-    (values) => String(values[0]).toLowerCase()
+  const arg = expr.args.value[0];
+  const isBinary =
+    FAMILY_BY_MYSQL_TYPE[getExprMysqlType(arg, state).type] === 'binary';
+  const toCase = isBinary
+    ? (text: string) => text
+    : (text: string) => text.toLowerCase();
+  return compileOperands(expr, state, [stringOperand(arg, state)], (values) =>
+    toCase(String(values[0]))
   );
 }
 
 function upperHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 1);
-  return compileOperands(
-    expr,
-    state,
-    [stringOperand(expr.args.value[0], state)],
-    (values) => String(values[0]).toUpperCase()
+  const arg = expr.args.value[0];
+  const isBinary =
+    FAMILY_BY_MYSQL_TYPE[getExprMysqlType(arg, state).type] === 'binary';
+  const toCase = isBinary
+    ? (text: string) => text
+    : (text: string) => text.toUpperCase();
+  return compileOperands(expr, state, [stringOperand(arg, state)], (values) =>
+    toCase(String(values[0]))
   );
 }
 
