@@ -1,6 +1,7 @@
 import { FAMILY_BY_MYSQL_TYPE } from '../../../constants/mysql_type';
 import { SQLError } from '../../../error';
 import { assertArgCount } from '../../helpers/arg_count';
+import { compileJsonText, TEXT_FAMILIES } from '../../helpers/json_helper';
 import {
   convertBigInt,
   convertDate,
@@ -16,11 +17,7 @@ import {
   getUsingCharset,
 } from '../mysql_type/mysql_type_expression';
 
-import {
-  compileJsonText,
-  compileNode,
-  TEXT_FAMILIES,
-} from './func_json_common';
+import { compileNode } from './func_json_common';
 import { bytesOf } from './func_string_encoding';
 import { getValue } from './get_value';
 import { numericOperandValue } from './leaf_values';

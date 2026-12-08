@@ -165,6 +165,10 @@ const ERROR_MAP: Record<string, ErrorMapEntry> = {
     code: 'ER_DUP_FIELDNAME',
     sqlMessage: errStr`Duplicate column name '${0}'`,
   },
+  ER_INVALID_DEFAULT: {
+    code: 'ER_INVALID_DEFAULT',
+    sqlMessage: errStr`Invalid default value for '${0}'`,
+  },
   ER_WRONG_NUMBER_OF_COLUMNS_IN_SELECT: {
     code: 'ER_WRONG_NUMBER_OF_COLUMNS_IN_SELECT',
     sqlMessage: 'The used SELECT statements have a different number of columns',
@@ -260,6 +264,22 @@ const ERROR_MAP: Record<string, ErrorMapEntry> = {
   ER_INVALID_JSON_VALUE_FOR_CAST: {
     code: 'ER_INVALID_JSON_VALUE_FOR_CAST',
     sqlMessage: 'Invalid JSON value for CAST',
+  },
+  ER_MISSING_JSON_TABLE_VALUE: {
+    code: 'ER_MISSING_JSON_TABLE_VALUE',
+    sqlMessage: errStr`Missing value for JSON_TABLE column '${0}'`,
+  },
+  ER_WRONG_JSON_TABLE_VALUE: {
+    code: 'ER_WRONG_JSON_TABLE_VALUE',
+    sqlMessage: errStr`Can't store an array or an object in the scalar JSON_TABLE column '${0}'`,
+  },
+  ER_TF_MUST_HAVE_ALIAS: {
+    code: 'ER_TF_MUST_HAVE_ALIAS',
+    sqlMessage: 'Every table function must have an alias',
+  },
+  ER_JT_VALUE_OUT_OF_RANGE: {
+    code: 'ER_JT_VALUE_OUT_OF_RANGE',
+    sqlMessage: errStr`Value is out of range in JSON_TABLE column '${0}'`,
   },
   ER_INVALID_JSON_TEXT_IN_PARAM: {
     code: 'ER_INVALID_JSON_TEXT_IN_PARAM',

@@ -115,6 +115,14 @@ describe('Select', function () {
   runTests('derived_time.sql', path.join(__dirname, 'derived_time.sql'), {
     verify_field_types: true,
   });
+  runTests('json_table.sql', path.join(__dirname, 'json_table.sql'), {
+    verify_field_types: true,
+  });
+  runTests(
+    'json_table_error.sql',
+    path.join(__dirname, 'json_table_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
   runTests(
     'derived_table_error.sql',
     path.join(__dirname, 'derived_table_error.sql'),

@@ -1,4 +1,9 @@
-import { getSourceName, isBaseFrom, isDerivedFrom } from './ast_helper';
+import {
+  getSourceName,
+  isBaseFrom,
+  isDerivedFrom,
+  isJsonTableFrom,
+} from './ast_helper';
 import { convertType } from './column_type_helper';
 
 import type { COLLATIONS } from '../../constants/mysql';
@@ -67,7 +72,11 @@ export function expandStarColumns(
         const from_list = Array.isArray(ast.from) ? ast.from : [];
         const star_start = ret.length;
         for (const from of from_list) {
-          if (!isBaseFrom(from) && !isDerivedFrom(from)) {
+          if (
+            !isBaseFrom(from) &&
+            !isDerivedFrom(from) &&
+            !isJsonTableFrom(from)
+          ) {
             continue;
           }
           if (!table || getSourceName(from) === table) {

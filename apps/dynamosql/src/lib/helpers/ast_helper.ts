@@ -30,6 +30,14 @@ export function isDerivedFrom(
   return 'expr' in from && 'ast' in from.expr;
 }
 
+export function isJsonTableFrom(
+  from: From
+): from is TableExpr & { expr: { type: 'json_table' } } {
+  return (
+    'expr' in from && 'type' in from.expr && from.expr.type === 'json_table'
+  );
+}
+
 export function getSourceName(from: From): string {
   const alias = 'as' in from ? from.as : null;
   return alias ?? ('table' in from ? from.table : '');

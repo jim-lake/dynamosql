@@ -6,10 +6,12 @@ import {
   isBaseFrom,
   isColumnRef,
   isDerivedFrom,
+  isJsonTableFrom,
   isWindowNode,
 } from './ast_helper';
 import { makeEngineGroups } from './engine_groups';
 import { containsNode } from './group';
+import { loadJsonTable } from './json_table';
 import { calcColumns } from './query_columns';
 
 import type { Session } from '../../session';
@@ -18,6 +20,7 @@ import type { SubqueryValues } from '../expression';
 import type { DynamoDBClient } from '../handler_types';
 import type { InternalQueryParams, IterQueryResults } from '../select_handler';
 import type { ColumnRefInfo } from './column_ref_helper';
+import type { JsonTableExpr } from './json_table';
 import type { QueryColumn } from './query_columns';
 import type { SelectModifyAST } from './select_modify';
 import type { ColumnRef, From, Join } from 'node-sql-parser/build/mysql';
@@ -61,7 +64,11 @@ export async function loadFromSources(
   if (!Array.isArray(from) || !from[0]) {
     return { sourceMap, tableInfoMap, iterOrder };
   }
-  if (!from.every((item) => isBaseFrom(item) || isDerivedFrom(item))) {
+  if (
+    !from.every(
+      (item) => isBaseFrom(item) || isDerivedFrom(item) || isJsonTableFrom(item)
+    )
+  ) {
     throw new SQLError('Invalid from clause');
   }
   const list = from
@@ -252,6 +259,22 @@ export async function loadFromSources(
           });
         }
       )
+    );
+  }
+  for (const item of from.filter(isJsonTableFrom)) {
+    tasks.push(
+      loadJsonTable(item.expr as unknown as JsonTableExpr, {
+        session,
+        signal,
+        subqueryValues,
+      }).then(({ columns, rows }) => {
+        sourceMap.set(item, rows);
+        tableInfoMap.set(item, {
+          isCaseSensitive: false,
+          is_open: false,
+          columns,
+        });
+      })
     );
   }
   await Promise.all(tasks);

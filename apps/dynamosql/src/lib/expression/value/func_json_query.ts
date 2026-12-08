@@ -4,15 +4,6 @@ import { FAMILY_BY_MYSQL_TYPE } from '../../../constants/mysql_type';
 import { SQLError } from '../../../error';
 import { assertArgCount } from '../../helpers/arg_count';
 import {
-  convertDate,
-  convertDateTime,
-  convertTime,
-  roundDecimalText,
-} from '../../helpers/sql_conversion';
-import { SQLJson } from '../../types/sql_json';
-import { getExprMysqlType } from '../mysql_type';
-
-import {
   NOT_FOUND,
   TEXT_FAMILIES,
   _isRecord,
@@ -20,9 +11,12 @@ import {
   _parsePath,
   _select,
   compileDocument,
-  compileJsonArgs,
-  compileNode,
-} from './func_json_common';
+  convertScalar,
+} from '../../helpers/json_helper';
+import { SQLJson } from '../../types/sql_json';
+import { getExprMysqlType } from '../mysql_type';
+
+import { compileJsonArgs, compileNode } from './func_json_common';
 
 import type { GetValueResult } from '../evaluate';
 import type { CompileState, FunctionHandler } from './types';
@@ -37,23 +31,6 @@ interface ReturningType {
   scale?: number;
 }
 type ReturningFunction = FunctionExpr & { returning?: ReturningType };
-
-const NUMERIC_TEXT = /^\s*[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?\s*$/;
-const DOUBLE_TEXT = /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/;
-const YEAR_TEXT = /^\d+$/;
-
-function _toNumber(node: unknown, text_pattern: RegExp): number | null {
-  if (typeof node === 'boolean') {
-    return node ? 1 : 0;
-  }
-  if (typeof node === 'number') {
-    return node;
-  }
-  if (typeof node === 'string' && text_pattern.test(node)) {
-    return Number(node);
-  }
-  return null;
-}
 
 function compileContains(
   expr: FunctionExpr,
@@ -246,13 +223,12 @@ function compileValue(expr: FunctionExpr, state: CompileState): GetValueResult {
           }
         }
       : compileDocument(docInfo, 'json_value', 1);
-  const length = returning?.length;
-  const decimals = length ?? 0;
-  const scale = returning?.scale ?? 0;
-  const is_unsigned = type === 'UNSIGNED';
-  const max_int = is_unsigned ? 18446744073709551615n : 9223372036854775807n;
-  const min_int = is_unsigned ? 0n : -9223372036854775808n;
-  const max_length = length ?? Infinity;
+  const target = {
+    type: type ?? '',
+    length: returning?.length,
+    scale: returning?.scale,
+    timeZone,
+  };
   return compileJsonArgs(args, state, (values) => {
     const [doc, path] = values;
     if (doc === null || path === null) {
@@ -266,57 +242,8 @@ function compileValue(expr: FunctionExpr, state: CompileState): GetValueResult {
     if (type === undefined) {
       return text;
     }
-    if (type === 'SIGNED' || type === 'UNSIGNED') {
-      let int: bigint | null = null;
-      if (typeof node === 'boolean') {
-        int = node ? 1n : 0n;
-      } else if (typeof node === 'number') {
-        const floor = Math.floor(node);
-        const is_tie = node - floor === 0.5;
-        const rounded = is_tie
-          ? floor + (floor % 2 === 0 ? 0 : 1)
-          : Math.round(node);
-        int = BigInt(rounded);
-      } else if (typeof node === 'string' && /^-?\d+$/.test(node)) {
-        int = BigInt(node);
-      }
-      return int !== null && int >= min_int && int <= max_int ? int : null;
-    }
-    if (type === 'DECIMAL') {
-      const num = _toNumber(node, NUMERIC_TEXT);
-      const precision = length ?? 10;
-      if (
-        num === null ||
-        Math.trunc(Math.abs(num)) >= 10 ** (precision - scale)
-      ) {
-        return null;
-      }
-      const rounded = roundDecimalText(Math.abs(num), scale);
-      return num < 0 && rounded !== 0 ? -rounded : rounded;
-    }
-    if (type === 'DOUBLE' || type === 'REAL' || type === 'FLOAT') {
-      return node === '' ? 0 : _toNumber(node, DOUBLE_TEXT);
-    }
-    if (type === 'YEAR') {
-      const num = _toNumber(node, YEAR_TEXT);
-      const year = num === null ? null : Math.round(num);
-      const is_year =
-        year !== null && (year === 0 || (year >= 1901 && year <= 2155));
-      return is_year ? year : null;
-    }
-    if (type === 'CHAR') {
-      return Array.from(text).length <= max_length ? text : null;
-    }
-    if (type === 'JSON') {
-      return new SQLJson(node);
-    }
-    if (type === 'DATE') {
-      return convertDate({ value: text, timeZone });
-    }
-    if (type === 'DATETIME') {
-      return convertDateTime({ value: text, decimals, timeZone });
-    }
-    return convertTime({ value: text, decimals });
+    const value = convertScalar(node, text, target);
+    return value === NOT_FOUND ? null : value;
   });
 }
 

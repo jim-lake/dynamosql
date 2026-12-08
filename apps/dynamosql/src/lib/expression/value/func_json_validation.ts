@@ -2,14 +2,11 @@ import { Validator } from '@cfworker/json-schema';
 
 import { SQLError } from '../../../error';
 import { assertArgCount } from '../../helpers/arg_count';
+import { _isRecord, compileDocument } from '../../helpers/json_helper';
 import { SQLJson } from '../../types/sql_json';
 import { getExprMysqlType } from '../mysql_type';
 
-import {
-  _isRecord,
-  compileDocument,
-  compileJsonArgs,
-} from './func_json_common';
+import { compileJsonArgs } from './func_json_common';
 
 import type { MysqlValue } from '../../types/value_type';
 import type { GetValueResult } from '../evaluate';

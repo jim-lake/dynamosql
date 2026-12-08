@@ -112,7 +112,7 @@ Source: MySQL 8.4 Reference Manual, chapter 15 (SQL statements), chapter 11 (lan
 | Derived table from `SELECT` with no `FROM`                   |    ✅     | `select/derived_table.sql` (`SELECT 1 AS id`) |
 | Derived table with column alias list `(SELECT ...) s (a, b)` |    ❌     |                                               |
 | `LATERAL (SELECT ...) alias`                                 |    ❌     |                                               |
-| `JSON_TABLE(...) AS alias` in `FROM`                         |    ❌     |                                               |
+| `JSON_TABLE(...) AS alias` in `FROM`                         |    ✅     | `select/json_table.sql` (non-correlated only) |
 | `FROM (TABLE t)` or `FROM (VALUES ROW(...))`                 |    ❌     |                                               |
 
 ### WHERE

@@ -1,17 +1,16 @@
 import { FAMILY_BY_MYSQL_TYPE } from '../../../constants/mysql_type';
 import { SQLError } from '../../../error';
 import { assertArgCount } from '../../helpers/arg_count';
-import { SQLJson } from '../../types/sql_json';
-import { getExprMysqlType } from '../mysql_type';
-
 import {
   TEXT_FAMILIES,
   _isRecord,
   compileDocument,
-  compileJsonArgs,
   compileJsonText,
-  compileNode,
-} from './func_json_common';
+} from '../../helpers/json_helper';
+import { SQLJson } from '../../types/sql_json';
+import { getExprMysqlType } from '../mysql_type';
+
+import { compileJsonArgs, compileNode } from './func_json_common';
 
 import type { GetValueResult } from '../evaluate';
 import type { CompileState, FunctionHandler } from './types';

@@ -6,6 +6,7 @@ import {
 import { SQLError } from '../../../error';
 import { isCaseInsensitive, stringCompare } from '../../helpers/collation';
 import { jsonCompare } from '../../helpers/json_compare';
+import { TEXT_FAMILIES } from '../../helpers/json_helper';
 import { likeToRegExp } from '../../helpers/like_helper';
 import {
   convertBooleanValue,
@@ -19,7 +20,6 @@ import { SQLJson } from '../../types/sql_json';
 import { getExprCollation } from '../collation';
 import { getExprMysqlType } from '../mysql_type';
 
-import { TEXT_FAMILIES } from './func_json_common';
 import { getValue } from './get_value';
 import { numericOperandValue } from './leaf_values';
 

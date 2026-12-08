@@ -5,6 +5,7 @@ import {
   isAggregateNode,
   isBaseFrom,
   isDerivedFrom,
+  isJsonTableFrom,
   walkColumnRefs,
 } from './ast_helper';
 
@@ -68,7 +69,12 @@ export function resolveReferences(
       (item) => 'join' in item && String(item.join).includes('NATURAL')
     ) ?? false;
   from?.forEach((fromEntry: From) => {
-    if (isDerivedFrom(fromEntry)) {
+    if (isJsonTableFrom(fromEntry)) {
+      if (!fromEntry.as) {
+        throw new SQLError({ err: 'ER_TF_MUST_HAVE_ALIAS' });
+      }
+      table_map[fromEntry.as] = fromEntry;
+    } else if (isDerivedFrom(fromEntry)) {
       if (!fromEntry.as) {
         throw new SQLError({
           code: 'ER_DERIVED_MUST_HAVE_ALIAS',
@@ -315,7 +321,9 @@ function _resolveObject(
       const matchingFrom = Array.isArray(astFrom)
         ? astFrom.find((from: From) => {
             return (
-              (isBaseFrom(from) || isDerivedFrom(from)) &&
+              (isBaseFrom(from) ||
+                isDerivedFrom(from) ||
+                isJsonTableFrom(from)) &&
               getSourceName(from) === obj.table
             );
           })
@@ -361,8 +369,10 @@ function _resolveObject(
             )
           : false;
         const sourceCount = Array.isArray(astFrom)
-          ? astFrom.filter((item) => isBaseFrom(item) || isDerivedFrom(item))
-              .length
+          ? astFrom.filter(
+              (item) =>
+                isBaseFrom(item) || isDerivedFrom(item) || isJsonTableFrom(item)
+            ).length
           : 0;
         if (obj.column && sourceCount > 1 && !isUsingName) {
           for (const base of baseFroms) {
@@ -373,7 +383,10 @@ function _resolveObject(
         }
         const firstFrom = Array.isArray(astFrom) ? astFrom[0] : undefined;
         const isSource =
-          firstFrom && (isBaseFrom(firstFrom) || isDerivedFrom(firstFrom));
+          firstFrom &&
+          (isBaseFrom(firstFrom) ||
+            isDerivedFrom(firstFrom) ||
+            isJsonTableFrom(firstFrom));
         from = cached ?? (isSource ? firstFrom : undefined);
       }
     }
