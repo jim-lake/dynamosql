@@ -235,8 +235,8 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | Column subquery, `expr [NOT] IN (SELECT ...)`                                                |    ❌     | `ER_NO: Unsupport sql feature.` See `MYSQL_GAPS.md`.       |
 | Row subquery, `(a, b) [NOT] IN (SELECT ...)`                                                 |    ❌     |                                                            |
 | Row subquery, `(a, b) = (SELECT ...)`, `ROW(a, b) = (SELECT ...)`, `(a, b) <=> (SELECT ...)` |    ❌     |                                                            |
-| `EXISTS (SELECT ...)`                                                                        |    ❌     | Fails with `ER_NO_SUCH_TABLE`. See `MYSQL_GAPS.md`.        |
-| `NOT EXISTS (SELECT ...)`                                                                    |    ❌     | Fails with `ER_NO_SUCH_TABLE`. See `MYSQL_GAPS.md`.        |
+| `EXISTS (SELECT ...)`                                                                        |    ✅     | `select/subquery.sql`                                      |
+| `NOT EXISTS (SELECT ...)`                                                                    |    ✅     | `select/subquery.sql`                                      |
 | `expr op ANY (SELECT ...)` and `expr op SOME (SELECT ...)`                                   |    ❌     |                                                            |
 | `expr op ALL (SELECT ...)`                                                                   |    ❌     |                                                            |
 | `expr = ANY (TABLE t)`, `expr = ALL (VALUES ROW(...))` forms                                 |    ❌     |                                                            |

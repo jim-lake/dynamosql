@@ -473,6 +473,10 @@ export const MiscFunctions: Record<string, FunctionHandler> = {
   database: databaseHandler,
   schema: databaseHandler,
   isnull: isnullHandler,
+  exists: (expr, state) => {
+    assertArgCount(expr, 1);
+    return getValue(expr.args.value[0], state);
+  },
   default: (expr, state) => {
     assertArgCount(expr, 1);
     const [arg] = expr.args.value;

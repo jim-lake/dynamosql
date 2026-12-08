@@ -160,6 +160,13 @@ export function unaryHandler(expr: Unary, state: CompileState): GetValueResult {
     case 'NOT':
     case '!':
       return notHandler(expr, state);
+    case 'NOT EXISTS': {
+      const operand = getValue(expr.expr, state);
+      if (operand.kind !== 'static') {
+        throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+      }
+      return { kind: 'static', value: operand.value ? 0 : 1 };
+    }
     case '-':
       return negateHandler(expr, state);
     case '+':

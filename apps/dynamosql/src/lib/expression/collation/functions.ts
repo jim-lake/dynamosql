@@ -324,6 +324,7 @@ export const functionRules: Record<string, FunctionRule | undefined> = {
   weekofyear: numeric,
   yearweek: numeric,
   isnull: numeric,
+  exists: numeric,
   not: numeric,
   sleep: numeric,
   row_number: numeric,

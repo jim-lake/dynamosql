@@ -1,13 +1,19 @@
+import { COLLATIONS } from '../constants/mysql';
 import { FAMILY_BY_MYSQL_TYPE, STRING_FAMILIES } from '../constants/mysql_type';
 import { SQLError } from '../error';
 import { Types } from '../types';
 
 import { isSelectSubquery } from './expression';
-import { getExprCoercibility, getExprCollation } from './expression/collation';
+import {
+  COERCIBILITY,
+  getExprCoercibility,
+  getExprCollation,
+} from './expression/collation';
 import { getExprMysqlType } from './expression/mysql_type';
 import { getExprName } from './expression/name';
 import { compileAsync } from './expression/value';
 import {
+  getFunctionName,
   isAggregateNode,
   isWindowNode,
   walkColumnRefs,
@@ -44,7 +50,13 @@ import type { ColumnRefInfo } from './helpers/column_ref_helper';
 import type { QueryColumn } from './helpers/query_columns';
 import type { SelectModifyAST } from './helpers/select_modify';
 import type { MysqlType, MysqlValue } from './types/value_type';
-import type { AST, ColumnRef, From, Select } from 'node-sql-parser/build/mysql';
+import type {
+  AST,
+  ColumnRef,
+  From,
+  FunctionName,
+  Select,
+} from 'node-sql-parser/build/mysql';
 
 function _isSelect(ast: AST): ast is Select {
   return ast.type === 'select';
@@ -111,7 +123,50 @@ async function _collectScalarSubqueries(
   params: InternalQueryParams,
   values: SubqueryValues
 ): Promise<void> {
-  if (!_isPlainNode(expr) || expr.type !== 'binary_expr') {
+  if (!_isPlainNode(expr)) {
+    return;
+  }
+  const existsOperand =
+    expr.type === 'function' &&
+    getFunctionName(expr.name as FunctionName).toUpperCase() === 'EXISTS'
+      ? (expr.args as { value?: unknown[] } | undefined)?.value?.[0]
+      : expr.type === 'unary_expr' &&
+          String(expr.operator).toUpperCase() === 'NOT EXISTS'
+        ? expr.expr
+        : undefined;
+  if (isSelectSubquery(existsOperand)) {
+    const { ast } = existsOperand;
+    const { rows } = await internalQuery({
+      dynamodb: params.dynamodb,
+      session: params.session,
+      signal: params.signal,
+      ast:
+        ast.limit || ast._next
+          ? ast
+          : {
+              ...ast,
+              limit: { seperator: '', value: [{ type: 'number', value: 1 }] },
+            },
+    });
+    values.set(existsOperand, {
+      value: rows.length > 0 ? 1 : 0,
+      type: { type: 'BIGINT', length: 1 },
+      collation: [COLLATIONS.BINARY, COERCIBILITY.NUMERIC],
+    });
+    return;
+  }
+  if (expr.type === 'unary_expr') {
+    await _collectScalarSubqueries(expr.expr, params, values);
+    return;
+  }
+  if (expr.type === 'function') {
+    const args = (expr.args as { value?: unknown[] } | undefined)?.value ?? [];
+    for (const arg of args) {
+      await _collectScalarSubqueries(arg, params, values);
+    }
+    return;
+  }
+  if (expr.type !== 'binary_expr') {
     return;
   }
   for (const side of ['left', 'right']) {
@@ -178,6 +233,11 @@ async function _iterQuery(
   await _collectScalarSubqueries(ast.where, params, subqueryValues);
   if (ast.type === 'select') {
     await _collectScalarSubqueries(ast.having, params, subqueryValues);
+    if (Array.isArray(ast.columns)) {
+      for (const column of ast.columns) {
+        await _collectScalarSubqueries(column.expr, params, subqueryValues);
+      }
+    }
   }
 
   const current_database = session.getCurrentDatabase();

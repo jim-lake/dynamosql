@@ -30,3 +30,24 @@ UPDATE sub_mem.v SET c = 0 WHERE c = (SELECT MAX(c) FROM sub_mem.u);
 SELECT id, c FROM sub_mem.v ORDER BY id;
 DELETE FROM sub_mem.v WHERE c = (SELECT MIN(c) FROM sub_mem.u);
 SELECT id, c FROM sub_mem.v ORDER BY id;
+
+-- EXISTS and NOT EXISTS (non-correlated)
+SELECT id FROM sub_mem.t WHERE EXISTS (SELECT 1 FROM sub_mem.u WHERE c = 7) ORDER BY id;
+SELECT id FROM sub_mem.t WHERE EXISTS (SELECT 1 FROM sub_mem.u WHERE c = 99) ORDER BY id;
+SELECT id FROM sub_mem.t WHERE NOT EXISTS (SELECT 1 FROM sub_mem.u WHERE c = 99) ORDER BY id;
+SELECT id FROM sub_mem.t WHERE NOT EXISTS (SELECT 1 FROM sub_mem.u WHERE c = 7) ORDER BY id;
+SELECT id FROM sub_mem.t WHERE EXISTS (SELECT 1 FROM sub_mem.u WHERE c = 7) AND c = 5 ORDER BY id;
+SELECT id FROM sub_mem.t WHERE EXISTS (SELECT 1 FROM sub_mem.u WHERE c = 99) OR id = 2 ORDER BY id;
+SELECT id FROM sub_mem.t WHERE NOT EXISTS (SELECT 1 FROM sub_mem.u WHERE c = 99) AND id > 2 ORDER BY id;
+SELECT id FROM sub_mem.t WHERE EXISTS (SELECT NULL FROM sub_mem.u WHERE c = 7) ORDER BY id;
+SELECT id FROM sub_mem.t WHERE EXISTS (SELECT c FROM sub_mem.u WHERE id = 4) ORDER BY id;
+SELECT id FROM sub_mem.t WHERE EXISTS (SELECT 1 FROM sub_mem.u GROUP BY c HAVING COUNT(*) > 1) ORDER BY id;
+SELECT id FROM sub_mem.t WHERE EXISTS (SELECT 1 FROM sub_mem.u LIMIT 0) ORDER BY id;
+SELECT id FROM sub_mem.t WHERE EXISTS (SELECT 1 FROM sub_mem.u WHERE c = 5 UNION SELECT 1 FROM sub_mem.v WHERE c = 7) ORDER BY id;
+SELECT id FROM sub_mem.t WHERE EXISTS (SELECT COUNT(*) FROM sub_mem.u WHERE c = 99) ORDER BY id;
+SELECT id FROM sub_mem.t WHERE (EXISTS (SELECT 1 FROM sub_mem.u WHERE c = 5)) = 1 ORDER BY id;
+SELECT id FROM sub_mem.t HAVING EXISTS (SELECT 1 FROM sub_mem.u WHERE c = 5) ORDER BY id;
+SELECT EXISTS (SELECT 1 FROM sub_mem.u WHERE c = 5) AS e1, EXISTS (SELECT 1 FROM sub_mem.t WHERE c = 99) AS e2;
+SELECT NOT EXISTS (SELECT 1 FROM sub_mem.u WHERE c = 5) AS n1, NOT EXISTS (SELECT 1 FROM sub_mem.t WHERE c = 99) AS n2;
+SELECT EXISTS (SELECT 1 FROM sub_mem.u WHERE c = 5) + 1 AS plus_one;
+SELECT IF(EXISTS (SELECT 1 FROM sub_mem.u WHERE c = 5), 'yes', 'no') AS if_result;

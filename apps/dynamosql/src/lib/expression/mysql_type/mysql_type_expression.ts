@@ -200,6 +200,7 @@ export function getExprMysqlType(
 
 const BOOLEAN_FUNCTIONS: ReadonlySet<string> = new Set([
   'isnull',
+  'exists',
   'json_valid',
   'json_contains',
   'json_contains_path',
@@ -226,7 +227,10 @@ function _isBooleanExpr(expr: unknown): boolean {
     }
     case 'unary_expr': {
       const operator = String((expr as { operator?: string }).operator);
-      return operator.toUpperCase() === 'NOT' || operator === '!';
+      return (
+        ['NOT', 'NOT EXISTS'].includes(operator.toUpperCase()) ||
+        operator === '!'
+      );
     }
     case 'function':
       return BOOLEAN_FUNCTIONS.has(
@@ -516,7 +520,7 @@ function _exprMysqlType(
         operator?: string;
         expr?: unknown;
       };
-      if (operator === 'NOT' || operator === '!') {
+      if (operator === 'NOT' || operator === '!' || operator === 'NOT EXISTS') {
         return integerInfo(1);
       }
       if (operator === '~') {

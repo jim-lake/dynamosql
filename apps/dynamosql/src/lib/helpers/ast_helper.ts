@@ -95,7 +95,7 @@ export function walkColumnRefs(
     object.type === 'column_ref'
   ) {
     cb(object);
-  } else {
+  } else if (!(object && typeof object === 'object' && 'tableList' in object)) {
     let array;
     if (Array.isArray(object)) {
       array = object;

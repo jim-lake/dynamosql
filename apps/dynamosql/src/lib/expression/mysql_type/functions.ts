@@ -1128,6 +1128,7 @@ export const functionRules: Record<string, FunctionRule> = {
   yearweek: bigintRule(7),
   timestampdiff: bigintRule(21),
   isnull: bigintRule(1),
+  exists: bigintRule(1),
   get_lock: bigintRule(1),
   release_lock: bigintRule(1),
   is_free_lock: bigintRule(1),
