@@ -125,3 +125,13 @@ DynamoSQL does not compile an operand that a constant condition makes unreachabl
 
 - `SELECT 1 WHERE 0 AND 'b' COLLATE latin1_bin = 'x';`: MySQL returns `ER_COLLATION_CHARSET_MISMATCH`. DynamoSQL returns an empty result.
 - `SELECT 'b' COLLATE latin1_bin = 'x';`: both return `ER_COLLATION_CHARSET_MISMATCH`.
+
+## ADDTIME and SUBTIME with string arguments
+
+When the first argument of `ADDTIME` or `SUBTIME` is a string (`CHAR` or `VARCHAR`), the result is a string, and MySQL chooses its fraction width from the computed value: six digits when the result has a nonzero fraction, none otherwise. The result type does not say which case applies, so DynamoSQL cannot reproduce that choice. It prints six digits when either argument has a fraction, and none when neither does. The two agree except when fractional arguments sum to a whole second.
+
+- `SELECT ADDTIME('00:00:01.5', '00:00:00.25') AS a;`: both return `00:00:01.750000`.
+- `SELECT ADDTIME('00:00:01', '00:00:01') AS a;`: both return `00:00:02`.
+- `SELECT ADDTIME('00:00:01.5', '00:00:01.5') AS a;`: MySQL returns `00:00:03`. DynamoSQL returns `00:00:03.000000`.
+
+Cast the arguments to `TIME(n)` or `DATETIME(n)` to avoid the difference. Both engines then use the argument's scale: `ADDTIME(CAST('00:00:01.5' AS TIME(1)), '00:00:01.5')` returns `00:00:03.0` on both.

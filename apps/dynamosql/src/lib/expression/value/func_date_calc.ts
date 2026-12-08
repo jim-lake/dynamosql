@@ -341,7 +341,13 @@ function addTimeHandler(
           decimals,
         });
       }
-      return isString ? convertString({ value: result, timeZone }) : result;
+      return isString
+        ? convertString({
+            value: result,
+            decimals: decimals > 0 ? 6 : 0,
+            timeZone,
+          })
+        : result;
     }
   );
 }

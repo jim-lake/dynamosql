@@ -28,3 +28,13 @@ SELECT ADDTIME('2000-01-01 00:00:01', '00:00:01') AS addtime_string_datetime_who
 SELECT ADDTIME('2000-01-01 00:00:00.5', '00:00:01') AS addtime_string_datetime_fraction;
 SELECT ADDTIME(CAST('00:00:01.5' AS TIME(1)), '00:00:00.25') AS addtime_time_typed_fraction;
 SELECT SUBTIME('2000-01-01 00:00:01.5', '00:00:00.25') AS subtime_string_datetime_fraction;
+SELECT ADDTIME('00:00:01.5', '00:00:00.25') AS addtime_string_fraction_both;
+SELECT ADDTIME('00:00:01.25', '00:00:01.25') AS addtime_string_fraction_same;
+SELECT ADDTIME('00:00:01.5', '00:00:01') AS addtime_string_fraction_base_only;
+SELECT ADDTIME('00:00:01', '00:00:01.5') AS addtime_string_fraction_amount_only;
+SELECT SUBTIME('00:00:01.5', '00:00:00.25') AS subtime_string_fraction_both;
+SELECT SUBTIME('00:00:02', '00:00:00.5') AS subtime_string_fraction_amount_only;
+SELECT SUBTIME('2000-01-01 00:00:01.5', '00:00:00.25') AS subtime_string_datetime_fraction_six;
+SELECT ADDTIME(CAST('00:00:01.5' AS TIME(1)), '00:00:01.5') AS addtime_cast_time_whole_sum;
+SELECT ADDTIME(CAST('2000-01-01 00:00:01.5' AS DATETIME(1)), '00:00:01.5') AS addtime_cast_datetime_whole_sum;
+SELECT SUBTIME(CAST('00:00:01.5' AS TIME(6)), CAST('00:00:01.5' AS TIME(6))) AS subtime_cast_time6_zero;
