@@ -1,4 +1,7 @@
+import { createHash } from 'node:crypto';
 import { userInfo } from 'node:os';
+
+import { Parser } from 'node-sql-parser/build/mysql';
 
 import {
   FAMILY_BY_MYSQL_TYPE,
@@ -30,6 +33,106 @@ import type {
   ColumnRefItem,
   Function as FunctionExpr,
 } from 'node-sql-parser/build/mysql';
+
+const DIGEST_LITERALS = new Set([
+  'number',
+  'single_quote_string',
+  'double_quote_string',
+  'string',
+  'natural_string',
+  'hex_string',
+  'full_hex_string',
+  'bit_string',
+  'bool',
+  'null',
+  'date',
+  'datetime',
+  'time',
+  'timestamp',
+  'param',
+]);
+const g_digestParser = new Parser();
+
+function digestNormalize(node: unknown): unknown {
+  if (Array.isArray(node)) {
+    return node.map(digestNormalize);
+  }
+  if (node === null || typeof node !== 'object') {
+    return node;
+  }
+  const item = node as Record<string, unknown>;
+  if (typeof item.type === 'string' && DIGEST_LITERALS.has(item.type)) {
+    return { type: 'origin', value: '?' };
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(item)) {
+    out[key] = digestNormalize(child);
+  }
+  const list = out.type === 'expr_list' ? out.value : null;
+  if (Array.isArray(list) && list.length > 1) {
+    out.value = [{ type: 'origin', value: '...' }];
+  }
+  if (
+    out.type === 'values' &&
+    Array.isArray(out.values) &&
+    out.values.length > 1
+  ) {
+    out.values = [out.values[0], { type: 'origin', value: '/* , ... */' }];
+  }
+  return out;
+}
+
+function statementDigest(
+  expr: FunctionExpr,
+  state: CompileState,
+  hash: boolean
+): GetValueResult {
+  assertArgCount(expr, 1);
+  getExprMysqlType(expr, state);
+  const arg = getValue(expr.args.value[0], state);
+  const { timeZone } = state.session;
+  function compute(value: MysqlValue): MysqlValue {
+    const sql = convertString({ value, timeZone });
+    if (sql === null) {
+      return null;
+    }
+    try {
+      const ast = g_digestParser.astify(sql, { database: 'MySQL' });
+      if (Array.isArray(ast) && ast.length !== 1) {
+        throw new Error('Expected a single statement');
+      }
+      const text = g_digestParser.sqlify(
+        digestNormalize(ast) as Parameters<Parser['sqlify']>[0],
+        { database: 'MySQL' }
+      );
+      return hash ? createHash('sha256').update(text).digest('hex') : text;
+    } catch (e: unknown) {
+      throw new SQLError({
+        err: 'ER_PARSE_ERROR_IN_DIGEST_FN',
+        args: [e instanceof Error ? e.message : String(e)],
+      });
+    }
+  }
+  if (arg.kind === 'static') {
+    try {
+      return { kind: 'static', value: compute(arg.value) };
+    } catch (e: unknown) {
+      if (!(e instanceof SQLError)) {
+        throw e;
+      }
+      return {
+        kind: 'row',
+        func: () => {
+          throw e;
+        },
+      };
+    }
+  }
+  return {
+    kind: 'row',
+    func: (runState, row) => compute(arg.func(runState, row)),
+  };
+}
 
 function databaseHandler(expr: FunctionExpr): GetValueResult {
   assertArgCountParse(expr, 0);
@@ -507,6 +610,8 @@ export const MiscFunctions: Record<string, FunctionHandler> = {
     assertArgCountParse(expr, 0);
     return { kind: 'row', func: (runState) => runState.session.rowCount };
   },
+  statement_digest: (expr, state) => statementDigest(expr, state, true),
+  statement_digest_text: (expr, state) => statementDigest(expr, state, false),
   session_user: userHandler,
   system_user: userHandler,
   version: versionHandler,

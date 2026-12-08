@@ -406,6 +406,8 @@ export const functionRules: Record<string, FunctionRule | undefined> = {
   dayname: connectionCollation,
   monthname: connectionCollation,
   md5: connectionCollation,
+  statement_digest: connectionCollation,
+  statement_digest_text: connectionCollation,
   sha1: connectionCollation,
   sha2: connectionCollation,
   to_base64: connectionCollation,

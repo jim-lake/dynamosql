@@ -909,6 +909,16 @@ describe('Expression', function () {
     path.join(__dirname, 'function_md5_sha1.sql'),
     { verify_field_types: true }
   );
+  runTests(
+    'function_statement_digest_text.sql',
+    path.join(__dirname, 'function_statement_digest_text.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_statement_digest_text_error.sql',
+    path.join(__dirname, 'function_statement_digest_text_error.sql'),
+    { allowedErrors: 'SAME_CODE' }
+  );
   runTests('function_sha2.sql', path.join(__dirname, 'function_sha2.sql'), {
     verify_field_types: true,
   });

@@ -881,6 +881,8 @@ export const functionRules: Record<string, FunctionRule> = {
   regexp_instr: bigintRule(21),
   regexp_substr: sameLengthVarchar,
   regexp_replace: () => ({ type: 'LONGTEXT', length: 67108864 }),
+  statement_digest: () => ({ type: 'VARCHAR', length: 256 }),
+  statement_digest_text: () => ({ type: 'LONGTEXT', length: 67108864 }),
   to_days: bigintRule(8),
   to_seconds: bigintRule(21),
   period_add: bigintRule(21),
