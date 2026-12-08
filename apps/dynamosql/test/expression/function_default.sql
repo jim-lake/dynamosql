@@ -12,6 +12,8 @@ SELECT DEFAULT(a) + 1 AS default_plus FROM function_default.default_input ORDER 
 SELECT id FROM function_default.default_input WHERE a = DEFAULT(a) ORDER BY id;
 SELECT id FROM function_default.default_input WHERE e IS NULL AND DEFAULT(e) IS NULL ORDER BY id;
 SELECT SUM(DEFAULT(a)) AS default_sum FROM function_default.default_input;
+SELECT COLLATION(DEFAULT(b)) AS default_collation, COERCIBILITY(DEFAULT(b)) AS default_coercibility FROM function_default.default_input ORDER BY id;
+SELECT id, CONCAT(DEFAULT(b), 'z') AS default_concat FROM function_default.default_input ORDER BY id;
 UPDATE function_default.default_input SET a = DEFAULT(a) + 1 WHERE id = 1;
 SELECT a FROM function_default.default_input ORDER BY id;
 UPDATE function_default.default_input SET a = DEFAULT(a) WHERE id = 2;

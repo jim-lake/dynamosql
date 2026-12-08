@@ -43,3 +43,4 @@ SELECT SUM(EXTRACT(MONTH FROM d)) AS total_month FROM fn_extract.probe;
 SELECT id, SUM(EXTRACT(DAY FROM d)) OVER (ORDER BY id) AS running_day FROM fn_extract.probe ORDER BY id;
 SELECT id, IF(1, EXTRACT(HOUR FROM dt), 'other') AS pick FROM fn_extract.probe ORDER BY id;
 DROP TEMPORARY TABLE fn_extract.probe;
+SELECT EXTRACT(YEAR FROM '2020-01-02 03:04:05.678') AS extract_int_year, EXTRACT(MICROSECOND FROM '2020-01-02 03:04:05.678') AS extract_int_micro, EXTRACT(DAY_MICROSECOND FROM '2020-01-02 03:04:05.678') AS extract_bigint_day_micro, EXTRACT(HOUR_MINUTE FROM '03:04:05') AS extract_int_hour_minute;

@@ -21,3 +21,6 @@ SELECT TIMESTAMPADD(MICROSECOND, 500, '2003-01-02 00:00:00') AS timestampadd_mic
 SELECT TIMESTAMPADD(DAY, 1, CAST('2003-01-02 12:00:00' AS DATETIME)) AS timestampadd_datetime_cast;
 SELECT TIMESTAMPADD(MONTH, NULL, '2003-01-02') AS timestampadd_null_amount;
 SELECT TIMESTAMPADD(DAY, 1, NULL) AS timestampadd_null_date;
+SELECT TIMESTAMP('2003-12-31 12:00:00.5') AS timestamp_fraction_scale;
+SELECT TIMESTAMP('2003-12-31 12:00:00.5', '00:00:00.25') AS timestamp_two_args_fraction_scale;
+SELECT TIMESTAMP('2003-12-31', '01:00:00.5') AS timestamp_two_args_date_fraction_scale;

@@ -18,6 +18,36 @@ SELECT REGEXP_LIKE('a', 'a', 'u') AS regexp_like_unicode_flag;
 SELECT REGEXP_LIKE('a', 'a', '') AS regexp_like_empty_match_type;
 SELECT REGEXP_LIKE('A', 'a', 'ci') AS regexp_like_ci_expr_flag;
 
+-- REGEXP_LIKE() POSIX bracket classes
+SELECT REGEXP_LIKE('aZ5 _é', '[[:alpha:]]') AS posix_alpha_mixed;
+SELECT REGEXP_LIKE('5', '[[:alpha:]]') AS posix_alpha_miss;
+SELECT REGEXP_LIKE('aZ5 _é', '[[:digit:]]') AS posix_digit_mixed;
+SELECT REGEXP_LIKE('aZ5 _é', '[[:space:]]') AS posix_space_mixed;
+SELECT REGEXP_LIKE('aZ5 _é', '[[:lower:]]') AS posix_lower_mixed;
+SELECT REGEXP_LIKE('aZ5 _é', '[[:upper:]]') AS posix_upper_mixed;
+SELECT REGEXP_LIKE('aZ5 _é', '[[:punct:]]') AS posix_punct_mixed;
+SELECT REGEXP_LIKE('$', '[[:punct:]]') AS posix_punct_dollar_miss;
+SELECT REGEXP_LIKE('aZ5 _é', '[[:alnum:]]') AS posix_alnum_mixed;
+SELECT REGEXP_LIKE('g', '[[:xdigit:]]') AS posix_xdigit_miss;
+SELECT REGEXP_LIKE('aF9', '^[[:xdigit:]]+$') AS posix_xdigit_hit;
+SELECT REGEXP_LIKE(' ', '[[:blank:]]') AS posix_blank_hit;
+SELECT REGEXP_LIKE('a', '[[:cntrl:]]') AS posix_cntrl_miss;
+SELECT REGEXP_LIKE('aZ5 _é', '[[:graph:]]') AS posix_graph_mixed;
+SELECT REGEXP_LIKE(' ', '[[:graph:]]') AS posix_graph_space_miss;
+SELECT REGEXP_LIKE(' ', '[[:print:]]') AS posix_print_space_hit;
+SELECT REGEXP_LIKE('aZ5 _é', '[[:print:]]') AS posix_print_mixed;
+SELECT REGEXP_LIKE('aZ5 _é', '^[[:alnum:][:space:]_é]+$') AS posix_combined_set;
+SELECT REGEXP_LIKE('a-1', '^[[:alpha:]-]+$') AS posix_with_literal_dash_miss;
+SELECT REGEXP_LIKE('a-', '^[[:alpha:]-]+$') AS posix_with_literal_dash_hit;
+SELECT REGEXP_LIKE('b', '[a[:digit:]]') AS posix_with_literal_miss;
+SELECT REGEXP_LIKE('5', '[a[:digit:]]') AS posix_with_literal_digit_hit;
+SELECT REGEXP_LIKE('a1', '^[^[:alpha:]]') AS posix_negated_miss;
+SELECT REGEXP_LIKE('1a', '^[^[:alpha:]]') AS posix_negated_hit;
+SELECT REGEXP_LIKE('a', '[[:upper:]]') AS posix_upper_ci_lower_subject;
+SELECT REGEXP_LIKE('a', '[[:upper:]]', 'c') AS posix_upper_cs_lower_subject;
+SELECT REGEXP_LIKE('A', '[[:lower:]]', 'c') AS posix_lower_cs_upper_subject;
+SELECT REGEXP_LIKE('A', '[[:upper:]]', 'c') AS posix_upper_cs_upper_subject;
+
 -- REGEXP_LIKE() NULL handling
 SELECT REGEXP_LIKE(NULL, 'a') AS regexp_like_null_subject;
 SELECT REGEXP_LIKE('a', NULL) AS regexp_like_null_pattern;

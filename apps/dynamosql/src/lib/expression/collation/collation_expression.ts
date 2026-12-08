@@ -236,7 +236,10 @@ export function _getExprCollation(
     }
     case 'single_quote_string':
     case 'double_quote_string': {
-      const name = expr.suffix?.collate?.collate?.name;
+      const name =
+        typeof expr.suffix === 'object'
+          ? expr.suffix.collate?.collate?.name
+          : undefined;
       if (name) {
         return [getCollation(name), COERCIBILITY.EXPLICIT];
       }

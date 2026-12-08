@@ -21,4 +21,10 @@ CREATE TEMPORARY TABLE fn_truncate_cols.probe (id INT PRIMARY KEY, b BIGINT, d D
 INSERT INTO fn_truncate_cols.probe VALUES (1, 9223372036854775807, 12.345, 1.99, 2), (2, -1234567, -9.999, -0.55, -2), (3, NULL, NULL, NULL, NULL), (4, 1500, 2.5, 3.456, 0);
 SELECT id, TRUNCATE(b, places) AS t_big, TRUNCATE(d, places) AS t_dec, TRUNCATE(x, places) AS t_dbl FROM fn_truncate_cols.probe ORDER BY id;
 SELECT id, TRUNCATE(b, -3) AS t_big_neg, TRUNCATE(d, 1) AS t_dec_fixed FROM fn_truncate_cols.probe ORDER BY id;
+SELECT SUM(TRUNCATE(d, 1)) AS sum_trunc_dec FROM fn_truncate_cols.probe;
+SELECT SUM(TRUNCATE(12.345, 1)) AS sum_trunc_literal;
+SELECT TRUNCATE(c, 1) AS a, TRUNCATE(c, 0) AS b, TRUNCATE(c, -1) AS d, TRUNCATE(c, 7) AS e FROM (SELECT CAST(12.345 AS DECIMAL(10,3)) AS c) AS t;
+SELECT TRUNCATE(12.345, 1) AS lit_1, TRUNCATE(12.345, 0) AS lit_0, TRUNCATE(12.345, 5) AS lit_5;
+SELECT TRUNCATE(c, 0) AS z FROM (SELECT CAST(0.123 AS DECIMAL(3,3)) AS c) AS t;
+SELECT SUM(TRUNCATE(12.345, 1)) OVER () AS w FROM (SELECT 1 AS x UNION ALL SELECT 2) AS t;
 DROP TEMPORARY TABLE fn_truncate_cols.probe;

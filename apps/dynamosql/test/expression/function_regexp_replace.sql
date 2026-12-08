@@ -16,6 +16,9 @@ SELECT REGEXP_REPLACE('ABC', 'b', 'x', 1, 0, 'c') AS regexp_replace_case_sensiti
 SELECT REGEXP_REPLACE('ABC', 'b', 'x', 1, 0, 'i') AS regexp_replace_ignore_case;
 SELECT REGEXP_REPLACE('a\nb', '^b', 'X', 1, 0, 'm') AS regexp_replace_multiline;
 SELECT REGEXP_REPLACE('a\nb', 'a.b', 'X', 1, 0, 'n') AS regexp_replace_dotall;
+SELECT REGEXP_REPLACE('a1b2', '[[:digit:]]', '#') AS regexp_replace_posix_digit;
+SELECT REGEXP_REPLACE('Ab C', '[[:space:][:upper:]]', '_') AS regexp_replace_posix_combined;
+SELECT REGEXP_REPLACE('aB', '[[:upper:]]', 'x', 1, 0, 'c') AS regexp_replace_posix_upper_cs;
 
 -- REGEXP_REPLACE() replacement templates
 SELECT REGEXP_REPLACE('john smith', '([a-z]+) ([a-z]+)', '$2, $1') AS regexp_replace_backref_swap;
@@ -34,7 +37,7 @@ SELECT REGEXP_REPLACE('a', 'a', 'b', 1, 0, NULL) AS regexp_replace_null_match_ty
 SELECT REGEXP_REPLACE('abc', 'x', NULL) AS regexp_replace_null_replacement_no_match;
 
 -- REGEXP_REPLACE() folding past an unselected IF arm
-SELECT IF(1 = 1, LENGTH(REGEXP_REPLACE('abc', 'b', 'X')), LENGTH(REGEXP_REPLACE('abc', '(', 'X'))) AS regexp_replace_if_taken_arm;
+SELECT IF(1 = 1, REGEXP_REPLACE('abc', 'b', 'X'), REGEXP_REPLACE('abc', '(', 'X')) AS regexp_replace_if_taken_arm;
 
 -- REGEXP_REPLACE() column operands, folding and aggregates
 CREATE DATABASE IF NOT EXISTS fn_regexp_replace_cols;
@@ -42,6 +45,6 @@ CREATE TEMPORARY TABLE fn_regexp_replace_cols.probe (id INT PRIMARY KEY, s VARCH
 INSERT INTO fn_regexp_replace_cols.probe VALUES (1, 'Apple', 'p', '#', 'Apple', 1), (2, 'banana', 'an', '[$0]', 'banana', 2), (3, NULL, 'x', 'y', NULL, 1), (4, 'xyz', NULL, 'z', 'xyz', 1), (5, 'Hello World', 'o', NULL, 'hello world', 3), (6, 'a1', '\\d', '<\\0>', 'A1', 1);
 SELECT id, REGEXP_REPLACE(s, p, r) AS rr_plain, REGEXP_REPLACE(s, p, r, 1, n) AS rr_occurrence FROM fn_regexp_replace_cols.probe ORDER BY id;
 SELECT id, REGEXP_REPLACE(b, 'APPLE', 'x') AS rr_bin_column_literal, REGEXP_REPLACE(s, 'APPLE', 'x') AS rr_ci_column_literal FROM fn_regexp_replace_cols.probe ORDER BY id;
-SELECT COUNT(REGEXP_REPLACE(s, 'an', 'AN')) AS counted, MAX(LENGTH(REGEXP_REPLACE(s, 'an', 'AN'))) AS max_result, GROUP_CONCAT(REGEXP_REPLACE(s, 'an', 'AN') ORDER BY id) AS joined FROM fn_regexp_replace_cols.probe;
+SELECT COUNT(REGEXP_REPLACE(s, 'an', 'AN')) AS counted, MAX(REGEXP_REPLACE(s, 'an', 'AN')) AS max_result, GROUP_CONCAT(REGEXP_REPLACE(s, 'an', 'AN') ORDER BY id) AS joined FROM fn_regexp_replace_cols.probe;
 SELECT id, REGEXP_REPLACE(s, 'an', 'AN') AS rr_over, MAX(REGEXP_REPLACE(s, 'an', 'AN')) OVER () AS max_over FROM fn_regexp_replace_cols.probe ORDER BY id;
 DROP TEMPORARY TABLE fn_regexp_replace_cols.probe;

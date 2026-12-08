@@ -46,3 +46,28 @@ UPDATE der_mem.t t JOIN (SELECT id, nc FROM der_mem.u) s ON s.id = t.id SET t.c 
 SELECT id, c FROM der_mem.t ORDER BY id;
 UPDATE der_mem.t t JOIN (SELECT id FROM der_mem.u WHERE nc > 600) s ON s.id = t.id SET t.name = 'matched';
 SELECT id, name FROM der_mem.t ORDER BY id;
+
+-- Derived text columns keep the wire type of the base TEXT-family column
+CREATE TEMPORARY TABLE der_mem.tx (i INT, tx TEXT, tt TINYTEXT, mt MEDIUMTEXT, lt LONGTEXT, bl BLOB, mb MEDIUMBLOB, s VARCHAR(5), j JSON);
+INSERT INTO der_mem.tx VALUES (1, 't', 'a', 'm', 'l', X'01', X'02', 'x', '[1]');
+SELECT t.tx, t.tt, t.mt, t.lt FROM (SELECT tx, tt, mt, lt FROM der_mem.tx) t;
+SELECT t.tt FROM (SELECT tt FROM der_mem.tx) t;
+SELECT t.c FROM (SELECT CONCAT(tx, 'a') c FROM der_mem.tx) t;
+SELECT t.bl, t.mb, t.j, t.s FROM (SELECT bl, mb, j, s FROM der_mem.tx) t;
+SELECT u.tx FROM (SELECT t.tx FROM (SELECT tx FROM der_mem.tx) t) u;
+SELECT t.s, t.j, t.bl, t.mb FROM (SELECT s, j, bl, mb FROM der_mem.tx) t;
+SELECT t.x FROM (SELECT CONCAT(s, 'a') x FROM der_mem.tx) t;
+SELECT t.x FROM (SELECT 'abc' x) t;
+SELECT t.x FROM (SELECT REPEAT(s, 100000) x FROM der_mem.tx) t;
+SELECT t.a, t.b FROM (SELECT DISTINCT i + 1 a, i * 2.5 b FROM der_mem.tx) t;
+SELECT t.a, t.b FROM (SELECT i + 1 a, SUM(i) b FROM der_mem.tx GROUP BY i) t;
+SELECT t.a FROM (SELECT i + 1 a FROM der_mem.tx LIMIT 1) t;
+SELECT t.a FROM (SELECT i + 1 a FROM der_mem.tx UNION ALL SELECT 2) t;
+SELECT t.a, t.b FROM (SELECT i + 1 a, i * 2.5 b FROM der_mem.tx) t;
+SELECT t.x FROM (SELECT DISTINCT REPEAT(s, 100000) x FROM der_mem.tx) t;
+SELECT t.c FROM (SELECT GROUP_CONCAT(s) c FROM der_mem.tx) t;
+SELECT t.c FROM (SELECT DISTINCT CONCAT(s, 'a') c FROM der_mem.tx) t;
+SELECT t.x FROM (SELECT DISTINCT REGEXP_REPLACE(s, 'x', 'y') x FROM der_mem.tx) t;
+SELECT u.a FROM (SELECT t.a FROM (SELECT DISTINCT i + 1 a FROM der_mem.tx) t) u;
+SELECT u.a FROM (SELECT t.a FROM (SELECT i + 1 a FROM der_mem.tx) t) u;
+SELECT u.x FROM (SELECT t.x FROM (SELECT REPEAT(s, 100000) x FROM der_mem.tx) t) u;

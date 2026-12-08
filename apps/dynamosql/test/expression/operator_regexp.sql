@@ -7,6 +7,10 @@ SELECT 'abc' NOT RLIKE 'b' AS not_rlike_static_match;
 SELECT 'ABC' REGEXP 'abc' AS regexp_default_ci;
 SELECT 'a1b22c' REGEXP '[0-9]{2}' AS regexp_repeat;
 SELECT 'héllo' REGEXP '^h.llo$' AS regexp_unicode_dot;
+SELECT 'x9' REGEXP '[[:digit:]]' AS regexp_posix_digit;
+SELECT 'xy' REGEXP '[[:digit:]]' AS regexp_posix_digit_miss;
+SELECT 'ab' NOT REGEXP '^[^[:alpha:]]+$' AS not_regexp_posix_negated;
+SELECT 'a_b' RLIKE '^[[:alnum:]_]+$' AS rlike_posix_combined;
 
 -- REGEXP / RLIKE NULL handling
 SELECT NULL REGEXP 'a' AS regexp_null_subject;

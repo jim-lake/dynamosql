@@ -74,15 +74,19 @@ SELECT @@insert_id AS ins_id;
 -- Global variables
 SET @@global.time_zone = "+00:00";
 SELECT @@global.time_zone AS tz;
+SET @@global.time_zone = "SYSTEM";
 
 SET @@global.collation_connection = "utf8mb4_general_ci";
 SELECT @@global.collation_connection AS collation;
+SET @@global.collation_connection = "utf8mb4_0900_ai_ci";
 
 SET @@global.div_precision_increment = 10;
 SELECT @@global.div_precision_increment AS div_prec;
+SET @@global.div_precision_increment = 4;
 
 SET @@global.sql_mode = "TRADITIONAL";
 SET @@global.sql_mode = "STRICT_TRANS_TABLES,STRICT_ALL_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,TRADITIONAL,NO_ENGINE_SUBSTITUTION";
+SET @@global.sql_mode = "NO_ENGINE_SUBSTITUTION";
 
 SELECT @@global.system_time_zone IS NOT NULL AS has_system_tz;
 
@@ -96,3 +100,10 @@ SET @v_dec = 1.25;
 SELECT @v_dec AS result;
 SET @v_str = 'abcdef';
 SELECT @v_str AS result;
+
+SET time_zone = 'SYSTEM';
+SELECT @@time_zone AS tz, UNIX_TIMESTAMP(FROM_UNIXTIME(0)) AS epoch_roundtrip;
+SET time_zone = '+00:00';
+SET time_zone = 'system';
+SELECT @@time_zone AS tz, CONVERT_TZ('2020-06-01 12:00:00', 'system', '+01:00') AS a, CONVERT_TZ('2020-06-01 12:00:00', '+01:00', 'SYSTEM') AS b;
+SET time_zone = '+00:00';

@@ -1,0 +1,16 @@
+CREATE DATABASE IF NOT EXISTS collation_charset_mismatch_error;
+CREATE TEMPORARY TABLE collation_charset_mismatch_error.c (id INT, b VARCHAR(5) COLLATE utf8mb4_0900_ai_ci);
+INSERT INTO collation_charset_mismatch_error.c VALUES (1,'Y');
+SELECT 'a' COLLATE latin1_bin;
+SELECT _utf8mb4'a' COLLATE latin1_bin;
+SELECT _latin1'a' COLLATE utf8mb4_bin;
+SELECT CONCAT('a', 'b') COLLATE latin1_bin;
+SELECT 1 WHERE 0 AND 'b' COLLATE latin1_bin = 'x';
+SELECT IF(1, 1, 'a' COLLATE latin1_bin);
+SELECT 1 FROM collation_charset_mismatch_error.c WHERE 0 AND b COLLATE latin1_bin = 'x';
+SELECT 1 FROM collation_charset_mismatch_error.c WHERE 1 = 2 AND b COLLATE latin1_bin = 'x';
+SELECT b COLLATE latin1_bin FROM collation_charset_mismatch_error.c;
+DROP DATABASE IF EXISTS collation_charset_mismatch_error;
+SELECT X'61' COLLATE utf8mb4_bin AS r;
+SELECT 0x61 COLLATE utf8mb4_bin AS r;
+SELECT b'1' COLLATE utf8mb4_bin AS r;

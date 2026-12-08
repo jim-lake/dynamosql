@@ -1,7 +1,3 @@
-import {
-  FAMILY_BY_MYSQL_TYPE,
-  INTEGER_FAMILIES,
-} from '../../../constants/mysql_type';
 import { SQLError } from '../../../error';
 import { assertArgCount } from '../../helpers/arg_count';
 import {
@@ -251,21 +247,12 @@ function timeToSecHandler(
   );
 }
 
-function fractionDigits(expr: unknown, state: CompileState): number {
-  const info = getExprMysqlType(expr, state);
-  const family = FAMILY_BY_MYSQL_TYPE[info.type];
-  if (family === 'decimal') {
-    return Math.min(info.scale ?? 0, 6);
-  }
-  return family !== undefined && INTEGER_FAMILIES.has(family) ? 0 : 6;
-}
-
 function secToTimeHandler(
   expr: FunctionExpr,
   state: CompileState
 ): GetValueResult {
   assertArgCount(expr, 1);
-  const decimals = fractionDigits(expr.args.value[0], state);
+  const decimals = getExprMysqlType(expr, state).scale ?? 0;
   return compileOperands(
     expr,
     state,
@@ -283,7 +270,7 @@ function makeTimeHandler(
   state: CompileState
 ): GetValueResult {
   assertArgCount(expr, 3);
-  const decimals = fractionDigits(expr.args.value[2], state);
+  const decimals = getExprMysqlType(expr, state).scale ?? 0;
   return compileOperands(
     expr,
     state,

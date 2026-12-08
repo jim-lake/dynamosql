@@ -68,6 +68,11 @@ describe('Expression', function () {
   runTests('hex_numeric.sql', path.join(__dirname, 'hex_numeric.sql'), {
     verify_field_types: true,
   });
+  runTests(
+    'binary_string_functions.sql',
+    path.join(__dirname, 'binary_string_functions.sql'),
+    { verify_field_types: true }
+  );
   runTests('cast.sql', path.join(__dirname, 'cast.sql'), {
     verify_field_types: true,
   });
@@ -206,6 +211,11 @@ describe('Expression', function () {
   runTests(
     'function_comparison_types.sql',
     path.join(__dirname, 'function_comparison_types.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'function_text_merge_types.sql',
+    path.join(__dirname, 'function_text_merge_types.sql'),
     { verify_field_types: true }
   );
   runTests(
@@ -819,6 +829,11 @@ describe('Expression', function () {
     allowedErrors: 'SAME_CODE',
     verify_field_types: true,
   });
+  runTests(
+    'collation_charset_mismatch_error.sql',
+    path.join(__dirname, 'collation_charset_mismatch_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
   runTests('case.sql', path.join(__dirname, 'case.sql'), {
     verify_field_types: true,
   });
@@ -852,6 +867,9 @@ describe('Expression', function () {
     verify_field_types: true,
   });
   runTests('function_char.sql', path.join(__dirname, 'function_char.sql'), {
+    verify_field_types: true,
+  });
+  runTests('charset_bytes.sql', path.join(__dirname, 'charset_bytes.sql'), {
     verify_field_types: true,
   });
   runTests('function_elt.sql', path.join(__dirname, 'function_elt.sql'), {
@@ -948,6 +966,11 @@ describe('Expression', function () {
   runTests(
     'collation_general_ci.sql',
     path.join(__dirname, 'collation_general_ci.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'collation_charset_mix.sql',
+    path.join(__dirname, 'collation_charset_mix.sql'),
     { verify_field_types: true }
   );
 });

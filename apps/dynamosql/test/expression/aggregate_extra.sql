@@ -48,3 +48,5 @@ SET SESSION group_concat_max_len = 10;
 SELECT GROUP_CONCAT(s ORDER BY id SEPARATOR ',') AS g_trunc FROM fn_agg_extra.t;
 SET SESSION group_concat_max_len = 1024;
 SELECT GROUP_CONCAT(s ORDER BY id SEPARATOR ',') AS g_restored FROM fn_agg_extra.t;
+SELECT SUM(f) AS sum_f, AVG(f) AS avg_f, SUM(s) AS sum_s, AVG(s) AS avg_s FROM fn_agg_extra.t;
+SELECT GROUP_CONCAT(s) AS gc_s, GROUP_CONCAT(n) AS gc_n, GROUP_CONCAT(DISTINCT s) AS gc_distinct, GROUP_CONCAT(s ORDER BY n, id SEPARATOR '') AS gc_ordered FROM fn_agg_extra.t;

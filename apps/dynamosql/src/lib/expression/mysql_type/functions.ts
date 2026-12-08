@@ -519,6 +519,18 @@ function maxTemporalScale(args: unknown[], state: EvaluationState): number {
   return Math.max(...args.map((arg) => temporalArgumentScale(arg, state)));
 }
 
+function secondsScale(arg: unknown, state: EvaluationState): number {
+  const info = getExprMysqlType(arg, state);
+  if (info.type === 'NULL') {
+    return 0;
+  }
+  const family = FAMILY_BY_MYSQL_TYPE[info.type];
+  if (family === 'decimal') {
+    return Math.min(info.scale ?? 0, 6);
+  }
+  return family !== undefined && INTEGER_FAMILIES.has(family) ? 0 : 6;
+}
+
 function addTimeRule(args: unknown[], state: EvaluationState): MysqlTypeInfo {
   if (isNullLiteral(args[0])) {
     return DATE_ARITHMETIC_CHAR;
@@ -855,8 +867,14 @@ export const functionRules: Record<string, FunctionRule> = {
   sleep: bigintRule(21),
   makedate: () => ({ type: 'DATE' }),
   from_days: () => ({ type: 'DATE' }),
-  sec_to_time: () => ({ type: 'TIME' }),
-  maketime: () => ({ type: 'TIME' }),
+  sec_to_time: (args, state) => ({
+    type: 'TIME',
+    scale: secondsScale(args[0], state),
+  }),
+  maketime: (args, state) => ({
+    type: 'TIME',
+    scale: secondsScale(args[2], state),
+  }),
   length: bigintRule(10),
   char_length: bigintRule(10),
   character_length: bigintRule(10),

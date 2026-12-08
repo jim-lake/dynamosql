@@ -17,6 +17,11 @@ SELECT REGEXP_SUBSTR('abc', 'c', 3) AS regexp_substr_pos_at_match;
 SELECT REGEXP_SUBSTR('abc', 'x', 4) AS regexp_substr_pos_end_plus_one;
 SELECT REGEXP_SUBSTR('abc', 'x', 1, 0) AS regexp_substr_occurrence_zero;
 SELECT REGEXP_SUBSTR('abcabc', 'b', 1, -1) AS regexp_substr_occurrence_negative;
+SELECT REGEXP_SUBSTR('ab12', '[[:digit:]]+') AS regexp_substr_posix_digit;
+SELECT REGEXP_SUBSTR('ab12cd', '[^[:alpha:]]+') AS regexp_substr_posix_negated;
+SELECT REGEXP_SUBSTR('aB c', '[[:upper:]]') AS regexp_substr_posix_upper_ci;
+SELECT REGEXP_SUBSTR('aB c', '[[:upper:]]', 1, 1, 'c') AS regexp_substr_posix_upper_cs;
+SELECT REGEXP_INSTR('ab12', '[[:digit:]]') AS regexp_instr_posix_digit;
 
 -- REGEXP_SUBSTR() NULL handling
 SELECT REGEXP_SUBSTR(NULL, 'a') AS regexp_substr_null_subject;

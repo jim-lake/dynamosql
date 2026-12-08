@@ -22,3 +22,4 @@ SELECT MAKETIME(12, 30, 60) AS maketime_invalid_sec;
 SELECT MAKETIME(NULL, 30, 45) AS maketime_null1;
 SELECT MAKETIME(12, NULL, 45) AS maketime_null2;
 SELECT MAKETIME(12, 30, NULL) AS maketime_null3;
+SELECT MAKETIME(1, 2, 3) AS maketime_scale_int, MAKETIME(1, 2, 3.5) AS maketime_scale_decimal, MAKETIME(1, 2, '3.5') AS maketime_scale_string, MAKETIME(1, 2, 3.25e0) AS maketime_scale_double;
