@@ -942,6 +942,9 @@ describe('Expression', function () {
   runTests('aggregate_basic.sql', path.join(__dirname, 'aggregate_basic.sql'), {
     verify_field_types: true,
   });
+  runTests('binary_operator.sql', path.join(__dirname, 'binary_operator.sql'), {
+    verify_field_types: true,
+  });
   runTests('cast_targets.sql', path.join(__dirname, 'cast_targets.sql'), {
     verify_field_types: true,
   });

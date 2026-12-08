@@ -339,9 +339,12 @@ export function _getExprCollation(
     case 'number':
     case 'bigint':
     case 'bool':
-    case 'unary_expr':
     case 'extract':
       return NUMERIC;
+    case 'unary_expr':
+      return String(expr.operator).toUpperCase() === 'BINARY'
+        ? [COLLATIONS.BINARY, COERCIBILITY.COLUMN_TYPE]
+        : NUMERIC;
     case 'null':
     case 'origin':
       return IGNORABLE;

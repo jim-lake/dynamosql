@@ -7,11 +7,13 @@ import {
 } from '../../helpers/sql_conversion';
 import { getExprMysqlType } from '../mysql_type';
 
+import { castHandler } from './cast';
 import { getValue } from './get_value';
 import { bitIntegerConverter, numericOperandValue } from './leaf_values';
 
 import type { MysqlValue } from '../../types/value_type';
 import type { GetValueResult } from '../evaluate';
+import type { CastNode } from './cast';
 import type { CompileState } from './types';
 import type { Binary, Unary } from 'node-sql-parser/build/mysql';
 
@@ -164,6 +166,17 @@ export function unaryHandler(expr: Unary, state: CompileState): GetValueResult {
       return getValue(expr.expr, state);
     case '~':
       return bitwiseInvertHandler(expr, state);
+    case 'BINARY':
+      return castHandler(
+        {
+          type: 'cast',
+          keyword: 'cast',
+          expr: expr.expr,
+          symbol: 'as',
+          target: [{ dataType: 'BINARY' }],
+        } as CastNode,
+        state
+      );
     default:
       throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }

@@ -522,6 +522,12 @@ function _exprMysqlType(
       if (operator === '~') {
         return { type: 'BIGINT', length: 21, unsigned: true };
       }
+      if (operator === 'BINARY') {
+        return {
+          type: 'VARBINARY',
+          length: getExprMysqlType(operand, state).length ?? 0,
+        };
+      }
       const info = getExprMysqlType(operand, state);
       if (operator !== '-') {
         return info;
