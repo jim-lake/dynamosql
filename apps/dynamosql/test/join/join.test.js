@@ -36,6 +36,22 @@ describe('Join', function () {
       verify_field_types: true,
     }
   );
+  runTests('lateral.sql', path.join(__dirname, 'lateral.sql'), {
+    session: { resultObjects: true },
+    nestTables: true,
+    verify_field_types: true,
+  });
+  runTests('lateral_error.sql', path.join(__dirname, 'lateral_error.sql'), {
+    session: { resultObjects: true },
+    nestTables: true,
+    allowedErrors: 'SAME_CODE',
+    verify_field_types: true,
+  });
+  runTests('lateral_raw.sql', path.join(__dirname, 'lateral_raw.sql'), {
+    session: { resultObjects: true },
+    nestTables: true,
+    verify_field_types: true,
+  });
   runTests('syntax.sql', path.join(__dirname, 'syntax.sql'), {
     verify_field_types: true,
   });

@@ -23,9 +23,11 @@ import { isSelectSubquery } from '../evaluate';
 
 import { aggregateRules, functionRules } from './functions';
 
+import type { QueryColumnInfo } from '../../engine';
 import type { MysqlType } from '../../types/value_type';
 import type { ExprArgument } from '../collation';
 import type { EvaluationState } from '../evaluate';
+import type { BoundValueNode } from '../value/leaf_values';
 import type {
   AggrFunc,
   Binary,
@@ -386,6 +388,8 @@ function _exprNullable(expr: unknown, state: EvaluationState): boolean {
     case 'full_hex_string':
     case 'bit_string':
       return false;
+    case 'bound_value':
+      return (expr as BoundValueNode).spec.nullable !== false;
     case 'column_ref': {
       if (state.isImplicitGroup) {
         return true;
@@ -471,6 +475,8 @@ function _exprMysqlType(
     return null;
   }
   switch (expr.type) {
+    case 'bound_value':
+      return _specMysqlType((expr as BoundValueNode).spec, undefined);
     case 'column_ref':
       return _columnRefMysqlType(expr as ColumnRef, state);
     case 'number': {
@@ -1040,8 +1046,13 @@ function _columnRefMysqlType(
   const column = info?.columns.find((c) =>
     info.isCaseSensitive ? c.name === columnName : c.name_lc === columnName
   );
-  const isJsonCollated =
-    expr.collate && (column?.mysqlType ?? 'JSON') === 'JSON';
+  return _specMysqlType(column, expr.collate);
+}
+function _specMysqlType(
+  column: QueryColumnInfo | undefined,
+  collate: unknown
+): MysqlTypeInfo {
+  const isJsonCollated = collate && (column?.mysqlType ?? 'JSON') === 'JSON';
   const isCharColumn =
     column !== undefined &&
     (column.mysqlType === 'CHAR' || column.mysqlType === 'VARCHAR');

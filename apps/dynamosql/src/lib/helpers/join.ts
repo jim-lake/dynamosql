@@ -4,11 +4,15 @@ import { SQLError } from '../../error';
 import { compileAsync } from '../expression/value';
 
 import { getSourceName } from './ast_helper';
+import { bindRefs, bindingsFor } from './lateral';
 import { convertTruthValue } from './sql_conversion';
 
-import type { Row, SourceMap } from '../engine';
+import type { Session } from '../../session';
+import type { Row, SourceMap, TableInfoMap } from '../engine';
 import type { EvaluationState, GetValueResult } from '../expression';
-import type { SourceRow } from '../handler_types';
+import type { DynamoDBClient, SourceRow } from '../handler_types';
+import type { InternalQueryParams, IterQueryResults } from '../select_handler';
+import type { LateralSource } from './lateral';
 import type {
   From,
   Binary,
@@ -23,6 +27,12 @@ export interface FormJoinParams {
   from: From[];
   where: Binary | Function | Unary | FulltextSearch | ColumnRef | null;
   state: EvaluationState;
+  laterals: Map<From, LateralSource>;
+  tableInfoMap: TableInfoMap;
+  runQuery: (params: InternalQueryParams) => Promise<IterQueryResults>;
+  session: Session;
+  signal: AbortSignal;
+  dynamodb: DynamoDBClient;
 }
 export async function* formJoin(
   params: FormJoinParams
@@ -36,7 +46,10 @@ export async function* formJoin(
   const lefts: From[] = [first];
   let previous = first;
   for (const next of rest) {
-    upstream = _join(upstream, [...lefts], previous, next, sourceMap, state);
+    const lateral = params.laterals.get(next);
+    upstream = lateral
+      ? _lateralJoin(upstream, next, lateral, params)
+      : _join(upstream, [...lefts], previous, next, sourceMap, state);
     lefts.push(next);
     previous = next;
   }
@@ -79,6 +92,65 @@ async function* _firstRowIter(
     });
     if (rows.length > 0) {
       yield rows;
+    }
+  }
+}
+async function* _lateralJoin(
+  upstream: AsyncIterable<SourceRow[]>,
+  from: From,
+  lateral: LateralSource,
+  params: FormJoinParams
+): AsyncIterable<SourceRow[]> {
+  const { state, runQuery, session, signal, dynamodb } = params;
+  const isLeft = 'join' in from && from.join.includes('LEFT');
+  const on = 'on' in from ? from.on : undefined;
+  const onFilter = on ? compileAsync(on, state) : null;
+  for await (const batch of upstream) {
+    const outputs: SourceRow[] = [];
+    for (const parent of batch) {
+      const bindings = bindingsFor(lateral.refs, (ref) => {
+        const outer = parent.source.get(ref.from);
+        return outer?.[ref.spec.name_lc] ?? null;
+      });
+      const { resultIter } = await runQuery({
+        ast: bindRefs(lateral.ast, bindings) as InternalQueryParams['ast'],
+        session,
+        signal,
+        dynamodb,
+      });
+      let matched = false;
+      for await (const childBatch of resultIter) {
+        for (const child of childBatch) {
+          const cells: Row = {};
+          lateral.columns.forEach((name, index) => {
+            cells[name] = child.result[index] ?? null;
+          });
+          const source = new Map(parent.source);
+          source.set(from, cells);
+          const row = { source, result: null, group: null };
+          const keep =
+            !onFilter ||
+            convertTruthValue(
+              onFilter.kind === 'static'
+                ? onFilter.value
+                : onFilter.kind === 'row'
+                  ? onFilter.func(state, row)
+                  : await onFilter.func(state, row)
+            ) === 1;
+          if (keep) {
+            matched = true;
+            outputs.push(row);
+          }
+        }
+      }
+      if (!matched && isLeft) {
+        const source = new Map(parent.source);
+        source.set(from, null);
+        outputs.push({ source, result: null, group: null });
+      }
+    }
+    if (outputs.length > 0) {
+      yield outputs;
     }
   }
 }

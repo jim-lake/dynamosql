@@ -30,6 +30,12 @@ export function isDerivedFrom(
   return 'expr' in from && 'ast' in from.expr;
 }
 
+export function isLateralFrom(
+  from: From
+): from is TableExpr & { expr: { ast: Select } } {
+  return 'prefix' in from && from.prefix === 'LATERAL' && isDerivedFrom(from);
+}
+
 export function isJsonTableFrom(
   from: From
 ): from is TableExpr & { expr: { type: 'json_table' } } {

@@ -13,6 +13,7 @@ import { isBinaryLiteral } from '../mysql_type/mysql_type_expression';
 
 import { getValue } from './get_value';
 
+import type { QueryColumnInfo } from '../../engine';
 import type { MysqlValue } from '../../types/value_type';
 import type { ExprArgument } from '../collation';
 import type { GetValueResult } from '../evaluate';
@@ -26,6 +27,11 @@ export interface AssignNode {
 
 export interface LiteralNode {
   value: string;
+}
+export interface BoundValueNode {
+  type: 'bound_value';
+  value: MysqlValue;
+  spec: QueryColumnInfo;
 }
 
 export function variableHandler(

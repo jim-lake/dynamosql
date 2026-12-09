@@ -100,7 +100,7 @@ Source: MySQL 8.4 Reference Manual, chapter 15 (SQL statements), chapter 11 (lan
 | Self join with aliases                                         |    ✅     | `join/join_using.sql`                                          |
 | Join with a derived table                                      |    ✅     | `select/derived_table.sql`                                     |
 | Join ON with a subquery                                        |    ❌     |                                                                |
-| Join with a `LATERAL` derived table (any join type)            |    ❌     |                                                                |
+| Join with a `LATERAL` derived table (any join type)            |    ✅     | `join/lateral.sql` (qualified outer references only)           |
 
 ### Derived tables and LATERAL
 
@@ -111,7 +111,7 @@ Source: MySQL 8.4 Reference Manual, chapter 15 (SQL statements), chapter 11 (lan
 | `ORDER BY` and `LIMIT` inside a derived table                |    ✅     | `select/derived_table_order_limit.sql`        |
 | Derived table from `SELECT` with no `FROM`                   |    ✅     | `select/derived_table.sql` (`SELECT 1 AS id`) |
 | Derived table with column alias list `(SELECT ...) s (a, b)` |    ❌     |                                               |
-| `LATERAL (SELECT ...) alias`                                 |    ❌     |                                               |
+| `LATERAL (SELECT ...) alias`                                 |    ✅     | `join/lateral.sql` (qualified outer refs)     |
 | `JSON_TABLE(...) AS alias` in `FROM`                         |    ✅     | `select/json_table.sql` (non-correlated only) |
 | `FROM (TABLE t)` or `FROM (VALUES ROW(...))`                 |    ❌     |                                               |
 
@@ -243,7 +243,7 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | Dependent (correlated) scalar subquery in `WHERE`                                            |    ❌     | Fails with `ER_NO_SUCH_TABLE`. See `MYSQL_GAPS.md`.        |
 | Dependent (correlated) subquery in select list                                               |    ❌     |                                                            |
 | Dependent (correlated) `EXISTS` subquery                                                     |    ❌     | See `MYSQL_GAPS.md`.                                       |
-| Dependent derived table in `FROM` (`LATERAL`)                                                |    ❌     |                                                            |
+| Dependent derived table in `FROM` (`LATERAL`)                                                |    ✅     | `join/lateral.sql` (qualified outer refs)                  |
 | Subquery nested inside a subquery (scalar)                                                   |    ❌     |                                                            |
 | Subquery nested inside a derived table                                                       |    ✅     | `select/derived_table.sql`                                 |
 

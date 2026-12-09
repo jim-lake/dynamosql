@@ -7,6 +7,7 @@ import Functions from './functions';
 
 import type { Session } from '../../../session';
 import type { SubqueryValues } from '../../expression';
+import type { BoundValueNode } from '../../expression/value/leaf_values';
 import type { ColumnRefInfo } from '../column_ref_helper';
 import type {
   ExpressionValue,
@@ -96,6 +97,15 @@ export function convertValueExpression(
       value = `'${expr.value}'`;
     } else if (type === 'single_quote_string' && 'value' in expr) {
       value = `'${expr.value}'`;
+    } else if ((type as string) === 'bound_value') {
+      const bound = (expr as unknown as BoundValueNode).value;
+      if (typeof bound === 'string') {
+        value = `'${bound.replaceAll("'", "''")}'`;
+      } else if (typeof bound === 'number' || bound === null) {
+        value = bound;
+      } else {
+        err = 'unsupported';
+      }
     } else if (type === 'null') {
       value = null;
     } else if (type === 'bool' && 'value' in expr) {

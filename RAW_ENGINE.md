@@ -114,3 +114,7 @@ Other DynamoDB types (lists and sets) are out of scope and not supported.
 
 - `UNIQUE` is not supported on DynamoDB tables. `CREATE UNIQUE INDEX`, `UNIQUE` column and table constraints, and `ALTER TABLE ... ADD UNIQUE` fail with `ER_NO`. Memory tables enforce `UNIQUE`.
 - `CREATE INDEX` on a DynamoDB table creates a global secondary index. The `USING BTREE` and `USING HASH` clauses are ignored.
+
+## LATERAL
+
+A `LATERAL` derived table runs its inner query once per row of the tables to its left. When the inner query reads a raw table, that is one DynamoDB request per left row.

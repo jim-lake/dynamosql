@@ -47,6 +47,7 @@ import type {
   SourceRowResultGroup,
 } from './handler_types';
 import type { ColumnRefInfo } from './helpers/column_ref_helper';
+import type { LateralSource } from './helpers/lateral';
 import type { QueryColumn } from './helpers/query_columns';
 import type { SelectModifyAST } from './helpers/select_modify';
 import type { MysqlType, MysqlValue } from './types/value_type';
@@ -250,21 +251,23 @@ async function _iterQuery(
     requestAll = requestInfo.requestAll;
     columnRefMap = requestInfo.columnRefMap;
   }
-  const { sourceMap, tableInfoMap, iterOrder } = await loadFromSources({
-    ast,
-    session,
-    signal,
-    dynamodb,
-    requestSets,
-    requestAll,
-    columnRefMap,
-    subqueryValues,
-    runQuery: _iterQuery,
-  });
+  const { sourceMap, tableInfoMap, iterOrder, laterals } =
+    await loadFromSources({
+      ast,
+      session,
+      signal,
+      dynamodb,
+      requestSets,
+      requestAll,
+      columnRefMap,
+      subqueryValues,
+      runQuery: _iterQuery,
+    });
   return _evaluateReturn({
     ...params,
     sourceMap,
     tableInfoMap,
+    laterals,
     requestSets,
     columnRefMap,
     subqueryValues,
@@ -278,6 +281,7 @@ interface EvaluateReturnParams {
   dynamodb: DynamoDBClient;
   sourceMap: SourceMap;
   tableInfoMap: TableInfoMap;
+  laterals: Map<From, LateralSource>;
   requestSets: Map<From, Set<string>>;
   columnRefMap: Map<ColumnRef, ColumnRefInfo>;
   subqueryValues: SubqueryValues;
@@ -298,7 +302,9 @@ async function _evaluateReturn(
     ast,
     session,
     signal,
+    dynamodb,
     sourceMap,
+    laterals,
     columnRefMap,
     tableInfoMap,
     subqueryValues,
@@ -370,7 +376,18 @@ async function _evaluateReturn(
   const blockState: EvaluationState = { ...state, aggregates, windows };
   const rowIter =
     from && Array.isArray(from)
-      ? formJoin({ sourceMap, from, where, state })
+      ? formJoin({
+          sourceMap,
+          from,
+          where,
+          state,
+          laterals,
+          tableInfoMap,
+          runQuery: _iterQuery,
+          session,
+          signal,
+          dynamodb,
+        })
       : (async function* () {
           const row = { source: new Map(), result: null, group: null };
           if (where) {

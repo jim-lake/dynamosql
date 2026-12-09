@@ -14,7 +14,9 @@ import {
 } from './functions';
 import { COERCIBILITY } from './types';
 
+import type { QueryColumnInfo } from '../../engine';
 import type { EvaluationState } from '../evaluate';
+import type { BoundValueNode } from '../value/leaf_values';
 import type { ExprArgument, ExprResult } from './types';
 
 interface Operand {
@@ -68,6 +70,19 @@ const UTF8MB4_BIN_COLLATIONS = new Set<COLLATIONS>([
   COLLATIONS.UTF8MB4_BIN,
   COLLATIONS.UTF8MB4_0900_BIN,
 ]);
+
+function _specCollation(col: QueryColumnInfo): ExprResult {
+  if (col.collation) {
+    return [col.collation, COERCIBILITY.COLUMN_TYPE];
+  }
+  if (col.mysqlType === 'JSON') {
+    return [COLLATIONS.UTF8MB4_BIN, COERCIBILITY.COLUMN_TYPE];
+  }
+  if (FAMILY_BY_MYSQL_TYPE[col.mysqlType ?? ''] === 'binary') {
+    return [COLLATIONS.BINARY, COERCIBILITY.COLUMN_TYPE];
+  }
+  return [COLLATIONS.BINARY, COERCIBILITY.NUMERIC];
+}
 
 export function _getExprCollation(
   expr: ExprArgument | ExprArgument[],
@@ -206,6 +221,9 @@ export function _getExprCollation(
   if (!('type' in expr)) {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
+  if ((expr as { type: string }).type === 'bound_value') {
+    return _specCollation((expr as unknown as BoundValueNode).spec);
+  }
   switch (expr.type) {
     case 'column_ref': {
       const ref_info = state.columnRefMap?.get(expr);
@@ -220,16 +238,7 @@ export function _getExprCollation(
         if (!col) {
           return [COLLATIONS.UTF8MB4_0900_BIN, COERCIBILITY.COLUMN_TYPE];
         }
-        if (col.collation) {
-          return [col.collation, COERCIBILITY.COLUMN_TYPE];
-        }
-        if (col.mysqlType === 'JSON') {
-          return [COLLATIONS.UTF8MB4_BIN, COERCIBILITY.COLUMN_TYPE];
-        }
-        if (FAMILY_BY_MYSQL_TYPE[col.mysqlType ?? ''] === 'binary') {
-          return [COLLATIONS.BINARY, COERCIBILITY.COLUMN_TYPE];
-        }
-        return [COLLATIONS.BINARY, COERCIBILITY.NUMERIC];
+        return _specCollation(col);
       } else if (ref_info?.column?.expr) {
         return _getExprCollation(ref_info.column.expr, state);
       }

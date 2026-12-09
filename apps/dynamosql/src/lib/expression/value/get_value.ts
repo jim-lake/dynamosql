@@ -27,7 +27,7 @@ import type { SourceRow } from '../../handler_types';
 import type { MysqlValue } from '../../types/value_type';
 import type { EvaluationState, GetValueResult } from '../evaluate';
 import type { CastNode } from './cast';
-import type { AssignNode, LiteralNode } from './leaf_values';
+import type { AssignNode, BoundValueNode, LiteralNode } from './leaf_values';
 import type { AsyncOperand, CompileState, SyncGetValueResult } from './types';
 import type {
   AggrFunc,
@@ -133,6 +133,9 @@ function compileNode(expr: unknown, state: CompileState): GetValueResult {
         throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
       }
       return { kind: 'static', value: Number(expr.value) };
+    }
+    case 'bound_value': {
+      return { kind: 'static', value: (expr as BoundValueNode).value };
     }
     case 'column_ref': {
       const column = expr as ColumnRefItem;
