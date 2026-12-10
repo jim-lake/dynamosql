@@ -64,6 +64,10 @@ const ERROR_MAP: Record<string, ErrorMapEntry> = {
     code: 'ER_WINDOW_INVALID_WINDOW_FUNC_USE',
     sqlMessage: errStr`You cannot use the window function '${0}' in this context.`,
   },
+  ER_WINDOW_NO_SUCH_WINDOW: {
+    code: 'ER_WINDOW_NO_SUCH_WINDOW',
+    sqlMessage: errStr`Window name '${0}' is not defined.`,
+  },
   ER_QUERY_INTERRUPTED: {
     code: 'ER_QUERY_INTERRUPTED',
     sqlMessage: 'Query execution was interrupted',
@@ -309,6 +313,10 @@ const ERROR_MAP: Record<string, ErrorMapEntry> = {
   ER_WRONG_ARGUMENTS: {
     code: 'ER_WRONG_ARGUMENTS',
     sqlMessage: errStr`Incorrect arguments to ${0}`,
+  },
+  ER_WRONG_VALUE: {
+    code: 'ER_WRONG_VALUE',
+    sqlMessage: errStr`Incorrect ${0} value: '${1}'`,
   },
   ER_RESERVED_SYNTAX: {
     code: 'ER_RESERVED_SYNTAX',

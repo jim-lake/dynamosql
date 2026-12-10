@@ -14,6 +14,7 @@ import { SYSTEM_VARIABLE_TYPES } from '../../../constants/system_variables';
 import { SQLError } from '../../../error';
 import { getFunctionName } from '../../helpers/ast_helper';
 import { integerDigits, integerInfo } from '../../helpers/merge_types';
+import { getDecimals } from '../../helpers/sql_conversion';
 import {
   COERCIBILITY,
   getExprCoercibility,
@@ -387,6 +388,9 @@ function _exprNullable(expr: unknown, state: EvaluationState): boolean {
     case 'hex_string':
     case 'full_hex_string':
     case 'bit_string':
+    case 'date':
+    case 'time':
+    case 'timestamp':
       return false;
     case 'bound_value':
       return (expr as BoundValueNode).spec.nullable !== false;
@@ -567,6 +571,18 @@ function _exprMysqlType(
       return { type: 'NULL' };
     case 'interval':
       return { type: 'INTERVAL' };
+    case 'date':
+      return { type: 'DATE' };
+    case 'time':
+      return targetMysqlType({
+        dataType: 'TIME',
+        length: getDecimals('value' in expr ? String(expr.value) : '', 6),
+      });
+    case 'timestamp':
+      return targetMysqlType({
+        dataType: 'DATETIME',
+        length: getDecimals('value' in expr ? String(expr.value) : '', 6),
+      });
     case 'natural_string':
       return {
         type: 'VARCHAR',

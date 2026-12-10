@@ -18,7 +18,6 @@ import type { CompileState, FunctionHandler } from './types';
 import type { Function as FunctionExpr } from 'node-sql-parser/build/mysql';
 
 const DAY = 24 * 60 * 60;
-const MAX_TIME_SECONDS = 838 * 3600 + 59 * 60 + 59;
 
 interface Operand {
   expr: unknown;
@@ -260,11 +259,8 @@ function secToTimeHandler(
     [{ expr: expr.args.value[0], convert: convertNum }],
     ([seconds]) => {
       const num = seconds as number;
-      const magnitude = Math.min(Math.abs(num), MAX_TIME_SECONDS);
-      return createSQLTime({
-        time: num < 0 ? -magnitude : magnitude,
-        decimals,
-      });
+      const magnitude = Math.abs(num);
+      return createSQLTime({ time: num < 0 ? -magnitude : magnitude, decimals });
     }
   );
 }
@@ -287,9 +283,8 @@ function makeTimeHandler(
         return null;
       }
       const total = Math.abs(hours) * 3600 + minutes * 60 + secs;
-      const magnitude = Math.min(total, MAX_TIME_SECONDS);
       return createSQLTime({
-        time: hours < 0 ? -magnitude : magnitude,
+        time: hours < 0 ? -total : total,
         decimals,
       });
     }

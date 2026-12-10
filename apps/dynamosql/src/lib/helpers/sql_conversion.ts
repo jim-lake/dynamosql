@@ -1,9 +1,10 @@
 import { toBigInt } from '@/tools/safe_convert';
 
+import { SQLError } from '../../error';
 import { SQLDate } from '../types/sql_date';
 import { SQLDateTime } from '../types/sql_datetime';
 import { SQLJson } from '../types/sql_json';
-import { createSQLTime, SQLTime } from '../types/sql_time';
+import { createSQLTime, MAX_TIME_SECONDS, SQLTime } from '../types/sql_time';
 
 import type { MysqlValue } from '../types/value_type';
 
@@ -119,7 +120,7 @@ export function convertTruthValue(value: MysqlValue): number | null {
 
 const SEP = `[-^\\][!@#$%&*()_+={}\\|/\\\\<>,.:;"']+`;
 const DATE_RS = `^([0-9]{1,4})${SEP}0*([0-2]?[0-9])${SEP}0*([0-3]?[0-9])`;
-const DEC_RS = `(\\.[0-9]{1,6})?`;
+const DEC_RS = `(\\.[0-9]+)?`;
 const DIGIT_RS = `(${SEP}([0-5]?[0-9]))?`;
 const DT_RS = `${DATE_RS}(\\s+|T)([0-2]?[0-9])${DIGIT_RS}${DIGIT_RS}${DEC_RS}`;
 const DATE4_RS = `^([0-9]{4})([0-1][0-9])([0-3][0-9])`;
@@ -244,6 +245,7 @@ export interface ConvertTimeParams {
   value: MysqlValue;
   decimals?: number;
   timeZone?: string;
+  strict?: boolean;
 }
 export function convertTime(params: ConvertTimeParams): SQLTime | null {
   const value = _unwrapJsonScalar(params.value);
@@ -258,7 +260,7 @@ export function convertTime(params: ConvertTimeParams): SQLTime | null {
     const time = (value.getTime() % DAY) + value.getFraction();
     return createSQLTime({ time, decimals: value.getDecimals() });
   } else if (typeof value === 'string') {
-    let time = _stringToTime(value);
+    let time = stringToTime(value);
     if (time === undefined) {
       const result = _stringToDateTime(value);
       if (result !== undefined) {
@@ -275,16 +277,23 @@ export function convertTime(params: ConvertTimeParams): SQLTime | null {
     if (time === undefined) {
       return null;
     } else {
-      return createSQLTime({ time, decimals: decimals ?? getDecimals(value) });
+      _assertTimeInRange(time, params.strict);
+      return createSQLTime({ time, decimals: decimals ?? getDecimals(value, 6) });
     }
   } else if (typeof value === 'number') {
     const time = _numToTime(value);
-    decimals ??= getDecimals(value);
+    _assertTimeInRange(time, params.strict);
+    decimals ??= getDecimals(value, 6);
     return createSQLTime({ time, decimals });
   }
   return null;
 }
-function _stringToTime(value: string): number | undefined {
+function _assertTimeInRange(time: number, strict: boolean | undefined): void {
+  if (strict && Math.abs(roundDecimalText(time, 6)) > MAX_TIME_SECONDS) {
+    throw new SQLError({ err: 'ER_TRUNCATED_WRONG_VALUE' });
+  }
+}
+export function stringToTime(value: string): number | undefined {
   let ret;
   value = value.trim();
   let match = value.match(DAY_TIME_REGEX);

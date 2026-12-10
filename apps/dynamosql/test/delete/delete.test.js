@@ -18,4 +18,7 @@ describe('Delete', function () {
     checkChanged: true,
     verify_field_types: true,
   });
+  runTests('delete_alias.sql', path.join(__dirname, 'delete_alias.sql'), {
+    verify_field_types: true,
+  });
 });

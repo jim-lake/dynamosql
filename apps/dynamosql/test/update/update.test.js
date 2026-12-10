@@ -54,4 +54,33 @@ describe('Update', function () {
     checkChanged: true,
     verify_field_types: true,
   });
+  runTests('update_default.sql', path.join(__dirname, 'update_default.sql'), {
+    checkChanged: true,
+    verify_field_types: true,
+  });
+  runTests(
+    'update_scalar_subquery.sql',
+    path.join(__dirname, 'update_scalar_subquery.sql'),
+    { checkChanged: true, verify_field_types: true }
+  );
+  runTests(
+    'update_scalar_subquery_error.sql',
+    path.join(__dirname, 'update_scalar_subquery_error.sql'),
+    {
+      allowedErrors: 'SAME_CODE',
+      skipAffected: true,
+      checkChanged: true,
+      verify_field_types: true,
+    }
+  );
+  runTests(
+    'update_default_error.sql',
+    path.join(__dirname, 'update_default_error.sql'),
+    {
+      allowedErrors: 'SAME_CODE',
+      skipAffected: true,
+      checkChanged: true,
+      verify_field_types: true,
+    }
+  );
 });

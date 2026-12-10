@@ -30,6 +30,7 @@ import type {
   Create,
   CreateTable,
   CreateDatabase,
+  CreateSchema,
   ColumnRef,
 } from 'node-sql-parser/build/mysql';
 
@@ -41,8 +42,8 @@ type CreateIndex = Create & {
   table: { db: string | null; table: string };
 };
 
-function isCreateDatabase(ast: Create): ast is CreateDatabase {
-  return ast.keyword === 'database';
+function isCreateDatabase(ast: Create): ast is CreateDatabase | CreateSchema {
+  return ast.keyword === 'database' || ast.keyword === 'schema';
 }
 
 function isCreateTable(ast: Create): ast is CreateTable {
@@ -139,13 +140,14 @@ async function _createIndex(
   });
 }
 async function _createDatabase(
-  params: HandlerParams<CreateDatabase>
+  params: HandlerParams<CreateDatabase | CreateSchema>
 ): Promise<AffectedResult> {
   const { ast } = params;
-  if (!ast.database) {
+  const nameNode = ast.keyword === 'schema' ? ast.schema : ast.database;
+  if (!nameNode) {
     throw new SQLError('bad_database_name');
   }
-  const database = getDatabaseName(ast.database);
+  const database = getDatabaseName(nameNode);
   let collation: COLLATIONS | undefined = undefined;
   let charset: CHARSETS | undefined = undefined;
   for (const def of ast.create_definitions ?? []) {
@@ -192,10 +194,14 @@ async function _createTable(
   let table_engine: string | undefined;
   let charset: CHARSETS | undefined = undefined;
   let collation: COLLATIONS | undefined = undefined;
+  let comment: string | undefined = undefined;
   for (const opt of ast.table_options ?? []) {
     switch (opt.keyword) {
       case 'engine':
         table_engine = opt.value;
+        break;
+      case 'comment':
+        comment = unescapeLiteral(opt.value.slice(1, -1), "'");
         break;
       case 'collate':
       case 'default collate':
@@ -518,6 +524,7 @@ async function _createTable(
       is_temp,
       table_engine,
       signal,
+      comment,
     };
     await SchemaManager.createTable(opts);
   } catch (err) {
@@ -549,7 +556,13 @@ async function _createTable(
         params
       );
     } catch (err) {
-      await SchemaManager.dropTable({ dynamodb, session, database, table });
+      await SchemaManager.dropTable({
+        dynamodb,
+        session,
+        database,
+        table,
+        is_temp: false,
+      });
       throw err;
     }
   }

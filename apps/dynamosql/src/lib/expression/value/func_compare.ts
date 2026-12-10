@@ -9,6 +9,7 @@ import { jsonCompare } from '../../helpers/json_compare';
 import { convertNum, convertTruthValue } from '../../helpers/sql_conversion';
 import { SQLJson } from '../../types/sql_json';
 import { getExprCollation } from '../collation';
+import { isSelectSubquery } from '../evaluate';
 import { getExprMysqlType } from '../mysql_type';
 
 import { coerceValue } from './convert';
@@ -424,9 +425,14 @@ interface SearchItem {
   position: number;
 }
 
+interface SearchCandidate {
+  typeExpr: unknown;
+  item: GetValueResult;
+}
+
 function compileSearch(
   leftExpr: unknown,
-  itemExprs: unknown[],
+  candidates: SearchCandidate[],
   state: CompileState,
   numericAll: boolean,
   results: SearchResults
@@ -438,9 +444,8 @@ function compileSearch(
   const items: SearchItem[] = [];
   let sawNull = false;
   let isAsync = left.kind === 'async';
-  for (const [index, itemExpr] of itemExprs.entries()) {
-    const item = getValueAsync(itemExpr, state);
-    const equals = compileEquals(leftExpr, itemExpr, state, numericAll);
+  for (const [index, { typeExpr, item }] of candidates.entries()) {
+    const equals = compileEquals(leftExpr, typeExpr, state, numericAll);
     const position = index + 1;
     if (item.kind !== 'static') {
       isAsync ||= item.kind === 'async';
@@ -533,14 +538,30 @@ function inHandler(
   negate: boolean
 ): GetValueResult {
   const list: unknown = expr.right;
-  const itemExprs =
+  const listExprs: unknown[] =
     typeof list === 'object' &&
     list !== null &&
     'value' in list &&
     Array.isArray(list.value)
-      ? (list.value as unknown[])
+      ? list.value
       : [];
-  return compileSearch(expr.left, itemExprs, state, false, {
+  const lookup = listExprs[0];
+  if (
+    isSelectSubquery(lookup) &&
+    state.subqueryValues?.get(lookup)?.column?.length === 0
+  ) {
+    return { kind: 'static', value: negate ? 1 : 0 };
+  }
+  const candidates: SearchCandidate[] = isSelectSubquery(lookup)
+    ? (state.subqueryValues?.get(lookup)?.column ?? []).map((value) => ({
+        typeExpr: lookup,
+        item: { kind: 'static', value },
+      }))
+    : listExprs.map((itemExpr) => ({
+        typeExpr: itemExpr,
+        item: getValueAsync(itemExpr, state),
+      }));
+  return compileSearch(expr.left, candidates, state, false, {
     leftNull: null,
     found: () => (negate ? 0 : 1),
     missing: negate ? 1 : 0,
@@ -566,12 +587,21 @@ function fieldHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
     const family = FAMILY_BY_MYSQL_TYPE[getExprMysqlType(arg, state).type];
     return family !== undefined && NUMERIC_FAMILIES.has(family);
   });
-  return compileSearch(searchExpr, itemExprs, state, numericAll, {
-    leftNull: 0n,
-    found: (position) => BigInt(position),
-    missing: 0n,
-    missingAfterNull: 0n,
-  });
+  return compileSearch(
+    searchExpr,
+    itemExprs.map((itemExpr) => ({
+      typeExpr: itemExpr,
+      item: getValueAsync(itemExpr, state),
+    })),
+    state,
+    numericAll,
+    {
+      leftNull: 0n,
+      found: (position) => BigInt(position),
+      missing: 0n,
+      missingAfterNull: 0n,
+    }
+  );
 }
 
 function logicOperator(

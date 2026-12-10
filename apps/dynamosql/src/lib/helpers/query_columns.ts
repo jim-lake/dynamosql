@@ -79,7 +79,10 @@ export function expandStarColumns(
           ) {
             continue;
           }
-          if (!table || getSourceName(from) === table) {
+          const db = column.expr.db;
+          const dbMatches =
+            !db || (isBaseFrom(from) && !from.as && from.db === db);
+          if ((!table || getSourceName(from) === table) && dbMatches) {
             const info = tableInfoMap.get(from);
             const usingColumns =
               !table && 'using' in from ? (from as Join).using : [];

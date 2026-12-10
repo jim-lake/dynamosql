@@ -32,6 +32,7 @@ export interface EvaluationState {
   signal: AbortSignal;
   aggregates?: AggregateRegistration[];
   windows?: WindowRegistration[];
+  namedWindows?: Map<string, NonNullable<AggrFunc['over']>>;
 }
 
 export type RowFunc = (state: EvaluationState, row: SourceRow) => MysqlValue;
@@ -116,7 +117,12 @@ export function isSelectSubquery(expr: unknown): expr is SelectSubquery {
 }
 export type SubqueryValues = Map<
   SelectSubquery,
-  { value: MysqlValue; type: MysqlTypeInfo; collation: ExprResult }
+  {
+    value: MysqlValue;
+    type: MysqlTypeInfo;
+    collation: ExprResult;
+    column?: MysqlValue[];
+  }
 >;
 
 const LITERAL_ESCAPES: Record<string, string> = {

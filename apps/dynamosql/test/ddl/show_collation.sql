@@ -1,0 +1,5 @@
+SHOW COLLATION LIKE 'ascii%';
+SHOW COLLATION LIKE 'utf8mb4_bin';
+SHOW COLLATION LIKE 'utf8mb4_0900_ai_ci';
+SHOW COLLATION LIKE 'ascii_general_ci';
+SHOW COLLATION LIKE 'nomatch%';

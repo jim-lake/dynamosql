@@ -1,3 +1,4 @@
+import { roundDecimalText } from '../helpers/sql_conversion';
 import { offsetAtTime } from '../helpers/timezone';
 
 import { SQLDateTime } from './sql_datetime';
@@ -5,6 +6,7 @@ import { SQLDateTime } from './sql_datetime';
 const MINUTE = 60;
 const HOUR = MINUTE * 60;
 const DAY = 24 * HOUR;
+export const MAX_TIME_SECONDS = 838 * HOUR + 59 * MINUTE + 59;
 
 export interface SQLTimeConstructorParams {
   time: number;
@@ -21,10 +23,15 @@ export class SQLTime {
 
   constructor(params: SQLTimeConstructorParams) {
     this._decimals = params.decimals ?? 0;
-    this._time =
+    const rounded =
       params.decimals === undefined || params.time === 0
         ? params.time
-        : parseFloat(params.time.toFixed(params.decimals));
+        : roundDecimalText(params.time, params.decimals);
+    if (Math.abs(rounded) > MAX_TIME_SECONDS) {
+      this._time = Math.sign(rounded) * MAX_TIME_SECONDS;
+    } else {
+      this._time = rounded;
+    }
   }
   getType(): string {
     return 'time';

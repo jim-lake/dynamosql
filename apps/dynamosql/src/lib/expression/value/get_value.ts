@@ -2,7 +2,15 @@ import { toBigInt } from '@/tools/safe_convert';
 
 import { SQLError } from '../../../error';
 import { getFunctionName } from '../../helpers/ast_helper';
-import { convertString } from '../../helpers/sql_conversion';
+import {
+  convertDate,
+  convertDateTime,
+  convertString,
+  convertTime,
+  getDecimals,
+  stringToTime,
+} from '../../helpers/sql_conversion';
+import { MAX_TIME_SECONDS } from '../../types/sql_time';
 import { isSelectSubquery, unescapeLiteral } from '../evaluate';
 import { getExprMysqlType } from '../mysql_type/mysql_type_expression';
 
@@ -39,6 +47,7 @@ import type {
   Unary,
   Var,
 } from 'node-sql-parser/build/mysql';
+
 
 async function resolveOperands(
   operands: AsyncOperand[],
@@ -117,6 +126,43 @@ function compileNode(expr: unknown, state: CompileState): GetValueResult {
           quote
         ),
       };
+    }
+    case 'time': {
+      const text = String('value' in expr ? expr.value : '');
+      const value = convertTime({
+        value: text,
+        decimals: getDecimals(text, 6),
+      });
+      const parsed = stringToTime(text);
+      if (
+        value === null ||
+        parsed === undefined ||
+        Math.abs(parsed) > MAX_TIME_SECONDS
+      ) {
+        throw new SQLError({ err: 'ER_WRONG_VALUE', args: ['TIME', text] });
+      }
+      return { kind: 'static', value };
+    }
+    case 'date':
+    case 'timestamp': {
+      const text = String('value' in expr ? expr.value : '');
+      const { timeZone } = state.session;
+      const decimals = getDecimals(text, 6);
+      const value =
+        expr.type === 'date'
+          ? convertDate({ value: text, timeZone })
+          : convertDateTime({ value: text, decimals, timeZone });
+      const trimmed = text.trim();
+      const hasTimePart =
+        /[ T]\d/.test(trimmed) || /^\d{12}(\.\d*)?$|^\d{14}(\.\d*)?$/.test(trimmed);
+      const rejected = expr.type === 'date' ? hasTimePart : !hasTimePart;
+      if (value === null || rejected) {
+        throw new SQLError({
+          err: 'ER_WRONG_VALUE',
+          args: [expr.type.toUpperCase(), text],
+        });
+      }
+      return { kind: 'static', value };
     }
     case 'bigint': {
       const value = toBigInt('value' in expr ? expr.value : null);

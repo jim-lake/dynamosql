@@ -23,6 +23,7 @@ export type SinglePathSegment =
 
 export type PathSegment =
   | SinglePathSegment
+  | { kind: 'member_all' }
   | { kind: 'range'; from: IndexBound; to: IndexBound; is_all?: true };
 
 export const NOT_FOUND = Symbol('not_found');
@@ -200,7 +201,12 @@ export function _parsePath(
       throw new SQLError({ err: 'ER_INVALID_JSON_PATH_WILDCARD' });
     } else if (token === '.') {
       if (path.charAt(pos + 1) === '*') {
-        throw new SQLError({ err: 'ER_INVALID_JSON_PATH_WILDCARD' });
+        if (!allow_all) {
+          throw new SQLError({ err: 'ER_INVALID_JSON_PATH_WILDCARD' });
+        }
+        segment_list.push({ kind: 'member_all' });
+        pos += 2;
+        continue;
       }
       const match = /^(?:"([^"]+)"|([^.[\]"*\s]+))/.exec(path.slice(pos + 1));
       const key = match?.[1] ?? match?.[2];
@@ -278,6 +284,10 @@ export function _select(
       return [];
     }
     return _select(node[segment.key], rest, auto_wrap);
+  } else if (segment.kind === 'member_all') {
+    return _isRecord(node)
+      ? Object.values(node).flatMap((value) => _select(value, rest, auto_wrap))
+      : [];
   }
   const is_wrapped =
     auto_wrap && !(segment.kind === 'range' && segment.is_all === true);

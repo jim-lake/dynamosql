@@ -30,3 +30,18 @@ SET lc_messages = 'ja_JP';
 SELECT @@lc_messages AS lc;
 SET lc_messages = 'en_US';
 SELECT @@lc_messages AS lc;
+
+-- Restoring session defaults with DEFAULT
+SET SESSION sql_mode = 'ANSI';
+SET SESSION sql_mode = DEFAULT;
+SELECT @@SESSION.sql_mode = @@GLOBAL.sql_mode AS same_mode;
+SET @@SESSION.sql_mode = 'ANSI';
+SET @@SESSION.sql_mode = DEFAULT;
+SELECT @@SESSION.sql_mode = @@GLOBAL.sql_mode AS same_mode;
+SET SESSION sql_mode = 'STRICT_TRANS_TABLES,STRICT_ALL_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,TRADITIONAL,NO_ENGINE_SUBSTITUTION';
+SET SESSION time_zone = '+05:00';
+SET time_zone = DEFAULT;
+SELECT @@time_zone = @@GLOBAL.time_zone AS same_tz;
+SET SESSION time_zone = '+05:00';
+SET @@SESSION.time_zone = DEFAULT;
+SELECT @@time_zone = @@GLOBAL.time_zone AS same_tz;

@@ -1,4 +1,4 @@
-import { walkColumnRefs } from './ast_helper';
+import { getFunctionName, walkColumnRefs } from './ast_helper';
 import { evaluateCell } from './run_value';
 
 import type { Session } from '../../session';
@@ -13,6 +13,9 @@ import type { ColumnRefInfo } from './column_ref_helper';
 import type {
   BaseFrom,
   ColumnRef,
+  ExprList,
+  ExpressionValue,
+  ExtractFunc,
   From,
   SetList,
 } from 'node-sql-parser/build/mysql';
@@ -20,6 +23,104 @@ import type {
 export interface DuplicateSetValue {
   column: string;
   value: CellValue;
+}
+
+export type ColumnResolver = (ref: ColumnRef) => string | null;
+
+export function rewriteSetValue(
+  node: ExpressionValue | ExtractFunc,
+  resolve: ColumnResolver
+): ExpressionValue | ExtractFunc {
+  if (!('type' in node)) {
+    return node;
+  }
+  if (node.type === 'extract') {
+    const source = rewriteValue(node.args.source, resolve);
+    return { ...node, args: { ...node.args, source } };
+  }
+  return rewriteValue(node, resolve);
+}
+
+function rewriteOperand(
+  node: ExpressionValue | ExprList | ExtractFunc,
+  resolve: ColumnResolver
+): ExpressionValue | ExprList | ExtractFunc {
+  if ('type' in node && node.type === 'expr_list') {
+    return rewriteList(node, resolve);
+  }
+  return rewriteSetValue(node, resolve);
+}
+
+function rewriteList(node: ExprList, resolve: ColumnResolver): ExprList {
+  if (!node.value) {
+    return node;
+  }
+  const value = node.value.map((item) => {
+    if (!('type' in item)) {
+      return rewriteValue(item, resolve);
+    }
+    if (item.type === 'datatype') {
+      return item;
+    }
+    if (item.type === 'expr_list') {
+      return rewriteList(item, resolve);
+    }
+    return rewriteValue(item, resolve);
+  });
+  return { ...node, value };
+}
+
+function rewriteValue(
+  node: ExpressionValue,
+  resolve: ColumnResolver
+): ExpressionValue {
+  if (!('type' in node)) {
+    return node;
+  }
+  if (node.type === 'column_ref') {
+    const target = resolve(node);
+    if (target === null) {
+      return node;
+    }
+    return {
+      type: 'function',
+      name: { name: [{ type: 'default', value: 'VALUES' }] },
+      args: {
+        type: 'expr_list',
+        value: [{ type: 'column_ref', table: null, column: target }],
+      },
+    };
+  }
+  if (node.type === 'binary_expr') {
+    const left = rewriteOperand(node.left, resolve);
+    const right = rewriteOperand(node.right, resolve);
+    return { ...node, left, right };
+  }
+  if (node.type === 'unary_expr' || node.type === 'cast') {
+    return { ...node, expr: rewriteValue(node.expr, resolve) };
+  }
+  if (node.type === 'function') {
+    if (getFunctionName(node.name).toLowerCase() === 'values') {
+      return node;
+    }
+    const args = node.args ? rewriteList(node.args, resolve) : node.args;
+    return { ...node, args };
+  }
+  if (node.type === 'case') {
+    const expr = node.expr ? rewriteValue(node.expr, resolve) : null;
+    const args = node.args.map((arg) => {
+      if (arg.type === 'else') {
+        return { ...arg, result: rewriteValue(arg.result, resolve) };
+      }
+      const cond =
+        'type' in arg.cond && arg.cond.type === 'expr_list'
+          ? rewriteList(arg.cond, resolve)
+          : rewriteValue(arg.cond, resolve);
+      return { ...arg, cond, result: rewriteValue(arg.result, resolve) };
+    });
+    return { ...node, expr, args };
+  }
+  return node;
 }
 
 export function lowerKeys<T>(record: Record<string, T>): Record<string, T> {

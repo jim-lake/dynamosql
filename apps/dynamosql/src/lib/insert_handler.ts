@@ -2,6 +2,8 @@ import { logger } from '@dynamosql/shared';
 
 import { SQLError } from '../error';
 
+import { isDefaultValue } from './helpers/ast_helper';
+import { rewriteSetValue } from './helpers/duplicate_update';
 import { columnDefs } from './helpers/row_pipeline';
 import { evaluateCell } from './helpers/run_value';
 import * as SchemaManager from './schema_manager';
@@ -9,8 +11,13 @@ import * as SelectHandler from './select_handler';
 import * as TransactionManager from './transaction_manager';
 
 import type { CellRow, Engine as EngineType } from './engine';
+import type { SubqueryValues } from './expression';
 import type { HandlerParams, AffectedResult } from './handler_types';
-import type { Insert_Replace, SetList } from 'node-sql-parser/build/mysql';
+import type {
+  ColumnRef,
+  Insert_Replace,
+  SetList,
+} from 'node-sql-parser/build/mysql';
 
 interface ErrorWithDetails {
   message?: string;
@@ -77,13 +84,40 @@ async function _runInsert(
   const table =
     firstTable && 'table' in firstTable ? firstTable.table : undefined;
   let list: CellRow[];
-  const writeState = { session, signal, isWrite: true, isIgnore: is_ignore };
+  const subqueryValues: SubqueryValues = new Map();
+  for (const item of ast.set ?? []) {
+    await SelectHandler.collectScalarSubqueries(
+      item.value,
+      params,
+      subqueryValues
+    );
+  }
+  if (ast.values?.type === 'values') {
+    for (const row of ast.values.values) {
+      for (const cell of row.value) {
+        await SelectHandler.collectScalarSubqueries(
+          cell,
+          params,
+          subqueryValues
+        );
+      }
+    }
+  }
+  const writeState = {
+    session,
+    signal,
+    isWrite: true,
+    isIgnore: is_ignore,
+    subqueryValues,
+  };
 
   // Build the list of rows to insert
   if (ast.set && ast.set.length > 0) {
     const obj: CellRow = {};
     for (const item of ast.set) {
-      obj[item.column] = await evaluateCell(item.value, writeState);
+      if (!isDefaultValue(item.value)) {
+        obj[item.column] = await evaluateCell(item.value, writeState);
+      }
     }
     list = [obj];
   } else if (
@@ -116,7 +150,9 @@ async function _runInsert(
           throw new SQLError({ err: 'ER_WRONG_VALUE_COUNT_ON_ROW', args: [i] });
         }
         for (const [j, name] of ast.columns.entries()) {
-          obj[name] = await evaluateCell(row.value[j], writeState);
+          if (!isDefaultValue(row.value[j])) {
+            obj[name] = await evaluateCell(row.value[j], writeState);
+          }
         }
         list.push(obj);
       }
@@ -142,7 +178,9 @@ async function _runInsert(
         }
         const obj: CellRow = {};
         for (const [j, col] of column_list.entries()) {
-          obj[col.name] = await evaluateCell(row.value[j], writeState);
+          if (!isDefaultValue(row.value[j])) {
+            obj[col.name] = await evaluateCell(row.value[j], writeState);
+          }
         }
         list.push(obj);
       }
@@ -154,6 +192,66 @@ async function _runInsert(
     throw new SQLError('bad_table_name');
   }
   if (list.length > 0) {
+    let on_duplicate_update = ast.on_duplicate_update?.set;
+    const row_alias = ast.on_duplicate_update?.row_alias;
+    if (row_alias && on_duplicate_update) {
+      const { column_list } = await engine.getTableInfo({
+        dynamodb,
+        database: params.database,
+        table,
+        session,
+      });
+      const insert_columns = ast.set?.length
+        ? ast.set.map((item) => item.column)
+        : (ast.columns ?? column_list.map((col) => col.name));
+      const alias_columns = row_alias.columns;
+      if (alias_columns && alias_columns.length !== insert_columns.length) {
+        throw new SQLError({
+          code: 'ER_VIEW_WRONG_LIST',
+          sqlMessage:
+            'In definition of view, derived table or common table expression, SELECT list and column names list have different column counts',
+        });
+      }
+      const alias_name = row_alias.name.toLowerCase();
+      const alias_lc = (alias_columns ?? insert_columns).map((name) =>
+        name.toLowerCase()
+      );
+      const table_lc = new Set(
+        column_list.map((col) => col.name.toLowerCase())
+      );
+      function resolve(ref: ColumnRef): string | null {
+        const name = ref.column.toLowerCase();
+        if (ref.table === null) {
+          const pos = alias_lc.indexOf(name);
+          if (pos < 0) {
+            return null;
+          }
+          if (table_lc.has(name)) {
+            throw new SQLError({
+              code: 'ER_NON_UNIQ_ERROR',
+              sqlMessage: `Column '${ref.column}' in field list is ambiguous`,
+            });
+          }
+          return insert_columns[pos] ?? null;
+        }
+        if (!ref.table || ref.table.toLowerCase() !== alias_name) {
+          return null;
+        }
+        const pos = alias_lc.indexOf(name);
+        const target = insert_columns[pos] ?? null;
+        if (target === null) {
+          throw new SQLError({
+            err: 'column_not_found',
+            args: [`${ref.table}.${ref.column}`],
+          });
+        }
+        return target;
+      }
+      on_duplicate_update = on_duplicate_update.map((item) => ({
+        ...item,
+        value: rewriteSetValue(item.value, resolve),
+      }));
+    }
     const opts = {
       dynamodb,
       session,
@@ -162,7 +260,7 @@ async function _runInsert(
       table,
       list,
       duplicate_mode: duplicate_mode ?? undefined,
-      on_duplicate_update: ast.on_duplicate_update?.set,
+      on_duplicate_update,
       is_ignore,
       single_row: is_single_row,
     };

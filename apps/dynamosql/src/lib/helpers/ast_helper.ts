@@ -2,9 +2,6 @@ import type {
   AST,
   ColumnRef,
   CreateTable,
-  ExpressionValue,
-  ExtractFunc,
-  FulltextSearch,
   FunctionName,
   AggrFunc,
   Function as FunctionExpr,
@@ -18,10 +15,24 @@ export function isBaseFrom(from: From): from is BaseFrom {
   return 'table' in from && typeof from.table === 'string';
 }
 
-export function isColumnRef(
-  expr: ExpressionValue | ExtractFunc | FulltextSearch
-): expr is ColumnRef {
-  return 'type' in expr && expr.type === 'column_ref';
+export function isDefaultValue(expr: unknown): boolean {
+  return (
+    typeof expr === 'object' &&
+    expr !== null &&
+    'type' in expr &&
+    expr.type === 'origin' &&
+    'value' in expr &&
+    String(expr.value).toLowerCase() === 'default'
+  );
+}
+
+export function isColumnRef(expr: unknown): expr is ColumnRef {
+  return (
+    typeof expr === 'object' &&
+    expr !== null &&
+    'type' in expr &&
+    expr.type === 'column_ref'
+  );
 }
 
 export function isDerivedFrom(

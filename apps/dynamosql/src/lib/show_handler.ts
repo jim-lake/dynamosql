@@ -1,6 +1,10 @@
 import { userInfo } from 'node:os';
 
-import { COLLATIONS, FIELD_FLAGS } from '../constants/mysql';
+import {
+  CHARACTER_SETS_LIST,
+  COLLATIONS_LIST,
+} from '../constants/information_schema';
+import { CHARSETS, COLLATIONS, FIELD_FLAGS } from '../constants/mysql';
 import { ALL_PRIVILEGES, CLASSIC_PRIVILEGES } from '../constants/privileges';
 import { REPLICA_STATUS_COLUMNS } from '../constants/replica_status';
 import { SYSTEM_VARIABLE_TYPES } from '../constants/system_variables';
@@ -8,40 +12,38 @@ import { SQLError } from '../error';
 import GlobalSettings from '../global_settings';
 import { Types } from '../types';
 
-import { COLLATION_CHARSET_MAP, charsetName } from './helpers/charset';
+import { isBaseFrom, isColumnRef, walkColumnRefs } from './helpers/ast_helper';
+import {
+  CHARSET_DEFAULT_COLLATION_MAP,
+  COLLATION_CHARSET_MAP,
+  charsetName,
+} from './helpers/charset';
 import { collationName } from './helpers/collation';
 import { convertType } from './helpers/column_type_helper';
 import { likeToRegExp } from './helpers/like_helper';
-import { convertString } from './helpers/sql_conversion';
+import { evaluateCell } from './helpers/run_value';
+import { convertString, convertTruthValue } from './helpers/sql_conversion';
 import * as SchemaManager from './schema_manager';
 
 import type { FieldInfo } from '../types';
-import type { ColumnDef, IndexType, TableInfo } from './engine';
+import type { ColumnDef, IndexType, TableInfo, TableInfoMap } from './engine';
+import type { EvaluationState } from './expression';
 import type { HandlerParams } from './handler_types';
-import type { Show } from 'node-sql-parser/build/mysql';
+import type { ColumnRefInfo } from './helpers/column_ref_helper';
+import type {
+  BaseFrom,
+  ColumnRef,
+  From,
+  Show,
+  ShowCollationDatabases,
+} from 'node-sql-parser/build/mysql';
 
 export interface ShowResult {
   rows: (string | null)[][];
   columns: FieldInfo[];
 }
-// The parser's ShowTables type omits the runtime 'from' property.
-type ShowTablesWithFrom = Show & { from?: string };
-interface ShowVariables {
-  keyword: 'variables';
-  scope?: 'global' | 'session';
-  expr?: { right?: { value?: unknown } } | null;
-}
-interface TableRef {
-  db: string | null;
-  table: string;
-}
-interface ShowDetail {
-  keyword: string;
-  suffix?: string;
-  full?: string;
-  from?: TableRef[];
-  table?: TableRef;
-}
+type ShowExpr = ShowCollationDatabases['expr'] | undefined;
+type ShowContext = Pick<HandlerParams<Show>, 'session' | 'signal' | 'dynamodb'>;
 interface ShowIndex {
   name: string;
   unique: boolean;
@@ -51,20 +53,25 @@ interface ShowIndex {
 
 export async function query(params: HandlerParams<Show>): Promise<ShowResult> {
   const { ast, session, dynamodb } = params;
-  const detail = ast as unknown as ShowDetail;
 
-  if (ast.keyword === 'databases') {
+  if (ast.keyword === 'databases' || ast.keyword === 'schemas') {
+    const name = 'Database' + _likeSuffix(ast.expr);
     const column = Object.assign(convertType('string'), {
       table: 'SCHEMATA',
       orgTable: 'schemata',
-      name: 'Database',
-      orgName: 'Database',
+      name,
+      orgName: name,
     });
-    const list = SchemaManager.getDatabaseList();
-    const rows = list.map((item: string) => [item]);
+    const list = SchemaManager.getDatabaseList().filter(_likeFilter(ast.expr));
+    const rows = await _whereRows(
+      params,
+      ast.expr,
+      ['Database'],
+      list.map((item: string) => [item])
+    );
     return { rows, columns: [column] };
   } else if (ast.keyword === 'tables') {
-    const fromDatabase = (ast as ShowTablesWithFrom).from;
+    const fromDatabase = ast.from;
     if (fromDatabase && !SchemaManager.getDatabase(fromDatabase)) {
       throw new SQLError({ err: 'db_not_found', args: [fromDatabase] });
     }
@@ -74,29 +81,40 @@ export async function query(params: HandlerParams<Show>): Promise<ShowResult> {
     }
 
     const name = 'Tables_in_' + database;
-    const column = Object.assign(convertType('string'), {
-      db: database,
-      table: 'TABLES',
-      orgTable: 'tables',
-      name,
-      orgName: name,
-    });
-    const list = await SchemaManager.getTableList({ dynamodb, database });
-    const rows = list.sort().map((item: string) => [item]);
-    return { rows, columns: [column] };
-  } else if ((ast as { keyword: string }).keyword === 'variables') {
-    const variables = ast as unknown as ShowVariables;
-    const pattern = variables.expr?.right?.value;
-    const regex =
-      typeof pattern === 'string' ? likeToRegExp(pattern, true) : null;
-    const useSession = variables.scope !== 'global';
+    const columns = [
+      Object.assign(convertType('string'), {
+        db: database,
+        table: 'TABLES',
+        orgTable: 'tables',
+        name: name + _likeSuffix(ast.expr),
+        orgName: name,
+      }),
+    ];
+    const list = (
+      await SchemaManager.getTableList({ dynamodb, database })
+    )
+      .filter(_likeFilter(ast.expr))
+      .sort();
+    if (ast.full) {
+      columns.push(_showField('Table_type', Types.STRING, 44, 0));
+    }
+    const rows = await _whereRows(
+      params,
+      ast.expr,
+      ast.full ? [name, 'Table_type'] : [name],
+      list.map((item: string) => (ast.full ? [item, 'BASE TABLE'] : [item]))
+    );
+    return { rows, columns };
+  } else if (ast.keyword === 'variables') {
+    const useSession = ast.scope !== 'global';
     const names = Object.keys(SYSTEM_VARIABLE_TYPES)
       .map((name) => name.toLowerCase())
       .sort();
-    const rows: string[][] = [];
+    const matches = _likeFilter(ast.expr, true);
+    const rows: (string | null)[][] = [];
     for (const lower of names) {
       const name = lower.toUpperCase();
-      if (regex && !regex.test(lower)) {
+      if (!matches(lower)) {
         continue;
       }
       const val =
@@ -120,7 +138,13 @@ export async function query(params: HandlerParams<Show>): Promise<ShowResult> {
         orgName: 'Value',
       }),
     ];
-    return { rows, columns };
+    const filtered = await _whereRows(
+      params,
+      ast.expr,
+      ['Variable_name', 'Value'],
+      rows
+    );
+    return { rows: filtered, columns };
   } else if (ast.keyword === 'warnings') {
     const columns = [
       Object.assign(convertType('string'), {
@@ -174,72 +198,21 @@ export async function query(params: HandlerParams<Show>): Promise<ShowResult> {
       ],
     ];
     return { rows, columns: [column] };
-  } else if (detail.keyword === 'columns') {
-    const target = detail.from?.[0];
-    if (!target) {
+  } else if (ast.keyword === 'columns') {
+    const target = ast.from[0];
+    if (!target || !isBaseFrom(target)) {
       throw new SQLError('bad_table_name');
     }
-    const { info } = await _tableInfo(params, target);
-    const indexes = _showIndexList(info);
-    const nullable = _nullableNames(info, indexes);
-    const rows = info.column_list.map((col) => {
-      let key = '';
-      for (const index of indexes) {
-        if (index.name === 'PRIMARY' && index.column_list.includes(col.name)) {
-          key = 'PRI';
-        } else if (index.column_list[0] === col.name && key !== 'PRI') {
-          if (index.unique && index.column_list.length === 1) {
-            key = 'UNI';
-          } else {
-            key ||= 'MUL';
-          }
-        }
-      }
-      const row: (string | null)[] = [col.name, _columnType(col)];
-      if (detail.full) {
-        row.push(
-          col.collation === undefined ? null : collationName(col.collation)
-        );
-      }
-      row.push(
-        nullable.has(col.name) ? 'YES' : 'NO',
-        key,
-        _defaultText(col, session.timeZone),
-        'NULL'
-      );
-      if (detail.full) {
-        row.push('select,insert,update,references', col.comment ?? '');
-      }
-      return row;
+    const matchesLike = _likeFilter(ast.expr, true);
+    return showColumns(params, {
+      table: target,
+      full: ast.full === 'full',
+      where: ast.expr,
+      matchesName: matchesLike,
     });
-    const columns: FieldInfo[] = [
-      _showField('Field', Types.VAR_STRING, 256, FIELD_FLAGS.NOT_NULL),
-      _showField(
-        'Type',
-        Types.BLOB,
-        786420,
-        FIELD_FLAGS.NOT_NULL | FIELD_FLAGS.BLOB
-      ),
-    ];
-    if (detail.full) {
-      columns.push(_showField('Collation', Types.VAR_STRING, 128, 0));
-    }
-    columns.push(
-      _showField('Null', Types.VAR_STRING, 12, FIELD_FLAGS.NOT_NULL),
-      _showField('Key', Types.VAR_STRING, 12, FIELD_FLAGS.NOT_NULL),
-      _showField('Default', Types.BLOB, 786420, FIELD_FLAGS.BLOB),
-      _showField('Extra', Types.VAR_STRING, 160, FIELD_FLAGS.NOT_NULL)
-    );
-    if (detail.full) {
-      columns.push(
-        _showField('Privileges', Types.VAR_STRING, 320, FIELD_FLAGS.NOT_NULL),
-        _showField('Comment', Types.VAR_STRING, 4096, FIELD_FLAGS.NOT_NULL)
-      );
-    }
-    return { rows, columns };
-  } else if (detail.keyword === 'index' || detail.keyword === 'indexes') {
-    const target = detail.from?.[0];
-    if (!target) {
+  } else if (ast.keyword === 'index' || ast.keyword === 'indexes') {
+    const target = ast.from[0];
+    if (!target || !isBaseFrom(target)) {
       throw new SQLError('bad_table_name');
     }
     const { database, info } = await _tableInfo(params, target);
@@ -301,12 +274,30 @@ export async function query(params: HandlerParams<Show>): Promise<ShowResult> {
       return spec ? _showField(name, ...spec) : _stringColumn(name);
     });
     return { rows, columns };
-  } else if (detail.keyword === 'create' && detail.suffix === 'table') {
-    const target = detail.table;
-    if (!target) {
-      throw new SQLError('bad_table_name');
+  } else if (
+    ast.keyword === 'create' &&
+    (ast.suffix === 'database' || ast.suffix === 'schema')
+  ) {
+    const info = SchemaManager.getDatabase(ast.database);
+    if (!info) {
+      throw new SQLError({ err: 'db_not_found', args: [ast.database] });
     }
-    const { database, info } = await _tableInfo(params, target);
+    const charset = COLLATION_CHARSET_MAP[info.collation];
+    const isDefault =
+      charset !== CHARSETS.UTF8MB4 &&
+      info.collation === CHARSET_DEFAULT_COLLATION_MAP[charset];
+    const collate = isDefault
+      ? ''
+      : ` COLLATE ${collationName(info.collation)}`;
+    const name = info.database.replaceAll('`', '``');
+    const text = `CREATE DATABASE \`${name}\` /*!40100 DEFAULT CHARACTER SET ${charsetName(charset)}${collate} */ /*!80016 DEFAULT ENCRYPTION='N' */`;
+    const columns = [
+      _stringColumn('Database'),
+      _stringColumn('Create Database'),
+    ];
+    return { rows: [[info.database, text]], columns };
+  } else if (ast.keyword === 'create' && ast.suffix === 'table') {
+    const { database, info } = await _tableInfo(params, ast.table);
     const temp = session.getTempTable(database, info.table) !== undefined;
     const collation = info.collation;
     if (
@@ -364,18 +355,17 @@ export async function query(params: HandlerParams<Show>): Promise<ShowResult> {
     const engine =
       database.toLowerCase() === '_dynamodb' && !temp ? 'RAW' : 'MEMORY';
     const body = lines.join(',\n');
+    const commentText = info.comment
+      ? ` COMMENT='${info.comment.replaceAll('\\', '\\\\').replaceAll('\'', "''")}'`
+      : '';
     const text = [
       `CREATE ${temp ? 'TEMPORARY ' : ''}TABLE \`${info.table}\` (`,
       body,
-      `) ENGINE=${engine} DEFAULT CHARSET=${charset} COLLATE=${collationName(collation)}`,
+      `) ENGINE=${engine} DEFAULT CHARSET=${charset} COLLATE=${collationName(collation)}${commentText}`,
     ].join('\n');
     const columns = [_stringColumn('Table'), _stringColumn('Create Table')];
     return { rows: [[info.table, text]], columns };
-  } else if (
-    (ast as { keyword: string }).keyword === 'replica' &&
-    'suffix' in ast &&
-    ast.suffix === 'status'
-  ) {
+  } else if (ast.keyword === 'replica') {
     const columns = REPLICA_STATUS_COLUMNS.map((name) => {
       return Object.assign(convertType('string'), {
         table: '',
@@ -385,6 +375,79 @@ export async function query(params: HandlerParams<Show>): Promise<ShowResult> {
       });
     });
     return { rows: [], columns };
+  } else if (ast.keyword === 'character' || ast.keyword === 'charset') {
+    const matches = _likeFilter(ast.expr);
+    const list = CHARACTER_SETS_LIST.filter((item) =>
+      matches(item.character_set_name)
+    );
+    const columns = [
+      _stringColumn('Charset'),
+      _stringColumn('Description'),
+      _stringColumn('Default collation'),
+      Object.assign(convertType({ mysqlType: 'INT' }), {
+        table: '',
+        orgTable: '',
+        name: 'Maxlen',
+        orgName: 'Maxlen',
+      }),
+    ];
+    const rows = await _whereRows(
+      params,
+      ast.expr,
+      ['Charset', 'Description', 'Default collation', 'Maxlen'],
+      list.map((item) => [
+        item.character_set_name,
+        item.description,
+        item.default_collate_name,
+        String(item.maxlen),
+      ])
+    );
+    return { rows, columns };
+  } else if (ast.keyword === 'collation') {
+    const matches = _likeFilter(ast.expr);
+    const list = COLLATIONS_LIST.filter((item) => matches(item.collation_name));
+    const columns = [
+      _stringColumn('Collation'),
+      _stringColumn('Charset'),
+      Object.assign(convertType({ mysqlType: 'BIGINT' }), {
+        table: '',
+        orgTable: '',
+        name: 'Id',
+        orgName: 'Id',
+      }),
+      _stringColumn('Default'),
+      _stringColumn('Compiled'),
+      Object.assign(convertType({ mysqlType: 'INT' }), {
+        table: '',
+        orgTable: '',
+        name: 'Sortlen',
+        orgName: 'Sortlen',
+      }),
+      _showField('Pad_attribute', Types.STRING, 144, 0),
+    ];
+    const rows = await _whereRows(
+      params,
+      ast.expr,
+      [
+        'Collation',
+        'Charset',
+        'Id',
+        'Default',
+        'Compiled',
+        'Sortlen',
+        'Pad_attribute',
+      ],
+      list.map((item) => [
+        item.collation_name,
+        item.character_set_name,
+        String(item.id),
+        item.is_default,
+        item.is_compiled,
+        String(item.sortlen),
+        item.pad_attribute,
+      ])
+    );
+    return { rows, columns };
   } else if (
     'suffix' in ast &&
     (ast.suffix === 'logs' || ast.suffix === 'status')
@@ -393,6 +456,190 @@ export async function query(params: HandlerParams<Show>): Promise<ShowResult> {
   } else {
     throw new SQLError('unsupported');
   }
+}
+
+export async function showColumns(
+  params: ShowContext,
+  options: {
+    table: BaseFrom;
+    full: boolean;
+    where: ShowExpr;
+    matchesName: (name: string) => boolean;
+  }
+): Promise<ShowResult> {
+  const { session } = params;
+  const { full } = options;
+  const { database, info } = await _tableInfo(params, options.table);
+  const temp = session.getTempTable(database, info.table) !== undefined;
+  const indexes = _showIndexList(info);
+  const nullable = _nullableNames(info, indexes);
+  const selected = info.column_list.filter((col) =>
+    options.matchesName(col.name)
+  );
+  const rawRows = selected.map((col) => {
+    let key = '';
+    for (const index of indexes) {
+      if (index.name === 'PRIMARY' && index.column_list.includes(col.name)) {
+        key = 'PRI';
+      } else if (index.column_list[0] === col.name && key !== 'PRI') {
+        if (index.unique && index.column_list.length === 1) {
+          key = 'UNI';
+        } else {
+          key ||= 'MUL';
+        }
+      }
+    }
+    const row: (string | null)[] = [col.name, _columnType(col)];
+    if (full) {
+      row.push(
+        col.collation === undefined ? null : collationName(col.collation)
+      );
+    }
+    row.push(
+      nullable.has(col.name) ? 'YES' : 'NO',
+      key,
+      _defaultText(col, session.timeZone),
+      temp ? 'NULL' : ''
+    );
+    if (full) {
+      row.push('select,insert,update,references', col.comment ?? '');
+    }
+    return row;
+  });
+  const columns: FieldInfo[] = [
+    _showField('Field', Types.VAR_STRING, 256, FIELD_FLAGS.NOT_NULL),
+    _showField(
+      'Type',
+      Types.BLOB,
+      786420,
+      FIELD_FLAGS.NOT_NULL | FIELD_FLAGS.BLOB
+    ),
+  ];
+  if (full) {
+    columns.push(_showField('Collation', Types.VAR_STRING, 128, 0));
+  }
+  columns.push(
+    _showField('Null', Types.VAR_STRING, 12, FIELD_FLAGS.NOT_NULL),
+    _showField(
+      'Key',
+      temp ? Types.VAR_STRING : Types.STRING,
+      12,
+      FIELD_FLAGS.NOT_NULL
+    ),
+    _showField('Default', Types.BLOB, 786420, FIELD_FLAGS.BLOB),
+    _showField('Extra', Types.VAR_STRING, 160, FIELD_FLAGS.NOT_NULL)
+  );
+  if (full) {
+    columns.push(
+      _showField('Privileges', Types.VAR_STRING, 320, FIELD_FLAGS.NOT_NULL),
+      _showField(
+        'Comment',
+        temp ? Types.VAR_STRING : Types.BLOB,
+        temp ? 1024 : 24576,
+        FIELD_FLAGS.NOT_NULL | (temp ? 0 : FIELD_FLAGS.BLOB)
+      )
+    );
+  }
+  const rows = await _whereRows(
+    params,
+    options.where,
+    [
+      'Field',
+      'Type',
+      ...(full ? ['Collation'] : []),
+      'Null',
+      'Key',
+      'Default',
+      'Extra',
+      ...(full ? ['Privileges', 'Comment'] : []),
+    ],
+    rawRows
+  );
+  return { rows, columns };
+}
+
+function _likePattern(expr: ShowExpr): string | null {
+  if (!expr || 'type' in expr || expr.op !== 'LIKE') {
+    return null;
+  }
+  const { right } = expr;
+  return 'value' in right && typeof right.value === 'string'
+    ? right.value
+    : null;
+}
+
+async function _whereRows(
+  params: ShowContext,
+  expr: ShowExpr,
+  names: string[],
+  rows: (string | null)[][]
+): Promise<(string | null)[][]> {
+  if (!expr || !('type' in expr)) {
+    return rows;
+  }
+  const from: From = { db: null, table: '', as: null };
+  const lowerNames = names.map((name) => name.toLowerCase());
+  const tableInfoMap: TableInfoMap = new Map([
+    [
+      from,
+      {
+        isCaseSensitive: false,
+        is_open: true,
+        columns: names.map((name) => ({
+          name,
+          name_lc: name.toLowerCase(),
+          mysqlType: 'VARCHAR' as const,
+        })),
+      },
+    ],
+  ]);
+  const columnRefMap = new Map<ColumnRef, ColumnRefInfo>();
+  walkColumnRefs(expr, (node) => {
+    if (!isColumnRef(node)) {
+      return;
+    }
+    const column = String(node.column);
+    if (!lowerNames.includes(column.toLowerCase())) {
+      throw new SQLError({ err: 'column_not_found', args: [column] });
+    }
+    columnRefMap.set(node, { from });
+  });
+  const state: EvaluationState = {
+    session: params.session,
+    signal: params.signal,
+    columnRefMap,
+    tableInfoMap,
+  };
+  const kept: (string | null)[][] = [];
+  for (const row of rows) {
+    const values = Object.fromEntries(
+      lowerNames.map((name, i) => [name, row[i] ?? null])
+    );
+    const value = await evaluateCell(expr, state, {
+      source: new Map([[from, values]]),
+      group: null,
+      result: null,
+    });
+    if (convertTruthValue(value) === 1) {
+      kept.push(row);
+    }
+  }
+  return kept;
+}
+
+function _likeSuffix(expr: ShowExpr): string {
+  const pattern = _likePattern(expr);
+  return pattern === null ? '' : ` (${pattern})`;
+}
+
+function _likeFilter(
+  expr: ShowExpr,
+  caseInsensitive = false
+): (item: string) => boolean {
+  const pattern = _likePattern(expr);
+  const regex =
+    pattern === null ? null : likeToRegExp(pattern, caseInsensitive);
+  return (item) => !regex || regex.test(item);
 }
 
 function _stringColumn(name: string): FieldInfo {
@@ -428,8 +675,8 @@ function _showField(
 }
 
 async function _tableInfo(
-  params: HandlerParams<Show>,
-  target: TableRef
+  params: ShowContext,
+  target: { db: string | null; table: string }
 ): Promise<{ database: string; info: TableInfo }> {
   const { session, dynamodb } = params;
   const database = target.db ?? session.getCurrentDatabase();

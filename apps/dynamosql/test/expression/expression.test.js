@@ -19,6 +19,16 @@ describe('Expression', function () {
     allowedErrors: 'SAME_CODE',
     verify_field_types: true,
   });
+  runTests(
+    'temporal_literal.sql',
+    path.join(__dirname, 'temporal_literal.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'temporal_literal_error.sql',
+    path.join(__dirname, 'temporal_literal_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
   runTests('interval.sql', path.join(__dirname, 'interval.sql'), {
     verify_field_types: true,
   });
@@ -91,6 +101,14 @@ describe('Expression', function () {
     path.join(__dirname, 'cast_round_error.sql'),
     { allowedErrors: 'SAME_CODE', verify_field_types: true }
   );
+  runTests('temporal_round.sql', path.join(__dirname, 'temporal_round.sql'), {
+    verify_field_types: true,
+  });
+  runTests(
+    'temporal_round_error.sql',
+    path.join(__dirname, 'temporal_round_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
   runTests('datetime.sql', path.join(__dirname, 'datetime.sql'), {
     verify_field_types: true,
   });
@@ -105,6 +123,14 @@ describe('Expression', function () {
     allowedErrors: 'SAME_CODE',
     verify_field_types: true,
   });
+  runTests('select_into.sql', path.join(__dirname, 'select_into.sql'), {
+    verify_field_types: true,
+  });
+  runTests(
+    'select_into_error.sql',
+    path.join(__dirname, 'select_into_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
   runTests(
     'user_variable_collation.sql',
     path.join(__dirname, 'user_variable_collation.sql'),
@@ -124,6 +150,22 @@ describe('Expression', function () {
   runTests('like_column.sql', path.join(__dirname, 'like_column.sql'), {
     verify_field_types: true,
   });
+  runTests('like_escape.sql', path.join(__dirname, 'like_escape.sql'), {
+    verify_field_types: true,
+  });
+  runTests(
+    'like_escape_error.sql',
+    path.join(__dirname, 'like_escape_error.sql'),
+    { allowedErrors: 'SAME_CODE' }
+  );
+  runTests('tuple_compare.sql', path.join(__dirname, 'tuple_compare.sql'), {
+    verify_field_types: true,
+  });
+  runTests(
+    'tuple_compare_error.sql',
+    path.join(__dirname, 'tuple_compare_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
   runTests('null_handling.sql', path.join(__dirname, 'null_handling.sql'), {
     verify_field_types: true,
   });
@@ -963,6 +1005,9 @@ describe('Expression', function () {
     path.join(__dirname, 'comparison_compile_types.sql'),
     { verify_field_types: true }
   );
+  runTests('between.sql', path.join(__dirname, 'between.sql'), {
+    verify_field_types: true,
+  });
   runTests('leaf_values.sql', path.join(__dirname, 'leaf_values.sql'), {
     verify_field_types: true,
   });

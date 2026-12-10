@@ -186,7 +186,7 @@ export async function createTable(params: CreateTableParams): Promise<void> {
     throw new SQLError({ err: 'db_not_found', args: [database] });
   } else if (
     session.getTempTable(database_lc, table_lc) ||
-    schema?.tables.has(table_lc)
+    (!is_temp && schema?.tables.has(table_lc))
   ) {
     throw new SQLError({ err: 'table_exists', args: [table] });
   } else if (is_temp) {
@@ -217,9 +217,10 @@ interface DropTableParams {
   table: string;
   dynamodb: DynamoDBClient;
   signal?: AbortSignal;
+  is_temp: boolean;
 }
 export async function dropTable(params: DropTableParams): Promise<void> {
-  const { session, database, table } = params;
+  const { session, database, table, is_temp } = params;
   const database_lc = database.toLowerCase();
   const table_lc = table.toLowerCase();
   const schema = g_schemaMap.get(database_lc);
@@ -227,6 +228,8 @@ export async function dropTable(params: DropTableParams): Promise<void> {
     database_lc && table_lc && session.getTempTable(database_lc, table_lc);
   if (temp_table) {
     session.deleteTempTable(database_lc, table_lc);
+  } else if (is_temp) {
+    throw new SQLError('resource_not_found');
   } else if (database_lc === '_dynamodb') {
     const engine = Engine.getEngineByName('raw');
     await engine.dropTable(params);

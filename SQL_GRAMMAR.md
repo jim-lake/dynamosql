@@ -1,11 +1,11 @@
 # SQL grammar support
 
-Every SQL syntax form that MySQL 8.4 documents, with the DynamoSQL status of each form. Forms are listed whether or not node-sql-parser accepts them. Functions and operator semantics are in `FUNCTIONS.md`. Engine-specific behavior is in `RAW_ENGINE.md` and `apps/dynamosql/docs/MYSQL_GAPS.md`.
+Every SQL syntax form that MySQL 8.4 documents, with the DynamoSQL status of each form. Functions and operator semantics are in `FUNCTIONS.md`. Engine-specific behavior is in `RAW_ENGINE.md` and `apps/dynamosql/docs/MYSQL_GAPS.md`.
 
 How each row is marked:
 
 - ✅ A test in `apps/dynamosql/test/` runs the form on DynamoSQL and MySQL, and the results match. The notes name the test file.
-- ❌ No test covers the form. An untested form counts as unsupported, even when a probe runs it without error. Where a probe returned a wrong result or ignored a clause, the notes say so.
+- ❌ No test covers the form. An untested form counts as unsupported, even when a probe runs it without error.
 
 Source: MySQL 8.4 Reference Manual, chapter 15 (SQL statements), chapter 11 (language structure), and chapter 13 (data types).
 
@@ -22,11 +22,11 @@ Source: MySQL 8.4 Reference Manual, chapter 15 (SQL statements), chapter 11 (lan
 | `SELECT DISTINCTROW`                                      |    ❌     |                                                                             |
 | `HIGH_PRIORITY` modifier                                  |    ❌     |                                                                             |
 | `STRAIGHT_JOIN` modifier                                  |    ❌     |                                                                             |
-| `SQL_SMALL_RESULT`, `SQL_BIG_RESULT`, `SQL_BUFFER_RESULT` |    ❌     | Accepted and ignored.                                                       |
-| `SQL_NO_CACHE` (deprecated, no effect)                    |    ❌     | Accepted and ignored.                                                       |
-| `SQL_CALC_FOUND_ROWS` (deprecated)                        |    ❌     | Accepted and ignored. `FOUND_ROWS()` is not implemented.                    |
-| Several modifiers in one `SELECT`                         |    ❌     | Depends on modifiers that are accepted and ignored.                         |
-| Optimizer hints `SELECT /*+ ... */`                       |    ❌     | Accepted and ignored. Not tested.                                           |
+| `SQL_SMALL_RESULT`, `SQL_BIG_RESULT`, `SQL_BUFFER_RESULT` |    ❌     | |
+| `SQL_NO_CACHE` (deprecated, no effect)                    |    ❌     | |
+| `SQL_CALC_FOUND_ROWS` (deprecated)                        |    ❌     | |
+| Several modifiers in one `SELECT`                         |    ❌     | |
+| Optimizer hints `SELECT /*+ ... */`                       |    ❌     | |
 | `EXPLAIN SELECT`                                          |    ❌     | See DESCRIBE and EXPLAIN.                                                   |
 
 ### Select list and aliases
@@ -35,7 +35,7 @@ Source: MySQL 8.4 Reference Manual, chapter 15 (SQL statements), chapter 11 (lan
 | :------------------------------------------------ | :-------: | ---------------------------------------------------- |
 | `SELECT *`                                        |    ✅     | `select/select.sql`                                  |
 | `SELECT t.*`                                      |    ✅     | `join/join.sql`                                      |
-| `db.t.*` qualified star                           |    ❌     |                                                      |
+| `db.t.*` qualified star                           |    ✅     | `select/qualified_star.sql`                          |
 | Expression in select list                         |    ✅     | `select/alias.sql`                                   |
 | `SELECT *` followed by expressions (`*, expr AS a`) |    ✅     | `select/select_star_mixed.sql`                       |
 | `SELECT t.*` mixed with expressions               |    ✅     | `select/select_star_mixed.sql`                       |
@@ -44,13 +44,13 @@ Source: MySQL 8.4 Reference Manual, chapter 15 (SQL statements), chapter 11 (lan
 | Backtick-quoted alias                             |    ✅     | `select/alias.sql`                                   |
 | Single-quoted or string alias (`expr AS 'alias'`) |    ❌     |                                                      |
 | User variable in select list (`@var`)             |    ✅     | `expression/variables.sql`                           |
-| Scalar subquery in select list                    |    ❌     | `ER_NO: Unsupport sql feature.` See `MYSQL_GAPS.md`. |
+| Scalar subquery in select list                    |    ✅     | `select/select_list_subquery.sql`, `select/select_list_subquery_error.sql`. Independent subqueries. |
 
 ### INTO clause
 
 | Feature                                                 | Supported | Notes                                                                  |
 | :------------------------------------------------------ | :-------: | ---------------------------------------------------------------------- |
-| `INTO @var [, @var] ...`                                |    ❌     | Silently ignored. A probe of `SELECT 1 AS a INTO @x` returned the row. |
+| `INTO @var [, @var] ...`                                |    ✅     | `expression/select_into.sql`, `expression/select_into_error.sql` (`ER_TOO_MANY_ROWS`, `ER_WRONG_NUMBER_OF_COLUMNS_IN_SELECT`). |
 | `INTO OUTFILE 'file' [CHARACTER SET cs] EXPORT_OPTIONS` |    ❌     |                                                                        |
 | `INTO DUMPFILE 'file'`                                  |    ❌     |                                                                        |
 | `EXPORT_OPTIONS`: `FIELDS`/`COLUMNS` `TERMINATED BY`    |    ❌     |                                                                        |
@@ -73,7 +73,7 @@ Source: MySQL 8.4 Reference Manual, chapter 15 (SQL statements), chapter 11 (lan
 | Index hint `IGNORE INDEX`, `IGNORE KEY`                                        |    ❌     |                                                                 |
 | Index hint `FORCE INDEX`, `FORCE KEY`                                          |    ❌     |                                                                 |
 | Several index hints on one table                                               |    ❌     |                                                                 |
-| Parenthesized table reference group `( table_references )`                     |    ❌     | `join/syntax.sql` covers `(t alias)` alone and before a `JOIN`. |
+| Parenthesized table reference group `( table_references )`                     |    ❌     | |
 | ODBC escape `{ OJ table_reference join_type ... }`                             |    ❌     |                                                                 |
 
 ### Joins
@@ -87,9 +87,9 @@ Source: MySQL 8.4 Reference Manual, chapter 15 (SQL statements), chapter 11 (lan
 | `INNER JOIN ... USING (...)`                                   |    ✅     | `join/join_using.sql`                                          |
 | `LEFT [OUTER] JOIN ... ON`                                     |    ✅     | `join/join.sql`                                                |
 | `LEFT [OUTER] JOIN ... USING (...)`                            |    ✅     | `join/join_using.sql`                                          |
-| `RIGHT [OUTER] JOIN ... ON`                                    |    ❌     | Silently wrong. A probe returned fewer rows than MySQL.        |
+| `RIGHT [OUTER] JOIN ... ON`                                    |    ❌     | |
 | `RIGHT [OUTER] JOIN ... USING (...)`                           |    ❌     |                                                                |
-| `CROSS JOIN ... ON` or `... USING` (with `CROSS JOIN` keyword) |    ❌     | `join/syntax.sql` covers the `ON` form. `USING` is not tested. |
+| `CROSS JOIN ... ON` or `... USING` (with `CROSS JOIN` keyword) |    ❌     | |
 | `NATURAL [INNER] JOIN`                                         |    ✅     | `join/join_using.sql`                                          |
 | `NATURAL LEFT [OUTER] JOIN`                                    |    ✅     | `join/join_using.sql`                                          |
 | `NATURAL RIGHT [OUTER] JOIN`                                   |    ❌     |                                                                |
@@ -100,7 +100,7 @@ Source: MySQL 8.4 Reference Manual, chapter 15 (SQL statements), chapter 11 (lan
 | Self join with aliases                                         |    ✅     | `join/join_using.sql`                                          |
 | Join with a derived table                                      |    ✅     | `select/derived_table.sql`                                     |
 | Join ON with a subquery                                        |    ❌     |                                                                |
-| Join with a `LATERAL` derived table (any join type)            |    ✅     | `join/lateral.sql` (qualified outer references only)           |
+| Join with a `LATERAL` derived table (any join type)            |    ✅     | `join/lateral.sql`, with qualified outer references. |
 
 ### Derived tables and LATERAL
 
@@ -112,7 +112,7 @@ Source: MySQL 8.4 Reference Manual, chapter 15 (SQL statements), chapter 11 (lan
 | Derived table from `SELECT` with no `FROM`                   |    ✅     | `select/derived_table.sql` (`SELECT 1 AS id`) |
 | Derived table with column alias list `(SELECT ...) s (a, b)` |    ❌     |                                               |
 | `LATERAL (SELECT ...) alias`                                 |    ✅     | `join/lateral.sql` (qualified outer refs)     |
-| `JSON_TABLE(...) AS alias` in `FROM`                         |    ✅     | `select/json_table.sql` (non-correlated only) |
+| `JSON_TABLE(...) AS alias` in `FROM`                         |    ✅     | `select/json_table.sql`. Independent `JSON_TABLE` sources. |
 | `FROM (TABLE t)` or `FROM (VALUES ROW(...))`                 |    ❌     |                                               |
 
 ### WHERE
@@ -127,19 +127,19 @@ Source: MySQL 8.4 Reference Manual, chapter 15 (SQL statements), chapter 11 (lan
 | NULL-safe equal `<=>`                                      |    ✅     | `select/operators.sql`                                              |
 | `IN (value_list)`                                          |    ✅     | `select/collation_raw.sql`                                          |
 | `NOT IN (value_list)`                                      |    ✅     | `expression/operators.sql`                                          |
-| `IN (subquery)` and `NOT IN (subquery)`                    |    ❌     | `ER_NO: Unsupport sql feature.` See Subqueries.                     |
+| `IN (subquery)` and `NOT IN (subquery)`                    |    ✅     | `select/in_subquery.sql`, `select/in_subquery_error.sql`.            |
 | `BETWEEN ... AND ...`                                      |    ✅     | `select/having.sql`                                                 |
 | `NOT BETWEEN ... AND ...`                                  |    ✅     | `expression/operator_control_flow.sql`                              |
 | `LIKE` pattern                                             |    ✅     | `select/operators.sql`                                              |
 | `LIKE` with a column or expression pattern                 |    ✅     | `expression/like_column.sql`                                        |
 | `NOT LIKE` pattern                                         |    ✅     | `expression/operators.sql`                                          |
-| `LIKE ... ESCAPE 'c'`                                      |    ❌     |                                                                     |
+| `LIKE ... ESCAPE 'c'` | ✅ | `expression/like_escape.sql` |
 | `REGEXP` / `RLIKE` / `NOT REGEXP`                          |    ❌     | See `FUNCTIONS.md`.                                                 |
 | `SOUNDS LIKE`                                              |    ❌     |                                                                     |
 | `MEMBER OF (json_array)`                                   |    ✅     | `expression/function_json_member_of.sql`                            |
-| `MATCH (cols) AGAINST (expr [modifier])`                   |    ❌     | All four search modes (natural, boolean, query expansion) untested. |
+| `MATCH (cols) AGAINST (expr [modifier])`                   |    ❌     | |
 | `CASE` expression in `WHERE`                               |    ✅     | `expression/case.sql`                                               |
-| Row constructor comparison `(a, b) = (c, d)`               |    ❌     |                                                                     |
+| Row constructor comparison `(a, b) = (c, d)`               |    ✅     | `expression/tuple_compare.sql`, `expression/tuple_compare_error.sql` |
 | Row comparison with a row subquery `(a, b) = (SELECT ...)` |    ❌     |                                                                     |
 | Placeholder `?`                                            |    ❌     |                                                                     |
 
@@ -148,7 +148,7 @@ Source: MySQL 8.4 Reference Manual, chapter 15 (SQL statements), chapter 11 (lan
 | Feature                                                                                                | Supported | Notes                                                                                                                                          |
 | :----------------------------------------------------------------------------------------------------- | :-------: | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GROUP BY` column, expression, or position                                                             |    ✅     | `select/group.sql`                                                                                                                             |
-| `GROUP BY` select-list alias                                                                           |    ❌     | Resolves to a table column instead of the alias. See `MYSQL_GAPS.md`.                                                                          |
+| `GROUP BY` select-list alias                                                                           |    ✅     | `select/group_alias.sql`, `select/group_alias_error.sql`                                                                                       |
 | `GROUP BY ... WITH ROLLUP`                                                                             |    ❌     |                                                                                                                                                |
 | `GROUP BY ROLLUP (...)` function form                                                                  |    ❌     |                                                                                                                                                |
 | `HAVING` with an aggregate                                                                             |    ✅     | `select/having.sql`                                                                                                                            |
@@ -156,11 +156,11 @@ Source: MySQL 8.4 Reference Manual, chapter 15 (SQL statements), chapter 11 (lan
 | `HAVING` without `GROUP BY`                                                                            |    ✅     | `select/having.sql`                                                                                                                            |
 | `HAVING` with a scalar subquery                                                                        |    ✅     | `select/having.sql`                                                                                                                            |
 | Aggregate functions, `COUNT(DISTINCT ...)`                                                             |    ✅     | `select/aggregate.sql`, `select/having.sql`                                                                                                    |
-| `WINDOW name AS (window_spec)` clause                                                                  |    ❌     |                                                                                                                                                |
-| `OVER ()` on an aggregate function (`SUM`, `COUNT`, `AVG`, `MIN`, `MAX`)                               |    ✅     | `select/window.sql`, `select/window_error.sql`. Only the empty spec; `PARTITION BY`, `ORDER BY`, and frames are rejected.                      |
-| `OVER window_name` on a function                                                                       |    ❌     |                                                                                                                                                |
-| `PARTITION BY` inside a window spec                                                                    |    ❌     |                                                                                                                                                |
-| `ORDER BY` inside a window spec                                                                        |    ❌     |                                                                                                                                                |
+| `WINDOW name AS (window_spec)` clause                                                                  |    ✅     | `select/window_named.sql`, `select/window_named_error.sql`|
+| `OVER ()` on an aggregate function (`SUM`, `COUNT`, `AVG`, `MIN`, `MAX`)                               |    ✅     | `select/window.sql`, `select/window_error.sql` |
+| `OVER window_name` on a function                                                                       |    ✅     | `select/window_named.sql`, `select/window_named_error.sql` |
+| `PARTITION BY` inside a window spec                                                                    |    ✅     | `select/window_named.sql`, `select/window_value.sql`.                                                                                          |
+| `ORDER BY` inside a window spec                                                                        |    ✅     | `select/window_named.sql`, `select/window_value.sql`.                                                                                          |
 | Frame clause `ROWS` / `RANGE` with `BETWEEN ... AND ...`                                               |    ❌     |                                                                                                                                                |
 | Frame bounds `UNBOUNDED PRECEDING`, `N PRECEDING`, `CURRENT ROW`, `N FOLLOWING`, `UNBOUNDED FOLLOWING` |    ❌     |                                                                                                                                                |
 | Window functions (`ROW_NUMBER`, `LAG`, `LEAD`, and others)                                             |    ✅     | `ROW_NUMBER`, `RANK`, `DENSE_RANK`, `PERCENT_RANK`, `CUME_DIST`, `NTILE`, `LAG`, and `LEAD` are listed in `FUNCTIONS.md`. `OVER ()` on `SUM`, `COUNT`, `MIN`, `MAX` is supported. |
@@ -186,12 +186,12 @@ Source: MySQL 8.4 Reference Manual, chapter 15 (SQL statements), chapter 11 (lan
 
 | Feature                            | Supported | Notes                                               |
 | :--------------------------------- | :-------: | --------------------------------------------------- |
-| `FOR UPDATE`                       |    ❌     | Accepted and ignored. No lock is taken. Not tested. |
+| `FOR UPDATE`                       |    ❌     | |
 | `FOR UPDATE OF tbl`                |    ❌     |                                                     |
 | `FOR SHARE` and `FOR SHARE OF tbl` |    ❌     |                                                     |
-| `LOCK IN SHARE MODE`               |    ❌     | Accepted and ignored. No lock is taken. Not tested. |
+| `LOCK IN SHARE MODE`               |    ❌     | |
 | `NOWAIT`                           |    ❌     |                                                     |
-| `SKIP LOCKED`                      |    ❌     | Accepted and ignored. No lock is taken. Not tested. |
+| `SKIP LOCKED`                      |    ❌     | |
 
 ### Set operators
 
@@ -201,14 +201,15 @@ Source: MySQL 8.4 Reference Manual, chapter 15 (SQL statements), chapter 11 (lan
 | `UNION ALL`                                                               |    ✅     | `select/union.sql`                                                                |
 | `INTERSECT [ALL \| DISTINCT]`                                             |    ❌     |                                                                                   |
 | `EXCEPT [ALL \| DISTINCT]`                                                |    ❌     |                                                                                   |
-| Parenthesized query term `( query_expression [ORDER BY] [LIMIT] [INTO] )` |    ✅     | `select/union.sql`. `INTO` is not supported. A nested parenthesized union fails to parse, see `PARSER_TODO.md`. |
+| Parenthesized query term `( query_expression [ORDER BY] [LIMIT] )` |    ✅     | `select/union.sql` |
+| Parenthesized query term with `INTO` | ❌ | |
 | `ORDER BY` or `LIMIT` after a set operator                                |    ✅     | `select/union.sql`. `ORDER BY` takes result column names or positions. |
 
 ### Common table expressions
 
 | Feature                                                   | Supported | Notes       |
 | :-------------------------------------------------------- | :-------: | ----------- |
-| `WITH cte AS (SELECT ...) SELECT ...`                     |    ❌     | Not tested. |
+| `WITH cte AS (SELECT ...) SELECT ...`                     |    ❌     | |
 | `WITH cte (col_list) AS (...)`                            |    ❌     |             |
 | `WITH cte1 AS (...), cte2 AS (...)` (several)             |    ❌     |             |
 | `WITH RECURSIVE`                                          |    ❌     |             |
@@ -229,10 +230,10 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | Subquery returning more than one row (error)                                                 |    ✅     | `select/subquery_error.sql`. Error `ER_SUBQUERY_NO_1_ROW`. |
 | Independent scalar subquery as the whole `WHERE` condition                                   |    ❌     |                                                            |
 | Independent scalar subquery in `ORDER BY` or `GROUP BY`                                      |    ❌     |                                                            |
-| Independent scalar subquery in `INSERT ... VALUES`                                           |    ❌     |                                                            |
-| Independent scalar subquery in `UPDATE ... SET`                                              |    ❌     |                                                            |
-| Independent scalar subquery in select list                                                   |    ❌     | `ER_NO: Unsupport sql feature.` See `MYSQL_GAPS.md`.       |
-| Column subquery, `expr [NOT] IN (SELECT ...)`                                                |    ❌     | `ER_NO: Unsupport sql feature.` See `MYSQL_GAPS.md`.       |
+| Independent scalar subquery in `INSERT ... VALUES`                                           |    ✅     | `insert/insert_scalar_subquery.sql`, `insert/insert_scalar_subquery_error.sql`. Error `ER_SUBQUERY_NO_1_ROW`. |
+| Independent scalar subquery in `UPDATE ... SET`                                              |    ✅     | `update/update_scalar_subquery.sql`, `update/update_scalar_subquery_error.sql` |
+| Independent scalar subquery in select list                                                   |    ✅     | `select/select_list_subquery.sql`, `select/select_list_subquery_error.sql`. Error `ER_SUBQUERY_NO_1_ROW`. |
+| Column subquery, `expr [NOT] IN (SELECT ...)`                                                |    ✅     | `select/in_subquery.sql`, `select/in_subquery_error.sql`.  |
 | Row subquery, `(a, b) [NOT] IN (SELECT ...)`                                                 |    ❌     |                                                            |
 | Row subquery, `(a, b) = (SELECT ...)`, `ROW(a, b) = (SELECT ...)`, `(a, b) <=> (SELECT ...)` |    ❌     |                                                            |
 | `EXISTS (SELECT ...)`                                                                        |    ✅     | `select/subquery.sql`                                      |
@@ -240,9 +241,9 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | `expr op ANY (SELECT ...)` and `expr op SOME (SELECT ...)`                                   |    ❌     |                                                            |
 | `expr op ALL (SELECT ...)`                                                                   |    ❌     |                                                            |
 | `expr = ANY (TABLE t)`, `expr = ALL (VALUES ROW(...))` forms                                 |    ❌     |                                                            |
-| Dependent (correlated) scalar subquery in `WHERE`                                            |    ❌     | Fails with `ER_NO_SUCH_TABLE`. See `MYSQL_GAPS.md`.        |
+| Dependent (correlated) scalar subquery in `WHERE`                                            |    ❌     | |
 | Dependent (correlated) subquery in select list                                               |    ❌     |                                                            |
-| Dependent (correlated) `EXISTS` subquery                                                     |    ❌     | See `MYSQL_GAPS.md`.                                       |
+| Dependent (correlated) `EXISTS` subquery                                                     |    ❌     |                                        |
 | Dependent derived table in `FROM` (`LATERAL`)                                                |    ✅     | `join/lateral.sql` (qualified outer refs)                  |
 | Subquery nested inside a subquery (scalar)                                                   |    ❌     |                                                            |
 | Subquery nested inside a derived table                                                       |    ✅     | `select/derived_table.sql`                                 |
@@ -264,20 +265,20 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | `SET` to `NULL`                                             |    ✅     | `update/edge_cases.sql`                                                                         |
 | `SET` with an expression on the same column                 |    ✅     | `update/edge_cases.sql`                                                                         |
 | `SET` with a function call                                  |    ✅     | `update/edge_cases.sql`                                                                         |
-| `SET col = DEFAULT`                                         |    ❌     |                                                                                                 |
-| Changing a primary key value                                |    ✅     | Works on the memory engine (`memory/temp.sql`). The raw engine rejects it. See `MYSQL_GAPS.md`. |
-| `UPDATE` without `WHERE`                                    |    ❌     | Only in an error case file (`memory/temp_error.sql`).                                           |
+| `SET col = DEFAULT`                                         |    ✅     | Memory engine. `update/update_default.sql`, `update/update_default_error.sql`                   |
+| Changing a primary key value                                |    ✅     | Memory engine. `memory/temp.sql` |
+| `UPDATE` without `WHERE`                                    |    ❌     | |
 | `UPDATE IGNORE`                                             |    ✅     | `update/update_ignore.sql`                                                                      |
 | `UPDATE LOW_PRIORITY`                                       |    ❌     |                                                                                                 |
-| `UPDATE ... ORDER BY`                                       |    ❌     | A probe ran without error. Not tested.                                                          |
+| `UPDATE ... ORDER BY`                                       |    ❌     | |
 | `UPDATE ... ORDER BY ... LIMIT n`                           |    ✅     | `update/order_limit.sql`                                                                        |
 | Multi-table update with `JOIN ... USING (...)`              |    ✅     | `update/multi_table.sql`                                                                        |
 | Multi-table update with `JOIN ... ON`                       |    ✅     | `update/multi_table.sql`                                                                        |
 | Multi-table update with a derived table as a join source    |    ✅     | `select/derived_table.sql`                                                                      |
 | Comma multi-table update, `UPDATE a, b SET ...`             |    ✅     | `update/multi_table_comma.sql`                                                                  |
-| Derived table as the update target, `UPDATE (SELECT ...) s` |    ❌     | `ER_NO_DB_ERROR`. See `MYSQL_GAPS.md`.                                                          |
+| Derived table as the update target, `UPDATE (SELECT ...) s` |    ❌     | |
 | `WITH cte UPDATE ...`                                       |    ❌     |                                                                                                 |
-| Subquery in `WHERE`                                         |    ✅     | Scalar form only. See Subqueries under SELECT.                                                  |
+| Subquery in `WHERE`                                         |    ✅     | Scalar subqueries. See Subqueries under SELECT. |
 
 ## INSERT
 
@@ -288,8 +289,8 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | Several rows in `VALUES`                                              |    ✅     | `insert/insert.sql`                                                                     |
 | Column list in any order                                              |    ✅     | `insert/edge_cases.sql`                                                                 |
 | Partial column list (other columns take their default)                |    ✅     | `insert/edge_cases.sql`                                                                 |
-| `VALUES` without a column list                                        |    ✅     | Memory engine only. The raw engine rejects it. See `RAW_ENGINE.md` and `MYSQL_GAPS.md`. |
-| `DEFAULT` as a value                                                  |    ❌     |                                                                                         |
+| `VALUES` without a column list                                        |    ✅     | Memory engine. |
+| `DEFAULT` as a value                                                  |    ✅     | `memory/memory_insert_default.sql`, `insert/default_insert_raw.sql`                     |
 | `VALUES ROW(...)` row constructor form                                |    ✅     | `insert/syntax.sql`                                                                     |
 | `INSERT ... TABLE tbl_name`                                           |    ❌     |                                                                                         |
 | `INSERT INTO t SET col = value, ...`                                  |    ✅     | `insert/insert.sql`                                                                     |
@@ -303,9 +304,9 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | `ON DUPLICATE KEY UPDATE` with `INSERT ... SET`                       |    ✅     | `insert/on_duplicate_key.sql`                                                           |
 | `ON DUPLICATE KEY UPDATE` with `INSERT ... SELECT`                    |    ✅     | `insert/on_duplicate_key.sql`                                                           |
 | `VALUES(col)` inside `ON DUPLICATE KEY UPDATE`                        |    ✅     | `insert/on_duplicate_key.sql`                                                           |
-| `ON DUPLICATE KEY UPDATE` changing a primary key                      |    ✅     | Memory engine only (`insert/on_duplicate_key.sql`). The raw engine rejects it.          |
-| Row alias `AS new_row [(col_alias, ...)]` in `VALUES` and `SET` forms |    ❌     |                                                                                         |
-| `ON DUPLICATE KEY UPDATE` referencing a row alias                     |    ❌     |                                                                                         |
+| `ON DUPLICATE KEY UPDATE` changing a primary key                      |    ✅     | Memory engine. `insert/on_duplicate_key.sql` |
+| Row alias `AS new_row [(col_alias, ...)]` in `VALUES` and `SET` forms | ✅ | `insert/on_duplicate_alias.sql` |
+| `ON DUPLICATE KEY UPDATE` referencing a row alias | ✅ | `insert/on_duplicate_alias.sql`, `insert/on_duplicate_alias_error.sql` |
 
 ## REPLACE
 
@@ -326,14 +327,14 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | `DELETE FROM t WHERE ...`                                        |    ✅     | `delete/delete.sql`                               |
 | `DELETE FROM t` without `WHERE`                                  |    ✅     | `delete/delete.sql`                               |
 | Complex `WHERE` (`OR`, `AND`, `IS NULL`)                         |    ✅     | `delete/delete_edge_cases.sql`                    |
-| Subquery in `WHERE`                                              |    ✅     | Scalar form only. `select/subquery.sql`           |
-| `DELETE FROM t AS alias`                                         |    ❌     |                                                   |
+| Subquery in `WHERE`                                              |    ✅     | Scalar subqueries. `select/subquery.sql` |
+| `DELETE FROM t AS alias`                                         |    ✅     | `delete/delete_alias.sql`                         |
 | `DELETE ... PARTITION (p1, ...)`                                 |    ❌     |                                                   |
-| `DELETE ... ORDER BY`                                            |    ❌     | A probe ran without error. Not tested.            |
+| `DELETE ... ORDER BY`                                            |    ❌     | |
 | `DELETE ... ORDER BY ... LIMIT n`                                |    ✅     | `delete/order_limit.sql`                          |
 | `DELETE IGNORE`                                                  |    ❌     |                                                   |
 | `DELETE LOW_PRIORITY`, `DELETE QUICK`                            |    ❌     |                                                   |
-| Multi-table `DELETE t1[.*] [, t2[.*]] FROM table_references ...` |    ❌     | `delete/multi_table.sql` covers one target table. |
+| Multi-table `DELETE t1[.*] [, t2[.*]] FROM table_references ...` |    ❌     | |
 | Multi-table `DELETE ... USING table_references ...`              |    ❌     |                                                   |
 | `WITH cte DELETE ...`                                            |    ❌     |                                                   |
 
@@ -355,7 +356,7 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | `CREATE DATABASE ... COLLATE`                 |    ✅     | `test/setup/setup.sql`     |
 | `CREATE DATABASE ... [DEFAULT] CHARACTER SET` |    ✅     | `ddl/create_temporary.sql` |
 | `CREATE DATABASE ... [DEFAULT] ENCRYPTION`    |    ❌     |                            |
-| `CREATE SCHEMA` (synonym of `DATABASE`)       |    ❌     |                            |
+| `CREATE SCHEMA` (synonym of `DATABASE`) | ✅ | `ddl/create_schema.sql` |
 
 ### CREATE TABLE
 
@@ -375,7 +376,7 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | `REFERENCES tbl (cols)` inline column reference                                                                                                                                                                                                                                                                                                        |    ❌     |                                                                         |
 | `MATCH FULL` / `MATCH PARTIAL` / `MATCH SIMPLE` in a reference                                                                                                                                                                                                                                                                                         |    ❌     |                                                                         |
 | `ON DELETE` / `ON UPDATE` reference option (`RESTRICT`, `CASCADE`, `SET NULL`, `NO ACTION`, `SET DEFAULT`)                                                                                                                                                                                                                                             |    ❌     |                                                                         |
-| `[CONSTRAINT [symbol]] CHECK (expr) [[NOT] ENFORCED]`                                                                                                                                                                                                                                                                                                  |    ❌     | Accepted and not enforced.                                              |
+| `[CONSTRAINT [symbol]] CHECK (expr) [[NOT] ENFORCED]`                                                                                                                                                                                                                                                                                                  |    ❌     | |
 | `COLLATE` column attribute                                                                                                                                                                                                                                                                                                                             |    ✅     | `select/sort.sql`                                                       |
 | `CHARACTER SET` column attribute                                                                                                                                                                                                                                                                                                                       |    ✅     | `ddl/create_temporary.sql`                                              |
 | `CHARSET` column attribute (synonym)                                                                                                                                                                                                                                                                                                                   |    ❌     |                                                                         |
@@ -387,18 +388,18 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | `DEFAULT (expr)` column attribute                                                                                                                                                                                                                                                                                                                      |    ❌     |                                                                         |
 | `VISIBLE` / `INVISIBLE` column attribute                                                                                                                                                                                                                                                                                                               |    ❌     |                                                                         |
 | `AUTO_INCREMENT` column attribute                                                                                                                                                                                                                                                                                                                      |    ❌     |                                                                         |
-| `COMMENT 'string'` column attribute                                                                                                                                                                                                                                                                                                                    |    ❌     | Accepted. Not reported by `information_schema`.                         |
+| `COMMENT 'string'` column attribute                                                                                                                                                                                                                                                                                                                    |    ❌     | |
 | `SRID n` column attribute                                                                                                                                                                                                                                                                                                                              |    ❌     |                                                                         |
 | `ON UPDATE CURRENT_TIMESTAMP` column attribute                                                                                                                                                                                                                                                                                                         |    ❌     |                                                                         |
 | Generated column `[GENERATED ALWAYS] AS (expr) [VIRTUAL \| STORED]`                                                                                                                                                                                                                                                                                    |    ❌     |                                                                         |
 | Table option `ENGINE = MEMORY`                                                                                                                                                                                                                                                                                                                         |    ✅     | `memory/memory_edge_cases.sql`                                          |
-| Table option `ENGINE = RAW`                                                                                                                                                                                                                                                                                                                            |    ❌     | Appears only in an error case file (`ddl/create_variations_error.sql`). |
+| Table option `ENGINE = RAW`                                                                                                                                                                                                                                                                                                                            |    ❌     | |
 | Table option `ENGINE = other_engine`                                                                                                                                                                                                                                                                                                                   |    ❌     |                                                                         |
 | Table option `AUTO_INCREMENT = n`                                                                                                                                                                                                                                                                                                                      |    ❌     |                                                                         |
 | Table option `AUTOEXTEND_SIZE`, `AVG_ROW_LENGTH`, `CHECKSUM`, `COMPRESSION`, `CONNECTION`, `DELAY_KEY_WRITE`, `ENCRYPTION`, `ENGINE_ATTRIBUTE`, `INSERT_METHOD`, `KEY_BLOCK_SIZE`, `MAX_ROWS`, `MIN_ROWS`, `PACK_KEYS`, `PASSWORD`, `ROW_FORMAT`, `SECONDARY_ENGINE_ATTRIBUTE`, `STATS_AUTO_RECALC`, `STATS_PERSISTENT`, `STATS_SAMPLE_PAGES`, `UNION` |    ❌     |                                                                         |
 | Table option `[DEFAULT] CHARACTER SET`                                                                                                                                                                                                                                                                                                                 |    ✅     | `ddl/create_temporary.sql`                                              |
 | Table option `[DEFAULT] COLLATE`                                                                                                                                                                                                                                                                                                                       |    ✅     | `ddl/create_temporary.sql`                                              |
-| Table option `COMMENT 'string'`                                                                                                                                                                                                                                                                                                                        |    ❌     | Accepted and ignored.                                                   |
+| Table option `COMMENT 'string'`                                                                                                                                                                                                                                                                                                                        |    ✅     | Memory engine. `memory/memory_table_comment.sql`.                        |
 | Table option `TABLESPACE name [STORAGE {DISK \| MEMORY}]`                                                                                                                                                                                                                                                                                              |    ❌     |                                                                         |
 | Table option `DATA DIRECTORY` / `INDEX DIRECTORY`                                                                                                                                                                                                                                                                                                      |    ❌     |                                                                         |
 | Table option `START TRANSACTION`                                                                                                                                                                                                                                                                                                                       |    ❌     |                                                                         |
@@ -418,20 +419,20 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | `BOOLEAN`                                                                                                           |    ✅     | `memory/memory_edge_cases.sql`                                                                                  |
 | `BOOL`                                                                                                              |    ❌     |                                                                                                                 |
 | `JSON`                                                                                                              |    ✅     | `memory/memory_json.sql`                                                                                        |
-| `TINYINT`, `SMALLINT`, `MEDIUMINT`, `BIGINT` (with `UNSIGNED`, `ZEROFILL`)                                          |    ❌     | Only `BIGINT UNSIGNED` matches MySQL (`ddl/create_types.sql`). The other sizes report `VAR_STRING` field types. |
+| `TINYINT`, `SMALLINT`, `MEDIUMINT`, `BIGINT` (with `UNSIGNED`, `ZEROFILL`)                                          |    ❌     | `BIGINT UNSIGNED`: `ddl/create_types.sql` |
 | `SERIAL` and `SERIAL DEFAULT VALUE`                                                                                 |    ❌     |                                                                                                                 |
 | `DECIMAL(M,D)`, `DEC`, `NUMERIC`, `FIXED`                                                                           |    ❌     |                                                                                                                 |
 | `FLOAT[(p)]`, `FLOAT(M,D)` (deprecated), `DOUBLE`, `DOUBLE PRECISION`, `REAL`                                       |    ❌     |                                                                                                                 |
 | `BIT(M)`                                                                                                            |    ❌     |                                                                                                                 |
-| `DATE`, `TIME[(fsp)]`, `DATETIME[(fsp)]`, `TIMESTAMP[(fsp)]`, `YEAR`                                                |    ❌     | `DATE`, `TIME(3)`, `DATETIME(6)`: `ddl/create_types.sql`. `YEAR` reports `VAR_STRING`.                          |
+| `DATE`, `TIME[(fsp)]`, `DATETIME[(fsp)]`, `TIMESTAMP[(fsp)]`, `YEAR`                                                |    ❌     | `DATE`, `TIME(3)`, `DATETIME(6)`: `ddl/create_types.sql` |
 | `DEFAULT CURRENT_TIMESTAMP`, `ON UPDATE CURRENT_TIMESTAMP`                                                          |    ❌     |                                                                                                                 |
-| `CHAR(M)`, `CHARACTER(M)`, `NCHAR(M)`, `NATIONAL CHAR(M)`                                                           |    ❌     | `CHAR(3)`: `ddl/create_types.sql`. Other spellings are not tested.                                              |
+| `CHAR(M)`, `CHARACTER(M)`, `NCHAR(M)`, `NATIONAL CHAR(M)`                                                           |    ❌     | `CHAR(3)`: `ddl/create_types.sql` |
 | `CHAR BYTE`                                                                                                         |    ❌     |                                                                                                                 |
 | `CHARACTER VARYING(M)`, `NVARCHAR(M)`, `NATIONAL VARCHAR(M)`                                                        |    ❌     |                                                                                                                 |
-| `BINARY(M)`, `VARBINARY(M)`                                                                                         |    ❌     | `VARBINARY(8)`: `ddl/create_types.sql`. `BINARY(M)` does not match MySQL.                                       |
+| `BINARY(M)`, `VARBINARY(M)`                                                                                         |    ❌     | `VARBINARY(8)`: `ddl/create_types.sql` |
 | `TINYBLOB`, `BLOB[(M)]`, `MEDIUMBLOB`, `LONGBLOB`                                                                   |    ❌     | `TINYBLOB`, `BLOB`, `MEDIUMBLOB`, `LONGBLOB` without a size: `ddl/create_types.sql`.                            |
 | `TINYTEXT`, `TEXT[(M)]`, `MEDIUMTEXT`, `LONGTEXT`, `LONG [VARCHAR]`                                                 |    ❌     | `TINYTEXT`, `TEXT`, `MEDIUMTEXT`, `LONGTEXT`: `ddl/create_types.sql`.                                           |
-| `ENUM('v', ...)`, `SET('v', ...)`                                                                                   |    ❌     | Does not match MySQL. `ENUM` and `SET` report `VAR_STRING` field types.                                         |
+| `ENUM('v', ...)`, `SET('v', ...)`                                                                                   |    ❌     | |
 | `GEOMETRY`, `POINT`, `LINESTRING`, `POLYGON`, `MULTIPOINT`, `MULTILINESTRING`, `MULTIPOLYGON`, `GEOMETRYCOLLECTION` |    ❌     |                                                                                                                 |
 | Deprecated column attributes `BINARY`, `ASCII`, `UNICODE`                                                           |    ❌     |                                                                                                                 |
 
@@ -455,7 +456,7 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 
 | Feature                                         | Supported | Notes                           |
 | :---------------------------------------------- | :-------: | ------------------------------- |
-| `CREATE VIEW v AS SELECT ...`                   |    ❌     | `ER_NO: Unsupport sql feature.` |
+| `CREATE VIEW v AS SELECT ...`                   |    ❌     | |
 | `CREATE OR REPLACE VIEW`                        |    ❌     |                                 |
 | `ALGORITHM = {UNDEFINED \| MERGE \| TEMPTABLE}` |    ❌     |                                 |
 | `DEFINER = user`                                |    ❌     |                                 |
@@ -533,9 +534,9 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | `DROP SCHEMA db_name` (synonym)                           |    ✅     | `ddl/drop_multi.sql`                                                      |
 | `DROP TABLE t`                                            |    ✅     | `ddl/create.sql`                                                          |
 | `DROP TABLE IF EXISTS t`                                  |    ✅     | `ddl/drop.sql`                                                            |
-| `DROP TEMPORARY TABLE t`                                  |    ❌     |                                                                           |
-| `DROP TABLE t1, t2, ...` (several tables)                 |    ❌     | Drops only the first table in the list. The other tables are not dropped. |
-| `DROP TABLE ... RESTRICT \| CASCADE`                      |    ❌     | Parsed and ignored in MySQL. Not tested.                                  |
+| `DROP TEMPORARY TABLE t`                                  |    ✅     | `ddl/drop_temporary.sql`, `ddl/drop_temporary_error.sql`                  |
+| `DROP TABLE t1, t2, ...` (several tables)                 |    ❌     | |
+| `DROP TABLE ... RESTRICT \| CASCADE`                      |    ❌     | |
 | `DROP INDEX name ON tbl [ALGORITHM ...] [LOCK ...]`       |    ✅     |                                                                           | Memory tables only. DynamoDB tables return `unsupported`. |
 | `DROP INDEX PRIMARY ON tbl`                               |    ❌     |                                                                           |
 | `DROP VIEW [IF EXISTS] v [, v] ... [RESTRICT \| CASCADE]` |    ❌     |                                                                           |
@@ -557,20 +558,20 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 
 | Feature                                                                                                                                                                                                                                                                                                   | Supported | Notes                                                                  |
 | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------: | ---------------------------------------------------------------------- |
-| `ALTER TABLE t ADD [COLUMN] col definition`                                                                                                                                                                                                                                                               |    ❌     | Not green. On temporary tables, `SELECT *` omits the added column.     |
-| `ADD COLUMN` with `FIRST` or `AFTER col`                                                                                                                                                                                                                                                                  |    ❌     | Column position is ignored, and the column is missing from `SELECT *`. |
+| `ALTER TABLE t ADD [COLUMN] col definition`                                                                                                                                                                                                                                                               |    ❌     | |
+| `ADD COLUMN` with `FIRST` or `AFTER col`                                                                                                                                                                                                                                                                  |    ❌     | |
 | `ADD [COLUMN] (col def, ...)` several columns in one list                                                                                                                                                                                                                                                 |    ❌     |                                                                        |
-| Several alter operations in one `ALTER TABLE`                                                                                                                                                                                                                                                             |    ❌     | Not tested. See `MYSQL_GAPS.md` for `ADD COLUMN` on temporary tables.  |
+| Several alter operations in one `ALTER TABLE`                                                                                                                                                                                                                                                             |    ❌     | |
 | `ADD {INDEX \| KEY}`, `ADD {FULLTEXT \| SPATIAL}`, `ADD [CONSTRAINT] PRIMARY KEY`, `ADD [CONSTRAINT] UNIQUE`, `ADD [CONSTRAINT] FOREIGN KEY`, `ADD [CONSTRAINT] CHECK (expr) [[NOT] ENFORCED]`                                                                                                            |    ❌     |                                                                        |
-| `DROP [COLUMN] col`                                                                                                                                                                                                                                                                                       |    ❌     | Not implemented.                                                       |
+| `DROP [COLUMN] col`                                                                                                                                                                                                                                                                                       |    ❌     | |
 | `DROP {INDEX \| KEY} name`, `DROP PRIMARY KEY`, `DROP FOREIGN KEY fk`, `DROP CHECK name`, `DROP CONSTRAINT name`                                                                                                                                                                                          |    ❌     |                                                                        |
 | `ALTER [COLUMN] col SET DEFAULT {literal \| (expr)}`, `ALTER [COLUMN] col DROP DEFAULT`                                                                                                                                                                                                                   |    ❌     |                                                                        |
 | `ALTER [COLUMN] col SET {VISIBLE \| INVISIBLE}`                                                                                                                                                                                                                                                           |    ❌     |                                                                        |
 | `ALTER INDEX name {VISIBLE \| INVISIBLE}`                                                                                                                                                                                                                                                                 |    ❌     |                                                                        |
 | `ALTER {CHECK \| CONSTRAINT} name [NOT] ENFORCED`                                                                                                                                                                                                                                                         |    ❌     |                                                                        |
-| `CHANGE [COLUMN] old new definition [FIRST \| AFTER col]`                                                                                                                                                                                                                                                 |    ❌     | Not implemented.                                                       |
-| `MODIFY [COLUMN] col definition [FIRST \| AFTER col]`                                                                                                                                                                                                                                                     |    ❌     | Not implemented.                                                       |
-| `RENAME COLUMN old TO new`                                                                                                                                                                                                                                                                                |    ❌     | Not implemented.                                                       |
+| `CHANGE [COLUMN] old new definition [FIRST \| AFTER col]`                                                                                                                                                                                                                                                 |    ❌     | |
+| `MODIFY [COLUMN] col definition [FIRST \| AFTER col]`                                                                                                                                                                                                                                                     |    ❌     | |
+| `RENAME COLUMN old TO new`                                                                                                                                                                                                                                                                                |    ❌     | |
 | `RENAME {INDEX \| KEY} old TO new`                                                                                                                                                                                                                                                                        |    ❌     |                                                                        |
 | `RENAME [TO \| AS] new_tbl_name`                                                                                                                                                                                                                                                                          |    ❌     |                                                                        |
 | `ALGORITHM [=] {DEFAULT \| INSTANT \| INPLACE \| COPY}`                                                                                                                                                                                                                                                   |    ❌     |                                                                        |
@@ -617,7 +618,7 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | :--------------------------------------------------------------------------------------------- | :-------: | ---------------------------------- |
 | `RENAME TABLE a TO b [, c TO d] ...`                                                           |    ❌     |                                    |
 | `RENAME USER old TO new [, ...]`                                                               |    ❌     |                                    |
-| `TRUNCATE [TABLE] tbl_name`                                                                    |    ❌     | `Unsupported query type: truncate` |
+| `TRUNCATE [TABLE] tbl_name`                                                                    |    ❌     | |
 | `ANALYZE [NO_WRITE_TO_BINLOG \| LOCAL] TABLE t [, t] ...`                                      |    ❌     |                                    |
 | `ANALYZE TABLE t UPDATE HISTOGRAM ON col [, col] ... [WITH n BUCKETS] [AUTO \| MANUAL] UPDATE` |    ❌     |                                    |
 | `ANALYZE TABLE t UPDATE HISTOGRAM ON col USING DATA 'json'`                                    |    ❌     |                                    |
@@ -632,20 +633,26 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | Feature                                                                                                                                         | Supported | Notes                                                 |
 | :---------------------------------------------------------------------------------------------------------------------------------------------- | :-------: | ----------------------------------------------------- |
 | `SHOW TABLES`                                                                                                                                   |    ✅     | `ddl/show.sql`                                        |
-| `SHOW [EXTENDED] [FULL] TABLES [{FROM \| IN} db] [LIKE 'p' \| WHERE expr]`                                                                      |    ✅     | `FROM` in `ddl/show.sql`. `IN`, `LIKE`, `WHERE`, `FULL`, `EXTENDED` not supported. |
-| `SHOW DATABASES` / `SHOW SCHEMAS` `[LIKE \| WHERE]`                                                                                             |    ❌     | A probe returned the database list. Not tested.       |
-| `SHOW [EXTENDED] [FULL] {COLUMNS \| FIELDS} {FROM \| IN} tbl [{FROM \| IN} db] [LIKE \| WHERE]` | ✅ | `ddl/show_columns.sql`. `LIKE`/`WHERE` not supported. Default is always NULL and Comment is empty. |
-| `SHOW CREATE DATABASE / SCHEMA [IF NOT EXISTS] db`                                                                                              |    ❌     |                                                       |
-| `SHOW CREATE TABLE tbl`                                                                                                                         |    ✅     | `ddl/show_create.sql` for temp and memory tables (MySQL match). `unit_misc/show_raw_format.test.ts` checks format only for raw tables. |
+| `SHOW TABLES [FROM db]` | ✅ | `ddl/show.sql` |
+| `SHOW [FULL] TABLES [IN db]`, `SHOW [FULL] TABLES [LIKE 'p' \| WHERE expr]` | ✅ | `ddl/show_like.sql`, `ddl/show_where.sql`, `ddl/show_full.sql` |
+| `SHOW {DATABASES \| SCHEMAS} [LIKE 'p' \| WHERE expr]` | ✅ | `ddl/show_like.sql`, `ddl/show_where.sql` |
+| `SHOW [FULL] {COLUMNS \| FIELDS} FROM tbl [{FROM \| IN} db] [LIKE 'p' \| WHERE expr]` | ✅ | `ddl/show_columns.sql`, `ddl/desc_columns.sql`, `ddl/show_where.sql` |
+| `SHOW EXTENDED {COLUMNS \| FIELDS}`, `SHOW {COLUMNS \| FIELDS} IN tbl` | ❌ | |
+| `SHOW CREATE {DATABASE \| SCHEMA} db` | ✅ | `ddl/show_create_database.sql` |
+| `SHOW CREATE DATABASE IF NOT EXISTS db` | ❌ |  |
+| `SHOW CREATE TABLE tbl`                                                                                                                         |    ✅     | `ddl/show_create.sql`, `unit_misc/show_raw_format.test.ts` |
 | `SHOW CREATE VIEW v`, `SHOW CREATE EVENT e`, `SHOW CREATE FUNCTION f`, `SHOW CREATE PROCEDURE p`, `SHOW CREATE TRIGGER t`, `SHOW CREATE USER u` |    ❌     |                                                       |
-| `SHOW [EXTENDED] {INDEX \| INDEXES \| KEYS} {FROM \| IN} tbl [{FROM \| IN} db] [WHERE expr]` | ✅ | `ddl/show_index.sql`. `WHERE` not supported. Cardinality is not reported (no statistics kept). |
+| `SHOW {INDEX \| INDEXES \| KEYS} FROM tbl [{FROM \| IN} db]` | ✅ | `ddl/show_index.sql` |
+| `SHOW EXTENDED {INDEX \| INDEXES \| KEYS}`, `SHOW INDEX IN tbl`, `SHOW INDEX ... WHERE expr` | ❌ | |
 | `SHOW [GLOBAL \| SESSION] STATUS [LIKE \| WHERE]`                                                                                               |    ❌     |                                                       |
-| `SHOW [GLOBAL \| SESSION] VARIABLES [LIKE \| WHERE]`                                                                                            |    ✅     | `unit_misc/show_variables.test.ts` (LIKE only; WHERE not supported) |
+| `SHOW [GLOBAL \| SESSION] VARIABLES [LIKE 'p']` |    ✅     | `unit_misc/show_variables.test.ts` |
+| `SHOW VARIABLES WHERE expr` | ✅ | `ddl/show_where.sql` |
 | `SHOW ENGINES`, `SHOW [STORAGE] ENGINES`, `SHOW ENGINE name STATUS`, `SHOW ENGINE INNODB MUTEX`, `SHOW ENGINE NDB STATUS`                       |    ❌     |                                                       |
 | `SHOW ERRORS [LIMIT ...]`, `SHOW COUNT(*) ERRORS`                                                                                               |    ❌     |                                                       |
-| `SHOW WARNINGS [LIMIT ...]`, `SHOW COUNT(*) WARNINGS`                                                                                           |    ✅     | `ddl/show_warnings.sql`. `LIMIT` and `COUNT(*)` not supported. |
+| `SHOW WARNINGS` |    ✅     | `ddl/show_warnings.sql` |
+| `SHOW WARNINGS LIMIT ...`, `SHOW COUNT(*) WARNINGS` | ❌ | |
 | `SHOW EVENTS [{FROM \| IN} db] [LIKE \| WHERE]`                                                                                                 |    ❌     |                                                       |
-| `SHOW FUNCTION CODE f`, `SHOW PROCEDURE CODE p`                                                                                                 |    ❌     | Debug builds only.                                    |
+| `SHOW FUNCTION CODE f`, `SHOW PROCEDURE CODE p`                                                                                                 |    ❌     | |
 | `SHOW FUNCTION STATUS [LIKE \| WHERE]`, `SHOW PROCEDURE STATUS [LIKE \| WHERE]`                                                                 |    ❌     |                                                       |
 | `SHOW GRANTS [FOR user_or_role [USING role ...]]`                                                                                               |    ✅     | `unit_misc/show_grants.test.ts` (bare `SHOW GRANTS`, `FOR CURRENT_USER()`, and the connected account; any other account returns `ER_NONEXISTING_GRANT`) |
 | `SHOW OPEN TABLES [{FROM \| IN} db] [LIKE \| WHERE]`                                                                                            |    ❌     |                                                       |
@@ -655,8 +662,8 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | `SHOW PROFILE [types] [FOR QUERY n] [LIMIT ...]`, `SHOW PROFILES` (deprecated)                                                                  |    ❌     |                                                       |
 | `SHOW TABLE STATUS [{FROM \| IN} db] [LIKE \| WHERE]`                                                                                           |    ❌     |                                                       |
 | `SHOW TRIGGERS [{FROM \| IN} db] [LIKE \| WHERE]`                                                                                               |    ❌     |                                                       |
-| `SHOW {CHARACTER SET \| CHARSET} [LIKE \| WHERE]`                                                                                               |    ❌     |                                                       |
-| `SHOW COLLATION [LIKE \| WHERE]`                                                                                                                |    ❌     |                                                       |
+| `SHOW {CHARACTER SET \| CHARSET} [LIKE 'p' \| WHERE expr]` | ✅ | `ddl/show_character_set.sql`, `ddl/show_where.sql`. Lists the character sets in `information_schema.CHARACTER_SETS`. |
+| `SHOW COLLATION [LIKE \| WHERE]` | ✅ | `ddl/show_collation.sql`, `ddl/show_where.sql`. Lists the collations DynamoSQL implements. |
 | `SHOW BINARY LOG STATUS`                                                                                                                       |    ✅     | `unit_misc/show_binary_log_status.test.ts` (returns ER_NO_BINARY_LOGGING, 1381) |
 | `SHOW BINARY LOGS`, `SHOW MASTER LOGS`                                                                                                          |    ✅     | `unit_misc/show_binary_logs.test.ts` (returns ER_NO_BINARY_LOGGING, 1381) |
 | `SHOW BINLOG EVENTS [IN 'log'] [FROM pos] [LIMIT ...]`                                                                                          |    ❌     |                                                       |
@@ -670,8 +677,10 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 
 | Feature                                                   | Supported | Notes                                                         |
 | :-------------------------------------------------------- | :-------: | ------------------------------------------------------------- |
-| `DESCRIBE tbl` / `DESC tbl` / `EXPLAIN tbl`               |    ❌     | `DESCRIBE tbl` fails with `ER_PARSE_ERROR`. MySQL accepts it. |
-| `DESCRIBE tbl col` and `DESCRIBE tbl wild`                |    ❌     |                                                               |
+| `DESCRIBE tbl` / `DESC tbl`                               |    ✅     | `ddl/desc_columns.sql`                                        |
+| `EXPLAIN tbl`                                             |    ❌     | |
+| `DESCRIBE tbl col` | ✅ | `ddl/desc_columns.sql` |
+| `DESCRIBE tbl wild`                                       |    ✅     | `ddl/desc_columns.sql`                                        |
 | `EXPLAIN [FORMAT = {TRADITIONAL \| JSON \| TREE}] stmt`   |    ❌     |                                                               |
 | `EXPLAIN FORMAT = JSON INTO @var stmt`                    |    ❌     |                                                               |
 | `EXPLAIN [FORMAT = ...] FOR CONNECTION id`                |    ❌     |                                                               |
@@ -694,17 +703,17 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | `SET GLOBAL var = expr`, `SET @@GLOBAL.var = expr`                                   |    ❌     |                                           |
 | `SET PERSIST var = expr`, `SET @@PERSIST.var = expr`                                 |    ❌     |                                           |
 | `SET PERSIST_ONLY var = expr`, `SET @@PERSIST_ONLY.var = expr`                       |    ❌     |                                           |
-| `SET var = DEFAULT`                                                                  |    ❌     |                                           |
+| `SET var = DEFAULT`                                                                  |    ✅     | `expression/set_statements.sql`           |
 | `SET GLOBAL a = x, b = y` (scope applies to later assignments)                       |    ❌     |                                           |
 | `SET @@time_zone = ...` (session variable forms)                                     |    ✅     | `expression/timezone.sql`                 |
 | `SET collation_connection = expr` with no scope keyword                              |    ✅     | `expression/set_statements.sql`           |
 | `SET lc_messages = expr` with no scope keyword                                       |    ✅     | `expression/set_statements.sql`           |
-| `SET lc_messages = unknown_locale`                                                   |    ❌     | Unknown locale not rejected.              |
+| `SET lc_messages = unknown_locale`                                                   |    ❌     | |
 | `SET param_name = expr` and `SET local_var = expr` in stored programs                |    ❌     |                                           |
-| `SET autocommit = {0 \| 1}`                                                          |    ❌     | `ER_UNKNOWN_SYSTEM_VARIABLE`. Not tested. |
+| `SET autocommit = {0 \| 1}`                                                          |    ❌     | |
 | `SET sql_log_bin = {OFF \| ON}`                                                      |    ❌     |                                           |
 | `SET {CHARACTER SET \| CHARSET} {'cs' \| DEFAULT}`                                   |    ❌     |                                           |
-| `SET NAMES {'cs' [COLLATE 'co'] \| DEFAULT}`                                         |    ❌     | `ER_PARSE_ERROR`. MySQL accepts it.       |
+| `SET NAMES {'cs' [COLLATE 'co'] \| DEFAULT}`                                         |    ❌     | |
 | `SET [GLOBAL \| SESSION] TRANSACTION ISOLATION LEVEL ...`                            |    ❌     |                                           |
 | `SET [GLOBAL \| SESSION] TRANSACTION READ {WRITE \| ONLY}`                           |    ❌     |                                           |
 | `SET [GLOBAL \| SESSION] transaction_isolation = ...`, `transaction_read_only = ...` |    ❌     |                                           |
@@ -721,13 +730,13 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | `BEGIN`                                                                 |    ✅     | `ddl/transactions.sql`                                                                |
 | `BEGIN WORK`                                                            |    ✅     | `ddl/transaction_modes.sql`                                                           |
 | `START TRANSACTION`                                                     |    ✅     | `insert/on_duplicate_key.sql`                                                         |
-| `START TRANSACTION READ ONLY`, `READ WRITE`                             |    ❌     | Accepted and not enforced. `UPDATE` succeeds in a read-only transaction.              |
+| `START TRANSACTION READ ONLY`, `READ WRITE`                             |    ❌     | |
 | `START TRANSACTION WITH CONSISTENT SNAPSHOT`                            |    ❌     |                                                                                       |
 | `COMMIT`                                                                |    ✅     | `ddl/transactions.sql`                                                                |
 | `COMMIT [WORK] [AND [NO] CHAIN] [[NO] RELEASE]`                         |    ❌     |                                                                                       |
-| `ROLLBACK`                                                              |    ✅     | `insert/on_duplicate_key.sql`. Raw engine writes are not undone. See `RAW_ENGINE.md`. |
+| `ROLLBACK`                                                              |    ✅     | `insert/on_duplicate_key.sql`. Memory engine. |
 | `ROLLBACK [WORK] [AND [NO] CHAIN] [[NO] RELEASE]`                       |    ❌     |                                                                                       |
-| `SAVEPOINT name`                                                        |    ❌     | `ER_PARSE_ERROR`. MySQL accepts it.                                                   |
+| `SAVEPOINT name`                                                        |    ❌     | |
 | `ROLLBACK [WORK] TO [SAVEPOINT] name`                                   |    ❌     |                                                                                       |
 | `RELEASE SAVEPOINT name`                                                |    ❌     |                                                                                       |
 | `LOCK {TABLE \| TABLES} tbl [AS alias] {READ [LOCAL] \| WRITE} [, ...]` |    ❌     |                                                                                       |
@@ -841,7 +850,7 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | Double-quoted string literal `"text"`                                                                                                   |    ✅     | Used throughout `test/`. MySQL treats it as a string unless `ANSI_QUOTES` is on. |
 | Single-quoted string literal `'text'`                                                                                                   |    ✅     | Used throughout `test/`.                                                         |
 | Doubled quote inside a string `'it''s'`, `"say ""hi"""`                                                                                 |    ✅     | `select/syntax.sql`                                                              |
-| Backslash escapes `\'`, `\"`, `\\`, `\n`, `\t`, `\0`, `\b`, `\r`, `\Z`, `\%`, `\_`                                                      |    ❌     | `\\` appears in `memory/memory_json.sql`. Others untested.                       |
+| Backslash escapes `\'`, `\"`, `\\`, `\n`, `\t`, `\0`, `\b`, `\r`, `\Z`, `\%`, `\_`                                                      |    ❌     | `\\`: `memory/memory_json.sql` |
 | Adjacent string literals concatenate `'a' 'b'`                                                                                          |    ❌     |                                                                                  |
 | Character set introducer `_charset'string'` and `_binary'string'`                                                                       |    ❌     |                                                                                  |
 | National string `N'literal'`                                                                                                            |    ❌     |                                                                                  |
@@ -852,9 +861,9 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | Bit value `b'01'` and `0b01`                                                                                                            |    ❌     |                                                                                  |
 | `TRUE` and `FALSE` literals                                                                                                             |    ✅     | `expression/operators.sql`                                                       |
 | `NULL` literal                                                                                                                          |    ✅     | `select/null_handling.sql`                                                       |
-| Date literal `DATE 'str'`, `{d 'str'}` (ODBC)                                                                                           |    ❌     | `DATE` used only as a function argument in tests. Typed literal not tested.      |
-| Time literal `TIME 'str'`, `{t 'str'}`                                                                                                  |    ❌     |                                                                                  |
-| Timestamp literal `TIMESTAMP 'str'`, `{ts 'str'}`                                                                                       |    ❌     |                                                                                  |
+| Date literal `DATE 'str'`                                                                                           |    ✅     | `expression/temporal_literal.sql`, `expression/temporal_literal_error.sql` |
+| Time literal `TIME 'str'`                                                                                                  |    ✅     | `expression/temporal_literal.sql`, `expression/temporal_literal_error.sql` |
+| Timestamp literal `TIMESTAMP 'str'`                                                                                       |    ✅     | `expression/temporal_literal.sql`, `expression/temporal_literal_error.sql` |
 | Date and datetime string forms (`'YYYY-MM-DD'`, `'YYYY-MM-DD hh:mm:ss'`, `'YYYY-MM-DDThh:mm:ss'`, fractional seconds, time zone offset) |    ✅     | `expression/date.sql`, `expression/datetime.sql` (strings used as input).        |
 | Number forms of dates and times (`YYYYMMDD`, `YYMMDDhhmmss`, `hhmmss`)                                                                  |    ❌     |                                                                                  |
 | Time string forms (`'D hh:mm:ss'`, `'hh:mm'`, `'hhmmss'`, fractional)                                                                   |    ❌     |                                                                                  |
@@ -874,7 +883,7 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | `db.table.column` qualifier                                 |    ❌     |                               |
 | Whitespace around the qualifier dot                         |    ❌     |                               |
 | Identifier starting with `$`                                |    ❌     |                               |
-| Alias up to 256 characters, identifiers up to 64 characters |    ❌     | Length limits are not tested. |
+| Alias up to 256 characters, identifiers up to 64 characters |    ❌     | |
 
 ### Variables
 
@@ -889,7 +898,7 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | System variable read `@@default_storage_engine` (returns a non-empty name, `MEMORY` in DynamoSQL) |    ✅     | `expression/variables.sql`                        |
 | System variable read `@@have_profiling` (returns `YES`)  |    ✅     | `expression/variables.sql`                        |
 | `SET` on read-only `@@lower_case_table_names` or `@@have_profiling` raises `ER_INCORRECT_GLOBAL_LOCAL_VAR` (1238) | ✅ | `expression/variables_error.sql` |
-| `SET @@default_storage_engine = ...`                    |    ❌     | Not implemented. MySQL accepts any known engine name, and DynamoSQL has no engine list. |
+| `SET @@default_storage_engine = ...`                    |    ❌     | |
 | `@@version`, `@@version_comment`                        |    ✅     | `unit_misc/show_variables.test.ts`. Values are fixed DynamoSQL strings. |
 | System variable `@@SESSION.name`                        |    ✅     | `expression/variables.sql`                        |
 | System variable `@@GLOBAL.name`, `@@LOCAL.name`         |    ❌     |                                                   |
@@ -900,8 +909,8 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 
 | Feature                                                                                                           | Supported | Notes                                                                                                       |
 | :---------------------------------------------------------------------------------------------------------------- | :-------: | ----------------------------------------------------------------------------------------------------------- |
-| `-- comment` (dash-dash with a space)                                                                             |    ❌     | The test runner strips `--` comments before sending SQL (`test/test_sql_helper.ts`). A probe accepted them. |
-| `# comment`                                                                                                       |    ❌     | A probe accepted it. Not tested.                                                                            |
+| `-- comment` (dash-dash with a space)                                                                             |    ❌     | |
+| `# comment`                                                                                                       |    ❌     | |
 | `/* comment */`                                                                                                   |    ✅     | `select/syntax.sql`                                                                                         |
 | Executable comment `/*! code */` and `/*!NNNNN code */` (versioned)                                               |    ❌     |                                                                                                             |
 | Optimizer hint `/*+ hint */` after `SELECT`, `INSERT`, `REPLACE`, `UPDATE`, `DELETE`, `EXPLAIN SELECT`            |    ❌     |                                                                                                             |
@@ -914,7 +923,7 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | Feature                                           | Supported | Notes                                                   |
 | :------------------------------------------------ | :-------: | ------------------------------------------------------- |
 | Several statements in one query, separated by `;` |    ✅     | `client_opts/multiple_statements.sql`                   |
-| `DELIMITER` command, `\g`, `\G`, `source`, `\.`   |    ❌     | `mysql` client commands, not server syntax. Not tested. |
+| `DELIMITER` command, `\g`, `\G`, `source`, `\.`   |    ❌     | |
 
 ## Expression syntax
 
@@ -930,7 +939,7 @@ Operator semantics and function behavior are in `FUNCTIONS.md`. The rows below c
 | Modulo `MOD` and `%`                                    |    ✅     | `MOD` and `%` are tested in `select/syntax.sql`.             |
 | Bitwise `&`, `\|`, `^`, `~`, `<<`, `>>`                 |    ❌     | See `FUNCTIONS.md`.                                          |
 | Logical `AND`, `OR`, `XOR`, `NOT`                       |    ✅     | `select/where.sql`                                           |
-| Symbolic `&&`, `\|\|`, `!`                              |    ❌     | `!` is tested. `&&` and `\|\|` are listed in `FUNCTIONS.md`. |
+| Symbolic `&&`, `\|\|`, `!`                              |    ❌     | `!` is tested. See `FUNCTIONS.md`. |
 | Comparison `=`, `<>`, `!=`, `<`, `<=`, `>`, `>=`, `<=>` |    ✅     | `select/operators.sql`                                       |
 | Assignment `:=` (outside `SET`)                         |    ✅     | `select/syntax.sql`                                          |
 | `                                                       |           | `as string concatenation under`PIPES_AS_CONCAT`              | ❌  |     |
@@ -952,7 +961,7 @@ Operator semantics and function behavior are in `FUNCTIONS.md`. The rows below c
 | `CAST(expr AS DATE)`, `CAST(expr AS DATETIME[(M)])`                                                                |    ✅     | `expression/date.sql`                       |
 | `CAST(expr AS TIME[(M)])`                                                                                          |    ✅     | `expression/cast_edge_cases.sql`            |
 | `CAST(expr AS YEAR)`                                                                                               |    ❌     |                                             |
-| `CAST(expr AS BINARY[(N)])`, `CAST(expr AS NCHAR[(N)])`, `CAST(expr AS CHAR[(N)] [CHARACTER SET cs] [COLLATE co])` |    ❌     | `CAST AS CHAR` is tested. The rest are not. |
+| `CAST(expr AS BINARY[(N)])`, `CAST(expr AS NCHAR[(N)])`, `CAST(expr AS CHAR[(N)] [CHARACTER SET cs] [COLLATE co])` |    ❌     | `CAST AS CHAR` is tested. |
 | `CAST(expr AS JSON)`                                                                                               |    ✅     | `expression/function_json_storage_size.sql` |
 | `CAST(expr AS type ARRAY)` (multi-valued index)                                                                    |    ❌     |                                             |
 | `CAST(timestamp AT TIME ZONE tz AS DATETIME[(p)])`                                                                 |    ❌     |                                             |
@@ -962,10 +971,11 @@ Operator semantics and function behavior are in `FUNCTIONS.md`. The rows below c
 | `INTERVAL expr unit` (single unit, and `expr unit + date`)                                                         |    ✅     | `expression/interval.sql`                   |
 | `value MEMBER OF (json_array)`                                                                                     |    ✅     | `expression/function_json_member_of.sql`    |
 | `MATCH (cols) AGAINST (expr [IN NATURAL LANGUAGE MODE \| IN BOOLEAN MODE] [WITH QUERY EXPANSION])`                 |    ❌     |                                             |
-| Row constructor `(a, b)` and `ROW(a, b)`                                                                           |    ❌     |                                             |
+| Row constructor `(a, b)` and `ROW(a, b)`                                                                           |    ✅     | `expression/tuple_compare.sql` |
 | Row comparison `(a, b) op (c, d)`                                                                                  |    ❌     |                                             |
 | `(expr)` parenthesized expression                                                                                  |    ✅     | Used throughout `test/`.                    |
-| Escape in `LIKE`, `LIKE ... ESCAPE 'c'`                                                                            |    ❌     |                                             |
+| Escape in `LIKE` with `\` | ✅ | `expression/like_escape.sql` |
+| `LIKE ... ESCAPE 'c'` | ✅ | `expression/like_escape.sql` |
 | `IS [NOT] UNKNOWN`                                                                                                 |    ❌     |                                             |
 | `SOUNDS LIKE`, `[NOT] REGEXP`, `[NOT] RLIKE`                                                                       |    ❌     | See `FUNCTIONS.md`.                         |
 | ODBC escape `{identifier expr}`                                                                                    |    ❌     |                                             |
@@ -980,9 +990,10 @@ Operator semantics and function behavior are in `FUNCTIONS.md`. The rows below c
 | Object member `.key`                          |    ✅     | `expression/function_json_extract.sql`                                 |
 | Quoted object member `."key name"`            |    ✅     | `select/syntax.sql`                                                    |
 | Array element `[N]`                           |    ✅     | `expression/function_json_extract.sql`                                 |
-| Last element `[last]`, relative `[last-N]`    |    ❌     | `[last]` matches MySQL: `select/syntax.sql`. `[last-N]` is not tested. |
+| Last element `[last]`, relative `[last-N]`    |    ❌     | `[last]`: `select/syntax.sql` |
 | Array range `[M to N]`, `[M to last-N]`       |    ❌     |                                                                        |
-| Wildcard `.*`, `[*]`                          |    ❌     |                                                                        |
+| Array wildcard `[*]`                          |    ✅     | `expression/function_json_extract.sql`                                 |
+| Object wildcard `.*`                          |    ✅     | `expression/function_json_extract.sql`                                 |
 | Any depth `**`, `$**.key`, `[prefix]**suffix` |    ❌     |                                                                        |
 
 ## Other MySQL 8.4 statements

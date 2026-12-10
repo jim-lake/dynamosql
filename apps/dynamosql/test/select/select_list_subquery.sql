@@ -1,0 +1,21 @@
+-- Independent scalar subqueries in the select list, on temporary tables
+CREATE DATABASE IF NOT EXISTS sl_sub;
+CREATE TEMPORARY TABLE sl_sub.m1 (id INT PRIMARY KEY, v INT, s VARCHAR(20), d DECIMAL(10,2));
+CREATE TEMPORARY TABLE sl_sub.m2 (id INT PRIMARY KEY, v INT, s VARCHAR(20), d DECIMAL(10,2));
+CREATE TEMPORARY TABLE sl_sub.m3 (id INT PRIMARY KEY, v INT, s VARCHAR(20), d DECIMAL(10,2));
+INSERT INTO sl_sub.m1 (id, v, s, d) VALUES (1, 10, 'a', 1.5), (2, 20, 'b', 2.25), (3, NULL, NULL, NULL);
+INSERT INTO sl_sub.m2 (id, v, s, d) VALUES (1, 5, 'x', 3.10), (2, 7, 'y', 4.00), (3, NULL, NULL, NULL);
+INSERT INTO sl_sub.m3 (id, v, s, d) VALUES (1, 100, 'p', 9.99);
+SELECT id, (SELECT MAX(v) FROM sl_sub.m2) AS mx FROM sl_sub.m1 ORDER BY id;
+SELECT id, (SELECT v FROM sl_sub.m3) AS one_row FROM sl_sub.m1 ORDER BY id;
+SELECT id, (SELECT v FROM sl_sub.m2 WHERE id > 99) AS none FROM sl_sub.m1 ORDER BY id;
+SELECT id, (SELECT COUNT(*) FROM sl_sub.m2) AS cnt, (SELECT SUM(v) FROM sl_sub.m3) AS total FROM sl_sub.m1 ORDER BY id;
+SELECT id, (SELECT s FROM sl_sub.m2 WHERE id = 1) AS s1 FROM sl_sub.m1 ORDER BY id;
+SELECT id, (SELECT d FROM sl_sub.m3) + 1 AS d_plus FROM sl_sub.m1 ORDER BY id;
+SELECT id, (SELECT MAX(v) FROM sl_sub.m2) * 2 AS dbl FROM sl_sub.m1 ORDER BY id;
+SELECT id, IFNULL((SELECT v FROM sl_sub.m2 WHERE id > 99), -1) AS f FROM sl_sub.m1 ORDER BY id;
+SELECT id, (SELECT MAX(v) FROM sl_sub.m2) AS mx FROM sl_sub.m1 WHERE id > 1 ORDER BY id;
+SELECT (SELECT MIN(v) FROM sl_sub.m2) AS mn, id FROM sl_sub.m1 ORDER BY id DESC;
+SELECT id FROM sl_sub.m1 WHERE v = (SELECT MAX(v) FROM sl_sub.m2) + 5 ORDER BY id;
+SELECT id, (SELECT MAX(v) FROM sl_sub.m2) AS mx FROM sl_sub.m1 GROUP BY id, mx ORDER BY id;
+SELECT (SELECT MAX(v) FROM sl_sub.m2) AS mx, COUNT(*) AS n FROM sl_sub.m1;

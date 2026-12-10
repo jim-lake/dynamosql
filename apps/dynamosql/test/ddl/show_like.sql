@@ -1,0 +1,17 @@
+DROP SCHEMA IF EXISTS test_show_like;
+CREATE DATABASE test_show_like;
+USE test_show_like;
+CREATE TABLE show_like_a (id INT PRIMARY KEY) ENGINE=MEMORY;
+CREATE TABLE show_like_b (id INT PRIMARY KEY) ENGINE=MEMORY;
+CREATE TABLE other_tbl (id INT PRIMARY KEY) ENGINE=MEMORY;
+SHOW DATABASES LIKE 'test_show_like';
+SHOW DATABASES LIKE 'test_show_like_none';
+SHOW DATABASES LIKE 'test_show_l_ke%';
+SHOW DATABASES LIKE 'information%';
+SHOW SCHEMAS LIKE 'test_show_like';
+SHOW SCHEMAS LIKE 'test_show_l_ke%';
+SHOW SCHEMAS LIKE 'test_show_like_none';
+SHOW TABLES LIKE 'show_like%';
+SHOW TABLES FROM test_show_like LIKE 'show_like%';
+SHOW TABLES FROM test_show_like LIKE 'nomatch%';
+DROP SCHEMA test_show_like;

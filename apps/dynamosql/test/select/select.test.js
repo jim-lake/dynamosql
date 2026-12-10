@@ -8,6 +8,14 @@ describe('Select', function () {
   runTests('from_dual.sql', path.join(__dirname, 'from_dual.sql'), {
     allowedErrors: 'NONE',
   });
+  runTests('in_subquery.sql', path.join(__dirname, 'in_subquery.sql'), {
+    verify_field_types: true,
+  });
+  runTests(
+    'in_subquery_error.sql',
+    path.join(__dirname, 'in_subquery_error.sql'),
+    { allowedErrors: 'SAME_CODE' }
+  );
   runTests('sort.sql', path.join(__dirname, 'sort.sql'), {
     verify_field_types: true,
   });
@@ -56,6 +64,14 @@ describe('Select', function () {
   runTests('group.sql', path.join(__dirname, 'group.sql'), {
     verify_field_types: true,
   });
+  runTests('group_alias.sql', path.join(__dirname, 'group_alias.sql'), {
+    verify_field_types: true,
+  });
+  runTests(
+    'group_alias_error.sql',
+    path.join(__dirname, 'group_alias_error.sql'),
+    { allowedErrors: 'SAME_CODE' }
+  );
   runTests('limit.sql', path.join(__dirname, 'limit.sql'), {
     verify_field_types: true,
   });
@@ -74,6 +90,14 @@ describe('Select', function () {
     'select_star_mixed.sql',
     path.join(__dirname, 'select_star_mixed.sql'),
     { verify_field_types: true }
+  );
+  runTests('qualified_star.sql', path.join(__dirname, 'qualified_star.sql'), {
+    verify_field_types: true,
+  });
+  runTests(
+    'qualified_star_error.sql',
+    path.join(__dirname, 'qualified_star_error.sql'),
+    { allowedErrors: 'SAME_CODE' }
   );
   runTests(
     'group_edge_cases.sql',
@@ -94,6 +118,16 @@ describe('Select', function () {
     allowedErrors: 'SAME_CODE',
     verify_field_types: true,
   });
+  runTests(
+    'select_list_subquery.sql',
+    path.join(__dirname, 'select_list_subquery.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'select_list_subquery_error.sql',
+    path.join(__dirname, 'select_list_subquery_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
   runTests('derived_table.sql', path.join(__dirname, 'derived_table.sql'), {
     verify_field_types: true,
   });
@@ -165,6 +199,14 @@ describe('Select', function () {
     allowedErrors: 'SAME_CODE',
     verify_field_types: true,
   });
+  runTests('window_named.sql', path.join(__dirname, 'window_named.sql'), {
+    verify_field_types: true,
+  });
+  runTests(
+    'window_named_error.sql',
+    path.join(__dirname, 'window_named_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
   runTests('cast.sql', path.join(__dirname, 'cast.sql'), {
     verify_field_types: true,
   });

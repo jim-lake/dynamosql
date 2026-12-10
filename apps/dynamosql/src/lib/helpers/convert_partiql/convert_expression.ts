@@ -3,6 +3,7 @@ import {
   getExprCoercibility,
   getExprCollation,
 } from '../../expression/collation';
+import { isSelectSubquery } from '../../expression/evaluate';
 import { isCaseInsensitive, isPadCollation } from '../collation';
 import { staticCell } from '../run_value';
 
@@ -106,6 +107,10 @@ function _in(expr: Binary, state: ConvertWhereState): ConvertResult {
         const item = rightValue[i];
         if (!item) {
           continue;
+        }
+        if (isSelectSubquery(item)) {
+          err = 'unsupported';
+          break;
         }
         const right = convertValueExpression(item, state);
         if (right.err) {

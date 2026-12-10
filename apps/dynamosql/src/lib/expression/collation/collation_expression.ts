@@ -349,6 +349,9 @@ export function _getExprCollation(
     case 'bigint':
     case 'bool':
     case 'extract':
+    case 'date':
+    case 'time':
+    case 'timestamp':
       return NUMERIC;
     case 'unary_expr':
       return String(expr.operator).toUpperCase() === 'BINARY'

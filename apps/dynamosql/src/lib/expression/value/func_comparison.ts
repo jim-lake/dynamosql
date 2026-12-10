@@ -4,6 +4,7 @@ import {
   TEMPORAL_FAMILIES,
 } from '../../../constants/mysql_type';
 import { SQLError } from '../../../error';
+import { getFunctionName } from '../../helpers/ast_helper';
 import { isCaseInsensitive, stringCompare } from '../../helpers/collation';
 import { jsonCompare } from '../../helpers/json_compare';
 import { TEXT_FAMILIES } from '../../helpers/json_helper';
@@ -29,7 +30,12 @@ import type { MysqlValue } from '../../types/value_type';
 import type { ExprArgument } from '../collation';
 import type { GetValueResult } from '../evaluate';
 import type { CompileState, SyncGetValueResult } from './types';
-import type { Binary } from 'node-sql-parser/build/mysql';
+import type {
+  Binary,
+  ConvertDataType,
+  ExprList,
+  Unary,
+} from 'node-sql-parser/build/mysql';
 
 type Compare = (a: MysqlValue, b: MysqlValue) => number | null;
 type Family = (typeof FAMILY_BY_MYSQL_TYPE)[string];
@@ -249,10 +255,72 @@ function compileComparison(
   );
 }
 
+function rowElements(expr: Binary['left']): ExprList['value'] {
+  if (!('type' in expr)) {
+    return null;
+  }
+  if (expr.type === 'expr_list') {
+    return expr.value;
+  }
+  if (expr.type === 'function' && getFunctionName(expr.name) === 'ROW') {
+    return expr.args?.value ?? null;
+  }
+  return null;
+}
+
+function compileRowComparison(
+  expr: Binary,
+  state: CompileState,
+  operator: '=' | '<=>',
+  negate: boolean
+): GetValueResult {
+  const leftList: (Binary['left'] | ConvertDataType)[] = rowElements(
+    expr.left
+  ) ?? [expr.left];
+  const rightList: (Binary['right'] | ConvertDataType)[] = rowElements(
+    expr.right
+  ) ?? [expr.right];
+  if (leftList.length !== rightList.length) {
+    throw new SQLError({
+      code: 'ER_OPERAND_COLUMNS',
+      sqlMessage: `Operand should contain ${leftList.length} column(s)`,
+    });
+  }
+  let conjunction: Binary | undefined;
+  for (const [index, left] of leftList.entries()) {
+    const right = rightList[index];
+    if (
+      !right ||
+      'type' in left && left.type === 'datatype' ||
+      'type' in right && right.type === 'datatype'
+    ) {
+      throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+    }
+    const pair: Binary = { type: 'binary_expr', operator, left, right };
+    conjunction = conjunction
+      ? { type: 'binary_expr', operator: 'AND', left: conjunction, right: pair }
+      : pair;
+  }
+  if (!conjunction) {
+    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+  }
+  const tree: Binary | Unary = negate
+    ? { type: 'unary_expr', operator: 'NOT', expr: conjunction }
+    : conjunction;
+  return getValue(tree, state);
+}
+
+function isRowOperand(expr: Binary): boolean {
+  return rowElements(expr.left) !== null || rowElements(expr.right) !== null;
+}
+
 export function equalsOperator(
   expr: Binary,
   state: CompileState
 ): GetValueResult {
+  if (isRowOperand(expr)) {
+    return compileRowComparison(expr, state, '=', false);
+  }
   return compileComparison(expr, state, (order) => (order === 0 ? 1 : 0));
 }
 
@@ -260,6 +328,9 @@ export function notEqualsOperator(
   expr: Binary,
   state: CompileState
 ): GetValueResult {
+  if (isRowOperand(expr)) {
+    return compileRowComparison(expr, state, '=', true);
+  }
   return compileComparison(expr, state, (order) => (order === 0 ? 0 : 1));
 }
 
@@ -295,6 +366,9 @@ export function nullSafeEqualsOperator(
   expr: Binary,
   state: CompileState
 ): GetValueResult {
+  if (isRowOperand(expr)) {
+    return compileRowComparison(expr, state, '<=>', false);
+  }
   const compare = chooseCompare(expr.left, expr.right, state);
   return compileOperands(
     expr,
@@ -342,16 +416,64 @@ function compileLike(
   const caseInsensitive = isCaseInsensitive(
     getExprCollation([expr.left, expr.right], state)
   );
-  return compileOperands(expr, state, (subject, pattern) => {
-    if (subject === null || pattern === null) {
-      return null;
+  const escape = 'escape' in expr.right ? expr.right.escape : undefined;
+  let escapeChar: string | null = '\\';
+  if (escape && escape.value.type !== 'null') {
+    const text = escape.value.value;
+    if (Array.from(text).length > 1) {
+      throw new SQLError({ err: 'ER_WRONG_ARGUMENTS', args: ['ESCAPE'] });
     }
-    const regex = likeToRegExp(String(pattern), caseInsensitive);
-    return regex.test(String(subject)) !== negate ? 1 : 0;
-  });
+    escapeChar = text === '' ? null : text;
+  }
+  const subject = getValue(expr.left, state);
+  const pattern = getValue(expr.right, state);
+  if (pattern.kind === 'static') {
+    const regex =
+      pattern.value === null
+        ? null
+        : likeToRegExp(String(pattern.value), caseInsensitive, escapeChar);
+    if (subject.kind === 'static') {
+      return { kind: 'static', value: matchLikeRegex(subject.value, regex, negate) };
+    }
+    const subjectFunc = subject.func;
+    return {
+      kind: 'row',
+      func: (runState, row) =>
+        matchLikeRegex(subjectFunc(runState, row), regex, negate),
+    };
+  }
+  const patternFunc = pattern.func;
+  const subjectFunc = subject.kind === 'row' ? subject.func : () => subject.value;
+  return {
+    kind: 'row',
+    func: (runState, row) => {
+      const subjectValue = subjectFunc(runState, row);
+      const patternValue = patternFunc(runState, row);
+      if (subjectValue === null || patternValue === null) {
+        return null;
+      }
+      const regex = likeToRegExp(String(patternValue), caseInsensitive, escapeChar);
+      return regex.test(String(subjectValue)) !== negate ? 1 : 0;
+    },
+  };
 }
 
-function betweenBounds(expr: Binary): [ExprArgument, ExprArgument] {
+function matchLikeRegex(
+  subjectValue: MysqlValue,
+  regex: RegExp | null,
+  negate: boolean
+): MysqlValue {
+  if (subjectValue === null || regex === null) {
+    return null;
+  }
+  return regex.test(String(subjectValue)) !== negate ? 1 : 0;
+}
+
+function compileBetween(
+  expr: Binary,
+  state: CompileState,
+  negate: boolean
+): GetValueResult {
   const list = expr.right as { type?: string; value?: ExprArgument[] };
   if (
     list.type !== 'expr_list' ||
@@ -364,48 +486,75 @@ function betweenBounds(expr: Binary): [ExprArgument, ExprArgument] {
   if (minExpr === undefined || maxExpr === undefined) {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
-  return [minExpr, maxExpr];
-}
-
-function compileBetween(
-  expr: Binary,
-  state: CompileState,
-  negate: boolean
-): GetValueResult {
-  const [minExpr, maxExpr] = betweenBounds(expr);
   const value = getValue(expr.left, state);
   const min = getValue(minExpr, state);
   const max = getValue(maxExpr, state);
-  const lowerCompare = chooseCompare(expr.left, minExpr, state);
-  const upperCompare = chooseCompare(expr.left, maxExpr, state);
-  function test(v: MysqlValue, lo: MysqlValue, hi: MysqlValue): number | null {
-    if (v === null || lo === null || hi === null) {
+  let partner: ExprArgument | undefined;
+  let partnerRank = Infinity;
+  for (const bound of [minExpr, maxExpr]) {
+    const family = familyOf(bound, state);
+    if (family === 'null') {
+      continue;
+    }
+    const rank =
+      family === 'json' ? 0
+      : NUMERIC_FAMILIES.has(family) ? 1
+      : TEMPORAL_FAMILIES.has(family) ? 2
+      : 3;
+    if (rank < partnerRank) {
+      partner = bound;
+      partnerRank = rank;
+    }
+  }
+  const compare: Compare =
+    partner === undefined ? () => null : chooseCompare(expr.left, partner, state);
+  function between(v: MysqlValue, lo: MysqlValue, hi: MysqlValue): MysqlValue {
+    if (v === null) {
       return null;
     }
-    const low = lowerCompare(v, lo);
-    const high = upperCompare(v, hi);
+    const low = lo === null ? null : compare(v, lo);
+    const high = hi === null ? null : compare(v, hi);
+    if ((low !== null && low < 0) || (high !== null && high > 0)) {
+      return negate ? 1 : 0;
+    }
     if (low === null || high === null) {
       return null;
     }
-    const inside = low >= 0 && high <= 0;
-    return inside !== negate ? 1 : 0;
+    return negate ? 0 : 1;
   }
   if (
     value.kind === 'static' &&
     min.kind === 'static' &&
     max.kind === 'static'
   ) {
-    return { kind: 'static', value: test(value.value, min.value, max.value) };
+    try {
+      return {
+        kind: 'static',
+        value: between(value.value, min.value, max.value),
+      };
+    } catch (err) {
+      if (!(err instanceof SQLError)) {
+        throw err;
+      }
+      return {
+        kind: 'row',
+        func: () => {
+          throw err;
+        },
+      };
+    }
   }
+  const valueFunc = value.kind === 'static' ? () => value.value : value.func;
+  const minFunc = min.kind === 'static' ? () => min.value : min.func;
+  const maxFunc = max.kind === 'static' ? () => max.value : max.func;
   return {
     kind: 'row',
-    func: (runState, row) => {
-      const v =
-        value.kind === 'static' ? value.value : value.func(runState, row);
-      const lo = min.kind === 'static' ? min.value : min.func(runState, row);
-      const hi = max.kind === 'static' ? max.value : max.func(runState, row);
-      return test(v, lo, hi);
-    },
+    func: (runState, row) =>
+      between(
+        valueFunc(runState, row),
+        minFunc(runState, row),
+        maxFunc(runState, row)
+      ),
   };
 }
 

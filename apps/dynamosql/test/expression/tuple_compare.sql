@@ -1,0 +1,28 @@
+-- Row constructor comparison with =, <>, and <=>
+CREATE DATABASE IF NOT EXISTS tuple_compare_db;
+CREATE TEMPORARY TABLE tuple_compare_db.orders (tenant_id INT, order_id INT, amount INT, PRIMARY KEY (tenant_id, order_id));
+INSERT INTO tuple_compare_db.orders VALUES (7, 42, 100), (7, 43, 200), (8, 42, 300);
+SELECT (1, 2) = (1, 2) AS tuple_eq_match;
+SELECT (1, 2) = (1, 3) AS tuple_eq_mismatch;
+SELECT (1, NULL) = (2, 3) AS tuple_eq_null_definite_false;
+SELECT (1, NULL) = (1, 3) AS tuple_eq_null_unknown;
+SELECT (1, NULL) = (1, NULL) AS tuple_eq_null_both;
+SELECT (1, 2) <> (1, 3) AS tuple_ne_mismatch;
+SELECT (1, 2) <> (1, 2) AS tuple_ne_match;
+SELECT (1, NULL) <> (2, 3) AS tuple_ne_null_definite_false;
+SELECT (1, NULL) <> (1, 3) AS tuple_ne_null_unknown;
+SELECT (1, 2) <=> (1, 2) AS tuple_nullsafe_match;
+SELECT (1, 2) <=> (1, 3) AS tuple_nullsafe_mismatch;
+SELECT (1, NULL) <=> (1, NULL) AS tuple_nullsafe_both_null;
+SELECT (1, NULL) <=> (1, 3) AS tuple_nullsafe_one_null;
+SELECT ROW(1, 2) = ROW(1, 2) AS row_fn_eq_match;
+SELECT ROW(1, 2) = (1, 3) AS row_fn_eq_mismatch;
+SELECT ROW(1, 2) <=> ROW(1, NULL) AS row_fn_nullsafe_mismatch;
+SELECT ('a', 'B') = ('A', 'b') AS tuple_eq_string_ci;
+SELECT (1 + 1, 'x') = (2, 'x') AS tuple_eq_expression;
+SELECT (1, 2) = (1, 2) AND (3, 4) <> (3, 5) AS tuple_in_and;
+SELECT NOT ((1, 2) = (1, 3)) AS tuple_not_wrapped;
+SELECT tenant_id, order_id, amount FROM tuple_compare_db.orders WHERE (tenant_id, order_id) = (7, 42) ORDER BY amount;
+SELECT amount FROM tuple_compare_db.orders WHERE (tenant_id, order_id) <> (7, 42) ORDER BY amount;
+SELECT amount FROM tuple_compare_db.orders WHERE (tenant_id, order_id) <=> (8, 42) ORDER BY amount;
+DROP DATABASE tuple_compare_db;

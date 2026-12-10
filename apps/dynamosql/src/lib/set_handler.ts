@@ -6,6 +6,7 @@ import GlobalSettings from '../global_settings';
 import { getExprCollation } from './expression/collation';
 import { getExprMysqlType } from './expression/mysql_type';
 import { compileAsync } from './expression/value';
+import { isDefaultValue } from './helpers/ast_helper';
 import { toUserVariable } from './helpers/user_variable';
 import * as SelectHandler from './select_handler';
 
@@ -48,6 +49,24 @@ async function _handleAssignment(
 ): Promise<void> {
   const { session, signal } = params;
   const { left, right } = expr;
+  const { prefix, members } = left;
+  const scope = members.length > 0 ? left.name.toLowerCase() : '';
+  const firstMember = members[0];
+  const name =
+    members.length > 0 && typeof firstMember === 'string'
+      ? firstMember
+      : left.name;
+  if (
+    isDefaultValue(right) &&
+    (prefix === '@@' || prefix === null) &&
+    scope !== 'global'
+  ) {
+    session.setSessionVariable(
+      String(name),
+      GlobalSettings.getGlobalVariable(String(name))
+    );
+    return;
+  }
   let value: MysqlValue;
   let info: MysqlTypeInfo;
   let collation: COLLATIONS | null = null;
@@ -75,14 +94,6 @@ async function _handleAssignment(
     info = getExprMysqlType(right, state);
     collation = getExprCollation(right, state);
   }
-  const { prefix, members } = left;
-  const scope = members.length > 0 ? left.name.toLowerCase() : '';
-  const firstMember = members[0];
-  const name =
-    members.length > 0 && typeof firstMember === 'string'
-      ? firstMember
-      : left.name;
-
   if (prefix === '@') {
     session.setVariable(
       left.name,

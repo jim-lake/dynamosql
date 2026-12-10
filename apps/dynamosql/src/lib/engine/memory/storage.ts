@@ -46,6 +46,7 @@ export interface TableState {
 export interface TableData extends TableState {
   table: string;
   collation: COLLATIONS;
+  comment: string;
   column_list: MemoryColumnDef[];
   primary_key: PrimaryKey;
 }

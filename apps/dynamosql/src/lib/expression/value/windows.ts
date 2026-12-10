@@ -22,7 +22,7 @@ import type {
   GetValueResult,
   WindowAccumulatorFactory,
 } from '../evaluate';
-import type { CompileState, WindowFunction } from './types';
+import type { CompileState, WindowFunction, WindowOver } from './types';
 import type {
   AggrFunc,
   Function as FunctionExpr,
@@ -141,11 +141,11 @@ const WindowFunctions: Record<string, WindowFunction> = {
 };
 
 export function compileWindow(
-  expr: AggrFunc | FunctionExpr,
+  node: AggrFunc | FunctionExpr,
   state: CompileState
 ): GetValueResult {
   const name =
-    expr.type === 'aggr_func' ? expr.name : getFunctionName(expr.name);
+    node.type === 'aggr_func' ? node.name : getFunctionName(node.name);
   const { windows } = state;
   if (!windows || state.scope !== null) {
     throw new SQLError({
@@ -153,12 +153,27 @@ export function compileWindow(
       args: [name.toUpperCase()],
     });
   }
-  const over = (expr as { over?: unknown }).over;
+  const over = node.over;
   const compile = WindowFunctions[name.toLowerCase()];
   if (!isWindowOver(over) || !compile) {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
-  const spec = getWindowSpecification(over);
+  let resolved: WindowOver = over;
+  let expr: AggrFunc | FunctionExpr = node;
+  if (typeof over.as_window_specification === 'string') {
+    const named = state.namedWindows?.get(
+      over.as_window_specification.toLowerCase()
+    );
+    if (!named || !isWindowOver(named)) {
+      throw new SQLError({
+        err: 'ER_WINDOW_NO_SUCH_WINDOW',
+        args: [over.as_window_specification],
+      });
+    }
+    resolved = named;
+    expr = { ...node, over: named };
+  }
+  const spec = getWindowSpecification(resolved);
   const inner: CompileState = { ...state, operands: [], scope: 'window' };
   const partitionKeys = (spec.partitionby ?? []).map((part) => ({
     result: getValueAsync(part.expr, inner),

@@ -135,7 +135,12 @@ export function cellConvert(
     }
     case 'TIME': {
       const fsp = column.fsp ?? 0;
-      return convertTime({ value, decimals: fsp, timeZone: flags.timeZone });
+      return convertTime({
+        value,
+        decimals: fsp,
+        timeZone: flags.timeZone,
+        strict,
+      });
     }
     case 'DECIMAL':
     case 'NUMERIC': {

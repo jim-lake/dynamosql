@@ -33,6 +33,21 @@ describe('Temp', function () {
     { checkChanged: true, verify_field_types: true }
   );
   runTests(
+    'memory_table_comment.sql',
+    path.join(__dirname, 'memory_table_comment.sql'),
+    { checkChanged: true, verify_field_types: true }
+  );
+  runTests(
+    'memory_insert_default.sql',
+    path.join(__dirname, 'memory_insert_default.sql'),
+    { checkChanged: true, verify_field_types: true }
+  );
+  runTests(
+    'memory_insert_default_error.sql',
+    path.join(__dirname, 'memory_insert_default_error.sql'),
+    { allowedErrors: 'SAME_CODE', checkChanged: true, verify_field_types: true }
+  );
+  runTests(
     'memory_field_types.sql',
     path.join(__dirname, 'memory_field_types.sql'),
     { checkChanged: true, verify_field_types: true }
@@ -309,6 +324,7 @@ describe('Temp', function () {
     'memory_convert_precision.sql',
     'memory_convert_trim.sql',
     'memory_convert_numeric_literal.sql',
+    'time_insert_range.sql',
   ]) {
     runTests(name, path.join(__dirname, name), {
       checkChanged: true,
@@ -326,6 +342,7 @@ describe('Temp', function () {
     'memory_convert_precision_error.sql',
     'memory_convert_empty_error.sql',
     'memory_convert_char_error.sql',
+    'time_insert_range_error.sql',
   ]) {
     runTests(name, path.join(__dirname, name), {
       allowedErrors: 'SAME_CODE',

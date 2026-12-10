@@ -1,0 +1,11 @@
+CREATE DATABASE IF NOT EXISTS in_subq_err;
+USE in_subq_err;
+DROP TABLE IF EXISTS in_err_outer;
+DROP TABLE IF EXISTS in_err_src;
+CREATE TABLE in_err_outer (a INT, b INT) ENGINE=MEMORY;
+CREATE TABLE in_err_src (a INT, b INT) ENGINE=MEMORY;
+INSERT INTO in_err_outer VALUES (1, 2);
+INSERT INTO in_err_src VALUES (1, 2);
+SELECT a FROM in_err_outer WHERE a IN (SELECT a, b FROM in_err_src);
+SELECT a FROM in_err_outer WHERE a NOT IN (SELECT a, b FROM in_err_src);
+DROP DATABASE in_subq_err;

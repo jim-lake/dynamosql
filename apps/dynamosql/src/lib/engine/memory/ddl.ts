@@ -62,6 +62,7 @@ export async function getTableInfo(
     return {
       table,
       collation: data.collation,
+      comment: data.comment,
       primary_key: data.primary_key.columns,
       primaryType: data.primary_key.type,
       column_list: data.column_list,
@@ -164,6 +165,7 @@ export async function createTable(params: CreateTableParams): Promise<void> {
     },
 
     collation: params.collation,
+    comment: params.comment ?? '',
     row_map: new Map(),
     indexList: [],
   };

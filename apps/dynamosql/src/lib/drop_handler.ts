@@ -40,7 +40,15 @@ export async function query(
       throw new SQLError('no_current_database');
     }
 
-    const opts = { dynamodb, session, database, table: table ?? '', signal };
+    const is_temp = ast.temporary === 'temporary';
+    const opts = {
+      dynamodb,
+      session,
+      database,
+      table: table ?? '',
+      is_temp,
+      signal,
+    };
 
     try {
       await SchemaManager.dropTable(opts);

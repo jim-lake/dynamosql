@@ -167,18 +167,18 @@ function compileExtract(
     const root = toDoc(values[0]);
     const segment_lists = values
       .slice(1)
-      .map((value) => _parsePath(String(value), true));
+      .map((value) => _parsePath(String(value), true, true));
     const match_list = segment_lists.flatMap((segment_list) =>
       _select(root, segment_list)
     );
     if (match_list.length === 0) {
       return null;
     }
-    const has_range = segment_lists.some((segment_list) =>
-      segment_list.some(({ kind }) => kind === 'range')
+    const has_multi = segment_lists.some((segment_list) =>
+      segment_list.some(({ kind }) => kind === 'range' || kind === 'member_all')
     );
     const result =
-      values.length === 2 && !has_range ? match_list[0] : match_list;
+      values.length === 2 && !has_multi ? match_list[0] : match_list;
     if (unquote) {
       return typeof result === 'string' ? result : JSON.stringify(result);
     }

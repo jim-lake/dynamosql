@@ -153,8 +153,20 @@ function _dbToSchemata(database: string): Row {
 async function _tableToTable(
   database: string,
   table: string,
-  _params: RowListParams
+  params: RowListParams
 ): Promise<Row> {
+  const { dynamodb, session } = params;
+  const table_comment =
+    database.toLowerCase() === '_dynamodb'
+      ? undefined
+      : (
+          await getEngine(database, table, session).getTableInfo({
+            dynamodb,
+            database,
+            table,
+            session,
+          })
+        ).comment;
   return {
     table_catalog: 'def',
     table_schema: database,
@@ -176,7 +188,7 @@ async function _tableToTable(
     table_collation: null,
     checksum: null,
     create_options: '',
-    table_comment: '',
+    table_comment: table_comment ?? '',
   };
 }
 function _columnToColumns(

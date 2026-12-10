@@ -30,7 +30,6 @@ import type { CompileState, FunctionHandler } from './types';
 import type { Function as FunctionExpr } from 'node-sql-parser/build/mysql';
 
 const DAY_MS = 86400000;
-const MAX_TIME_SECONDS = 838 * 3600 + 59 * 60 + 59;
 const TIME_ONLY_PATTERN = /^-?\d+:\d+(:\d+(\.\d+)?)?$/;
 const TEMPORAL_TYPES = ['DATE', 'DATETIME', 'TIMESTAMP', 'TIME'];
 const TIMESTAMP_UNIT_MICROS = new Map<string, bigint>([
@@ -289,11 +288,6 @@ function timeOrDateTime(
   return convertDateTime({ value, timeZone });
 }
 
-function clampedTime(seconds: number, decimals: number): SQLTime | null {
-  const magnitude = Math.min(Math.abs(seconds), MAX_TIME_SECONDS);
-  return createSQLTime({ time: Math.sign(seconds) * magnitude, decimals });
-}
-
 function addTimeHandler(
   expr: FunctionExpr,
   state: CompileState,
@@ -323,7 +317,10 @@ function addTimeHandler(
       );
       let result: MysqlValue;
       if (base instanceof SQLTime) {
-        result = clampedTime(base.getTime() + shift.getTime() * sign, decimals);
+        result = createSQLTime({
+          time: base.getTime() + shift.getTime() * sign,
+          decimals,
+        });
       } else {
         const micros = Math.round(shift.getTime() * 1000000);
         const interval = createSQLInterval(
@@ -602,11 +599,11 @@ export const DateCalcFunctions: Record<string, FunctionHandler> = {
       ],
       ([a, b]) => {
         if (a instanceof SQLTime && b instanceof SQLTime) {
-          return clampedTime(a.getTime() - b.getTime(), decimals);
+          return createSQLTime({ time: a.getTime() - b.getTime(), decimals });
         }
         if (a instanceof SQLDateTime && b instanceof SQLDateTime) {
           const micros = wallMicros(a, timeZone) - wallMicros(b, timeZone);
-          return clampedTime(Number(micros) / 1000000, decimals);
+          return createSQLTime({ time: Number(micros) / 1000000, decimals });
         }
         return null;
       }

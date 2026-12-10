@@ -1,3 +1,4 @@
+import { roundDecimalText } from '../helpers/sql_conversion';
 import { offsetAtTime } from '../helpers/timezone';
 
 const YEAR_MULT = 10000;
@@ -33,13 +34,10 @@ export class SQLDateTime {
     if (params.fraction !== undefined) {
       this._fraction = params.fraction;
     } else {
-      this._fraction = parseFloat(
-        '0.' +
-          (String(params.time).split('.')[1] ?? '').slice(0, 6).padEnd(6, '0')
-      );
+      this._fraction = parseFloat('0.' + (String(params.time).split('.')[1] ?? ''));
     }
     this._decimals = params.decimals ?? (this._fraction ? 6 : 0);
-    this._fraction = parseFloat(this._fraction.toFixed(this._decimals));
+    this._fraction = roundDecimalText(this._fraction, this._decimals);
     if (this._fraction >= 1.0) {
       this._fraction = 0;
       this._time += this._time < 0 ? -1 : 1;

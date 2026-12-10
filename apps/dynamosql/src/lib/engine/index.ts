@@ -78,6 +78,7 @@ export interface IndexInfo {
 export interface TableInfo {
   table: string;
   collation: COLLATIONS | null;
+  comment?: string;
   primary_key: readonly string[];
   primaryType: IndexType;
   column_list: readonly ColumnDef[];
@@ -159,6 +160,7 @@ export interface CreateTableParams {
   database: string;
   is_temp?: boolean;
   signal?: AbortSignal;
+  comment?: string;
 }
 export interface UniqueDefParam {
   name: string;

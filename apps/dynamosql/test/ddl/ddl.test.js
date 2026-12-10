@@ -64,6 +64,10 @@ describe('DDL', function () {
     timeout: 30000,
     verify_field_types: true,
   });
+  runTests('desc_columns.sql', path.join(__dirname, 'desc_columns.sql'), {
+    timeout: 30000,
+    verify_field_types: true,
+  });
   runTests('show_index.sql', path.join(__dirname, 'show_index.sql'), {
     timeout: 30000,
     verify_field_types: true,
@@ -72,7 +76,37 @@ describe('DDL', function () {
     timeout: 30000,
     verify_field_types: true,
   });
+  runTests(
+    'show_create_database.sql',
+    path.join(__dirname, 'show_create_database.sql'),
+    { timeout: 30000, verify_field_types: true }
+  );
   runTests('show_warnings.sql', path.join(__dirname, 'show_warnings.sql'), {
+    timeout: 30000,
+    verify_field_types: true,
+  });
+  runTests('show_like.sql', path.join(__dirname, 'show_like.sql'), {
+    timeout: 30000,
+    verify_field_types: true,
+  });
+  runTests(
+    'show_character_set.sql',
+    path.join(__dirname, 'show_character_set.sql'),
+    { timeout: 30000, verify_field_types: true }
+  );
+  runTests('show_collation.sql', path.join(__dirname, 'show_collation.sql'), {
+    timeout: 30000,
+    verify_field_types: true,
+  });
+  runTests('create_schema.sql', path.join(__dirname, 'create_schema.sql'), {
+    timeout: 30000,
+    verify_field_types: true,
+  });
+  runTests('show_full.sql', path.join(__dirname, 'show_full.sql'), {
+    timeout: 30000,
+    verify_field_types: true,
+  });
+  runTests('show_where.sql', path.join(__dirname, 'show_where.sql'), {
     timeout: 30000,
     verify_field_types: true,
   });
@@ -116,6 +150,14 @@ describe('DDL', function () {
   runTests('drop_multi.sql', path.join(__dirname, 'drop_multi.sql'), {
     verify_field_types: true,
   });
+  runTests('drop_temporary.sql', path.join(__dirname, 'drop_temporary.sql'), {
+    verify_field_types: true,
+  });
+  runTests(
+    'drop_temporary_error.sql',
+    path.join(__dirname, 'drop_temporary_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
   runTests(
     'drop_database_if_exists.sql',
     path.join(__dirname, 'drop_database_if_exists.sql'),

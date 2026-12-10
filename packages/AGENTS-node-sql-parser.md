@@ -19,6 +19,15 @@ Testing and validation apply only to `packages/node-sql-parser/`.
 - Types: `types/mysql.d.ts`. Do not edit other `types/*.d.ts` files.
 - Do not edit `build/`, `umd/`, `node_modules/`, or `test/types/mysql/types.guard.ts`. The first three are generated, and the guard file is regenerated from `types/mysql.d.ts`.
 
+## Local MySQL 8.4 is always available
+
+You ALWAYS have unlimited access to a local MySQL 8.4 server (plain `mysql` with no flags works). Use it freely and without asking, for as many queries as you need.
+
+- Check every statement you add to a fixture or spec against it before you report the work as done. A statement must be accepted by MySQL 8.4 unless it sits in a spec that tests rejected SQL, and then MySQL must reject it.
+- Check a parser gap against it before you fix the gap, so the fix matches what MySQL really does.
+- Do the checks in a scratch database with a distinctive name (for example `zz_parser_chk`). Drop it when you finish. Do not touch databases you did not create.
+- A parser success is not evidence that MySQL accepts the statement. Only the server's answer counts.
+
 ## Primary workflow
 
 Most changes follow this order:

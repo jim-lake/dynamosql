@@ -1,0 +1,10 @@
+CREATE DATABASE IF NOT EXISTS mem_table_comment_db;
+USE mem_table_comment_db;
+CREATE TABLE tc_mem (id INT) ENGINE=MEMORY COMMENT='memory table';
+CREATE TABLE tc_quoted (id INT) ENGINE=MEMORY COMMENT='it''s a ''test''';
+CREATE TABLE tc_backslash (id INT) ENGINE=MEMORY COMMENT='a\\b';
+CREATE TABLE tc_empty (id INT) ENGINE=MEMORY COMMENT='';
+CREATE TABLE tc_none (id INT) ENGINE=MEMORY;
+SELECT TABLE_NAME, TABLE_COMMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'mem_table_comment_db' ORDER BY TABLE_NAME;
+USE _dynamodb;
+DROP DATABASE mem_table_comment_db;

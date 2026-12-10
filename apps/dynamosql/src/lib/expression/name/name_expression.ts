@@ -87,6 +87,10 @@ export function getExprName(
     case 'hex_string':
     case 'full_hex_string':
       return `x'${(expr as ValueNode).value}'`;
+    case 'date':
+    case 'time':
+    case 'timestamp':
+      return `${node.type.toUpperCase()} '${(expr as ValueNode).value}'`;
     case 'star':
       return '*';
     case 'column_ref':

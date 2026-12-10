@@ -1,14 +1,16 @@
 import { SQLError, NoSingleOperationError } from '../error';
 
-import { getDatabaseFromUpdate } from './helpers/ast_helper';
+import { getDatabaseFromUpdate, isDefaultValue } from './helpers/ast_helper';
 import { resolveReferences } from './helpers/column_ref_helper';
 import { makeEngineGroups } from './helpers/engine_groups';
 import { evaluateCell } from './helpers/run_value';
 import { runSelect } from './helpers/select_modify';
 import * as SchemaManager from './schema_manager';
+import * as SelectHandler from './select_handler';
 import * as TransactionManager from './transaction_manager';
 
 import type { CellValue, UpdateChange, EngineValue } from './engine';
+import type { SubqueryValues } from './expression';
 import type { HandlerParams, ChangedResult } from './handler_types';
 import type { RequestInfo } from './helpers/column_ref_helper';
 import type { From, BaseFrom, Update } from 'node-sql-parser/build/mysql';
@@ -80,6 +82,15 @@ async function _multipleUpdate(
   let affectedRows = 0;
   let changedRows = 0;
 
+  const subqueryValues: SubqueryValues = new Map();
+  for (const item of ast.set) {
+    await SelectHandler.collectScalarSubqueries(
+      item.value,
+      params,
+      subqueryValues
+    );
+  }
+
   // Get rows to update
   const { result_list, tableInfoMap } = await runSelect(params);
 
@@ -97,18 +108,43 @@ async function _multipleUpdate(
       for (const item of ast.set.filter(
         (entry) => setListMap.get(entry) === object
       )) {
-        const value = await evaluateCell(
-          item.value,
-          {
-            session,
-            signal,
-            columnRefMap,
-            tableInfoMap,
-            isWrite: true,
-            isIgnore: Boolean(ast.ignore),
-          },
-          row
-        );
+        let value: CellValue;
+        if (isDefaultValue(item.value)) {
+          const column = tableInfoMap
+            .get(object)
+            ?.columns.find((col) => col.name_lc === item.column.toLowerCase());
+          if (!column) {
+            throw new SQLError({
+              err: 'column_not_found',
+              args: [item.column],
+            });
+          }
+          if (column.defaultValue === undefined) {
+            if (session.strictMode && !ast.ignore) {
+              throw new SQLError({
+                err: 'ER_NO_DEFAULT_FOR_FIELD',
+                args: [column.name],
+              });
+            }
+            value = null;
+          } else {
+            value = column.defaultValue;
+          }
+        } else {
+          value = await evaluateCell(
+            item.value,
+            {
+              session,
+              signal,
+              columnRefMap,
+              tableInfoMap,
+              isWrite: true,
+              isIgnore: Boolean(ast.ignore),
+              subqueryValues,
+            },
+            row
+          );
+        }
         set_list.push({ column: item.column, value });
       }
       if (set_list.length > 0) {

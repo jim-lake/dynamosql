@@ -9,7 +9,12 @@ import * as AlterHandler from './lib/alter_handler';
 import * as CreateHandler from './lib/create_handler';
 import * as DeleteHandler from './lib/delete_handler';
 import * as DropHandler from './lib/drop_handler';
+import { getExprCollation } from './lib/expression/collation';
+import { getExprMysqlType } from './lib/expression/mysql_type';
+import { isColumnRef } from './lib/helpers/ast_helper';
+import { likeToRegExp } from './lib/helpers/like_helper';
 import { typeCast } from './lib/helpers/type_cast_helper';
+import { toUserVariable } from './lib/helpers/user_variable';
 import * as InsertHandler from './lib/insert_handler';
 import * as SelectHandler from './lib/select_handler';
 import * as SetHandler from './lib/set_handler';
@@ -217,6 +222,26 @@ export class Query extends EventEmitter {
           result: await DeleteHandler.query({ ...params, ast }),
           columns: undefined,
         };
+      case 'desc': {
+        const { column } = ast;
+        function matchesName(name: string): boolean {
+          if (column === null || column === undefined) {
+            return true;
+          }
+          if (isColumnRef(column)) {
+            return name.toLowerCase() === String(column.column).toLowerCase();
+          }
+          const pattern = typeof column === 'string' ? column : column.value;
+          return likeToRegExp(pattern, true).test(name);
+        }
+        const { rows, columns } = await ShowHandler.showColumns(params, {
+          table: { db: null, table: ast.table, as: null },
+          full: false,
+          where: null,
+          matchesName,
+        });
+        return { result: rows, columns };
+      }
       case 'drop':
         return {
           result: await DropHandler.query({ ...params, ast }),
@@ -233,6 +258,45 @@ export class Query extends EventEmitter {
         return { result: rows, columns };
       }
       case 'select': {
+        if (ast.into.keyword === 'var' && Array.isArray(ast.into.expr)) {
+          const targets = ast.into.expr;
+          const { resultIter, queryColumns, state } =
+            await SelectHandler.iterQuery({ ...params, ast });
+          if (queryColumns.length !== targets.length) {
+            throw new SQLError({ err: 'ER_WRONG_NUMBER_OF_COLUMNS_IN_SELECT' });
+          }
+          let rowCount = 0;
+          for await (const batch of resultIter) {
+            for (const row of batch) {
+              if (rowCount > 0) {
+                throw new SQLError({
+                  code: 'ER_TOO_MANY_ROWS',
+                  sqlMessage: 'Result consisted of more than one row',
+                });
+              }
+              rowCount++;
+              for (const [i, target] of targets.entries()) {
+                const column = queryColumns[i];
+                if (!column) {
+                  throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+                }
+                params.session.setVariable(
+                  target.name,
+                  toUserVariable(
+                    row.result[i],
+                    getExprMysqlType(column.expr, state),
+                    getExprCollation(column.expr, state),
+                    params.session
+                  )
+                );
+              }
+            }
+          }
+          return {
+            result: { ...DEFAULT_RESULT, affectedRows: rowCount },
+            columns: undefined,
+          };
+        }
         const { resultIter, columns } = await SelectHandler.query({
           ...params,
           ast: ast,

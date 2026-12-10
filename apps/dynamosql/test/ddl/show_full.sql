@@ -1,0 +1,10 @@
+DROP SCHEMA IF EXISTS test_show_full;
+CREATE SCHEMA test_show_full;
+USE test_show_full;
+CREATE TABLE show_full_only (id INT PRIMARY KEY) ENGINE=MEMORY;
+CREATE TABLE other_full (id INT PRIMARY KEY) ENGINE=MEMORY;
+SHOW FULL TABLES LIKE 'show_full_only';
+SHOW FULL TABLES LIKE 'other%';
+SHOW FULL TABLES FROM test_show_full LIKE 'show_full_only';
+SHOW FULL TABLES FROM test_show_full LIKE 'nomatch%';
+DROP SCHEMA test_show_full;

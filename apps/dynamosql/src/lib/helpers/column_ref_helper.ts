@@ -129,9 +129,11 @@ export function resolveReferences(
     if (!isBaseFrom(object)) {
       return;
     }
-    const fromEntry = object.db
-      ? db_map[object.db]?.[object.table]
-      : table_map[object.table];
+    const fromEntry = object.as
+      ? table_map[object.as]
+      : object.db
+        ? db_map[object.db]?.[object.table]
+        : table_map[object.table];
     if (!fromEntry) {
       throw new SQLError({ err: 'table_not_found', args: [object.table] });
     } else {
@@ -158,7 +160,8 @@ export function resolveReferences(
     );
   }
   const joinConditions = from?.map((item) => ('on' in item ? item.on : null));
-  [joinConditions, columns, where].forEach((item: unknown) => {
+  const namedWindows = ast.type === 'select' ? ast.window : undefined;
+  [joinConditions, columns, where, namedWindows].forEach((item: unknown) => {
     walkColumnRefs(item, resolveObject);
   });
 
@@ -198,7 +201,9 @@ export function resolveReferences(
   if (ast.type === 'select') {
     const groupby = ast.groupby ? ast.groupby.columns : undefined;
     if (groupby !== undefined) {
-      walkColumnRefs(groupby, resolveObject);
+      walkColumnRefs(groupby, (object: unknown) => {
+        resolveObject(object, result_map);
+      });
     }
   }
   const orderby = ast.orderby;

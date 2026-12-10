@@ -1,0 +1,16 @@
+CREATE DATABASE IF NOT EXISTS mem_time_range_err_db;
+USE mem_time_range_err_db;
+SET SESSION sql_mode = 'STRICT_TRANS_TABLES,STRICT_ALL_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,TRADITIONAL,NO_ENGINE_SUBSTITUTION';
+CREATE TEMPORARY TABLE t_err (id INT PRIMARY KEY, t TIME, t6 TIME(6), t0 TIME(0));
+INSERT INTO t_err (id, t, t6, t0) VALUES (1, '839:00:00', NULL, NULL);
+INSERT INTO t_err (id, t, t6, t0) VALUES (1, '-839:00:00', NULL, NULL);
+INSERT INTO t_err (id, t, t6, t0) VALUES (1, NULL, '838:59:59.000001', NULL);
+INSERT INTO t_err (id, t, t6, t0) VALUES (1, NULL, NULL, '838:59:59.4');
+INSERT INTO t_err (id, t, t6, t0) VALUES (1, NULL, NULL, '838:59:59.5');
+INSERT INTO t_err (id, t, t6, t0) VALUES (1, NULL, NULL, 8390000);
+INSERT INTO t_err (id, t, t6, t0) VALUES (2, '01:00:00', NULL, NULL);
+UPDATE t_err SET t = '839:00:00' WHERE id = 2;
+INSERT INTO t_err (id, t, t6, t0) VALUES (3, '01:00:00', NULL, NULL), (4, '839:00:00', NULL, NULL), (5, '02:00:00', NULL, NULL);
+SELECT id, t, t6, t0 FROM t_err ORDER BY id;
+USE _dynamodb;
+DROP DATABASE mem_time_range_err_db;

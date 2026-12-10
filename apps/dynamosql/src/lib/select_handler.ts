@@ -53,9 +53,12 @@ import type { SelectModifyAST } from './helpers/select_modify';
 import type { MysqlType, MysqlValue } from './types/value_type';
 import type {
   AST,
+  AggrFunc,
+  Binary,
+  Column,
   ColumnRef,
+  ConvertDataType,
   From,
-  FunctionName,
   Select,
 } from 'node-sql-parser/build/mysql';
 
@@ -70,7 +73,7 @@ export interface SelectResult {
 export async function query(
   params: HandlerParams<Select>
 ): Promise<SelectResult> {
-  const { resultIter, queryColumns, columnRefMap } = await _iterQuery(params);
+  const { resultIter, queryColumns, columnRefMap } = await iterQuery(params);
   const columns = calcColumns(queryColumns, columnRefMap);
   async function* _makeIter(): AsyncIterable<MysqlValue[][]> {
     for await (const batch of resultIter) {
@@ -101,7 +104,7 @@ export async function internalQuery(
   params: InternalQueryParams
 ): Promise<InternalQueryResult> {
   const { resultIter, queryColumns, columnRefMap, state } =
-    await _iterQuery(params);
+    await iterQuery(params);
 
   let row_list: SourceRowResult[] = [];
   for await (const batch of resultIter) {
@@ -115,28 +118,64 @@ export async function internalQuery(
   const rows = row_list.map((row) => row.result);
   return { rows, columns, queryColumns, row_list, state };
 }
-type PlainNode = Record<string, unknown>;
-function _isPlainNode(value: unknown): value is PlainNode {
-  return typeof value === 'object' && value !== null;
-}
-async function _collectScalarSubqueries(
-  expr: unknown,
-  params: InternalQueryParams,
+export async function collectScalarSubqueries(
+  expr: Binary['left'] | Column['expr'] | ConvertDataType | null | undefined,
+  params: Pick<InternalQueryParams, 'dynamodb' | 'session' | 'signal'>,
   values: SubqueryValues
 ): Promise<void> {
-  if (!_isPlainNode(expr)) {
+  if (isSelectSubquery(expr)) {
+    const ast: Select = expr.ast;
+    const { rows, columns, queryColumns, state } = await internalQuery({
+      dynamodb: params.dynamodb,
+      session: params.session,
+      signal: params.signal,
+      ast:
+        ast.limit || ast._next
+          ? ast
+          : {
+              ...ast,
+              limit: { seperator: '', value: [{ type: 'number', value: 2 }] },
+            },
+    });
+    if (columns.length !== 1) {
+      throw new SQLError({
+        code: 'ER_OPERAND_COLUMNS',
+        sqlMessage: 'Operand should contain 1 column(s)',
+      });
+    }
+    if (rows.length > 1) {
+      throw new SQLError({
+        code: 'ER_SUBQUERY_NO_1_ROW',
+        sqlMessage: 'Subquery returns more than 1 row',
+      });
+    }
+    const [firstColumn] = queryColumns;
+    if (!firstColumn) {
+      throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+    }
+    values.set(expr, {
+      value: rows[0]?.[0] ?? null,
+      type: getExprMysqlType(firstColumn.expr, state),
+      collation: [
+        getExprCollation(firstColumn.expr, state),
+        getExprCoercibility(firstColumn.expr, state),
+      ],
+    });
+    return;
+  }
+  if (!expr || !('type' in expr)) {
     return;
   }
   const existsOperand =
     expr.type === 'function' &&
-    getFunctionName(expr.name as FunctionName).toUpperCase() === 'EXISTS'
-      ? (expr.args as { value?: unknown[] } | undefined)?.value?.[0]
+    getFunctionName(expr.name).toUpperCase() === 'EXISTS'
+      ? expr.args?.value?.[0]
       : expr.type === 'unary_expr' &&
-          String(expr.operator).toUpperCase() === 'NOT EXISTS'
+          expr.operator.toUpperCase() === 'NOT EXISTS'
         ? expr.expr
         : undefined;
   if (isSelectSubquery(existsOperand)) {
-    const { ast } = existsOperand;
+    const ast: Select = existsOperand.ast;
     const { rows } = await internalQuery({
       dynamodb: params.dynamodb,
       session: params.session,
@@ -157,56 +196,55 @@ async function _collectScalarSubqueries(
     return;
   }
   if (expr.type === 'unary_expr') {
-    await _collectScalarSubqueries(expr.expr, params, values);
+    await collectScalarSubqueries(expr.expr, params, values);
     return;
   }
   if (expr.type === 'function') {
-    const args = (expr.args as { value?: unknown[] } | undefined)?.value ?? [];
-    for (const arg of args) {
-      await _collectScalarSubqueries(arg, params, values);
+    for (const arg of expr.args?.value ?? []) {
+      await collectScalarSubqueries(arg, params, values);
     }
     return;
   }
   if (expr.type !== 'binary_expr') {
     return;
   }
-  for (const side of ['left', 'right']) {
-    const operand = expr[side];
-    if (isSelectSubquery(operand)) {
-      const { rows, columns, queryColumns, state } = await internalQuery({
-        dynamodb: params.dynamodb,
-        session: params.session,
-        signal: params.signal,
-        ast: operand.ast,
+  await collectScalarSubqueries(expr.left, params, values);
+  const inList = expr.right;
+  const lookup =
+    'type' in inList &&
+    inList.type === 'expr_list' &&
+    inList.value?.length === 1
+      ? inList.value[0]
+      : undefined;
+  if (/^(NOT )?IN$/i.test(expr.operator) && isSelectSubquery(lookup)) {
+    const { rows, columns, queryColumns, state } = await internalQuery({
+      dynamodb: params.dynamodb,
+      session: params.session,
+      signal: params.signal,
+      ast: lookup.ast,
+    });
+    if (columns.length !== 1) {
+      throw new SQLError({
+        code: 'ER_OPERAND_COLUMNS',
+        sqlMessage: 'Operand should contain 1 column(s)',
       });
-      if (columns.length !== 1) {
-        throw new SQLError({
-          code: 'ER_OPERAND_COLUMNS',
-          sqlMessage: 'Operand should contain 1 column(s)',
-        });
-      }
-      if (rows.length > 1) {
-        throw new SQLError({
-          code: 'ER_SUBQUERY_NO_1_ROW',
-          sqlMessage: 'Subquery returns more than 1 row',
-        });
-      }
-      const [firstColumn] = queryColumns;
-      if (!firstColumn) {
-        throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-      }
-      values.set(operand, {
-        value: rows[0]?.[0] ?? null,
-        type: getExprMysqlType(firstColumn.expr, state),
-        collation: [
-          getExprCollation(firstColumn.expr, state),
-          getExprCoercibility(firstColumn.expr, state),
-        ],
-      });
-    } else {
-      await _collectScalarSubqueries(operand, params, values);
     }
+    const [firstColumn] = queryColumns;
+    if (!firstColumn) {
+      throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+    }
+    values.set(lookup, {
+      value: null,
+      type: getExprMysqlType(firstColumn.expr, state),
+      collation: [
+        getExprCollation(firstColumn.expr, state),
+        getExprCoercibility(firstColumn.expr, state),
+      ],
+      column: rows.map((row) => row[0] ?? null),
+    });
+    return;
   }
+  await collectScalarSubqueries(expr.right, params, values);
 }
 
 export interface IterQueryResults {
@@ -215,12 +253,12 @@ export interface IterQueryResults {
   columnRefMap: Map<ColumnRef, ColumnRefInfo>;
   state: EvaluationState;
 }
-async function _iterQuery(
+export async function iterQuery(
   params: InternalQueryParams
 ): Promise<IterQueryResults> {
   const { ast, session, signal, dynamodb } = params;
   if (ast.type === 'select' && ast._next) {
-    return iterUnion({ ...params, ast }, _iterQuery);
+    return iterUnion({ ...params, ast }, iterQuery);
   }
   if (
     ast.type === 'select' &&
@@ -231,12 +269,12 @@ async function _iterQuery(
     ast.from = null;
   }
   const subqueryValues: SubqueryValues = new Map();
-  await _collectScalarSubqueries(ast.where, params, subqueryValues);
+  await collectScalarSubqueries(ast.where, params, subqueryValues);
   if (ast.type === 'select') {
-    await _collectScalarSubqueries(ast.having, params, subqueryValues);
+    await collectScalarSubqueries(ast.having, params, subqueryValues);
     if (Array.isArray(ast.columns)) {
       for (const column of ast.columns) {
-        await _collectScalarSubqueries(column.expr, params, subqueryValues);
+        await collectScalarSubqueries(column.expr, params, subqueryValues);
       }
     }
   }
@@ -261,7 +299,7 @@ async function _iterQuery(
       requestAll,
       columnRefMap,
       subqueryValues,
-      runQuery: _iterQuery,
+      runQuery: iterQuery,
     });
   return _evaluateReturn({
     ...params,
@@ -322,8 +360,18 @@ async function _evaluateReturn(
       }
     }
   }
+  const groupKeyRefs = new Set<unknown>();
+  if (ast.type === 'select') {
+    walkColumnRefs(ast.groupby?.columns, (ref) => groupKeyRefs.add(ref));
+  }
   for (const [ref, info] of columnRefMap) {
-    if (info.from || info.resultIndex !== undefined || !ref.column) {
+    const isGroupAlias =
+      info.resultIndex !== undefined && groupKeyRefs.has(ref);
+    if (
+      info.from ||
+      (info.resultIndex !== undefined && !isGroupAlias) ||
+      !ref.column
+    ) {
       continue;
     }
     const name = String(ref.column);
@@ -344,6 +392,8 @@ async function _evaluateReturn(
     const owner = owners[0];
     if (owner) {
       columnRefMap.set(ref, { from: owner[0] });
+    } else if (isGroupAlias) {
+      continue;
     } else if (
       [...tableInfoMap.values()].every((tableInfo) => !tableInfo.is_open)
     ) {
@@ -366,12 +416,22 @@ async function _evaluateReturn(
 
   const aggregates: AggregateRegistration[] = [];
   const windows: WindowRegistration[] = [];
+  const namedWindows = new Map<string, NonNullable<AggrFunc['over']>>();
+  if (_isSelect(ast)) {
+    for (const entry of ast.window?.expr ?? []) {
+      namedWindows.set(entry.name.toLowerCase(), {
+        type: 'window',
+        as_window_specification: entry.as_window_specification,
+      });
+    }
+  }
   const state: EvaluationState = {
     session,
     columnRefMap,
     tableInfoMap,
     subqueryValues,
     signal,
+    namedWindows,
   };
   const blockState: EvaluationState = { ...state, aggregates, windows };
   const rowIter =
@@ -383,7 +443,7 @@ async function _evaluateReturn(
           state,
           laterals,
           tableInfoMap,
-          runQuery: _iterQuery,
+          runQuery: iterQuery,
           session,
           signal,
           dynamodb,
@@ -415,9 +475,10 @@ async function _evaluateReturn(
     const position =
       'type' in column && column.type === 'number' ? Number(column.value) : 0;
     const expr = position > 0 ? selectColumns[position - 1]?.expr : column;
+    const keyState = { ...state, beforeProjection: true };
     return {
-      result: compileAsync(expr, state),
-      collation: getExprCollation(expr, state),
+      result: compileAsync(expr, keyState),
+      collation: getExprCollation(expr, keyState),
     };
   });
   const havingFilter = having
