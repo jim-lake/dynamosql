@@ -2,6 +2,7 @@ import { SQLError } from '../../error';
 
 import * as InformationSchemaEngine from './information_schema';
 import * as MemoryEngine from './memory';
+import * as MvccEngine from './mvcc';
 import * as RawEngine from './raw';
 
 import type { COLLATIONS } from '../../constants/mysql';
@@ -328,6 +329,8 @@ export function getEngineByName(name: string): Engine {
       return MemoryEngine;
     case 'information_schema':
       return InformationSchemaEngine;
+    case 'mvcc':
+      return MvccEngine;
     default:
       return NullEngine;
   }

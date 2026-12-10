@@ -82,7 +82,7 @@ export async function query(params: HandlerParams<Show>): Promise<ShowResult> {
       orgName: name,
     });
     const list = await SchemaManager.getTableList({ dynamodb, database });
-    const rows = list.map((item: string) => [item]);
+    const rows = list.sort().map((item: string) => [item]);
     return { rows, columns: [column] };
   } else if ((ast as { keyword: string }).keyword === 'variables') {
     const variables = ast as unknown as ShowVariables;

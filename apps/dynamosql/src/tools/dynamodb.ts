@@ -366,10 +366,7 @@ export class DynamoDB {
           if (namespace_len === 0) {
             results.push(table);
           } else if (table.startsWith(this.namespace)) {
-            const name = table.substring(namespace_len);
-            if (name !== '__dynamosql_locks') {
-              results.push(name);
-            }
+            results.push(table.substring(namespace_len));
           }
         }
       }

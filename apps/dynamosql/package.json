@@ -46,6 +46,8 @@
     "sql-escaper": "1.9.1"
   },
   "devDependencies": {
+    "@dynamodb/mvcc-types": "*",
+    "@dynamosql/mvcc-index-encode": "*",
     "@dynamosql/lint": "*",
     "@types/chai": "^5.2.3",
     "mysql2": "^3.24.6",
