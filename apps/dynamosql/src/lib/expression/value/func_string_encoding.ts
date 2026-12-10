@@ -271,7 +271,7 @@ function soundex(expr: FunctionExpr, state: CompileState): GetValueResult {
     if (text === null) {
       return null;
     }
-    const letters = text.toUpperCase().replace(/[^A-Z]/g, '');
+    const letters = text.toUpperCase().replaceAll(/[^A-Z]/g, '');
     const first = letters[0];
     if (first === undefined) {
       return '';
@@ -318,7 +318,7 @@ function quote(expr: FunctionExpr, state: CompileState): GetValueResult {
     if (text === null) {
       return 'NULL';
     }
-    const escaped = text.replace(
+    const escaped = text.replaceAll(
       /[\0\\'\x1a]/g,
       (char) => QUOTE_ESCAPES[char] ?? char
     );
@@ -383,7 +383,7 @@ function toBase64(expr: FunctionExpr, state: CompileState): GetValueResult {
     const bytes = toBytes(value);
     return bytes === null
       ? null
-      : bytes.toString('base64').replace(/(.{76})(?=.)/g, '$1\n');
+      : bytes.toString('base64').replaceAll(/(.{76})(?=.)/g, '$1\n');
   });
 }
 
@@ -395,7 +395,7 @@ function fromBase64(expr: FunctionExpr, state: CompileState): GetValueResult {
     if (text === null) {
       return null;
     }
-    const clean = text.replace(/\s/g, '');
+    const clean = text.replaceAll(/\s/g, '');
     return /^[A-Za-z0-9+/]*={0,2}$/.test(clean) && clean.length % 4 === 0
       ? Buffer.from(clean, 'base64')
       : null;
@@ -453,7 +453,7 @@ function uuidToBin(expr: FunctionExpr, state: CompileState): GetValueResult {
         args: ['string', uuidText, 'uuid_to_bin'],
       });
     }
-    const bytes = Buffer.from(uuidText.replace(/[{}-]/g, ''), 'hex');
+    const bytes = Buffer.from(uuidText.replaceAll(/[{}-]/g, ''), 'hex');
     if (!convertNum(swapValue)) {
       return bytes;
     }

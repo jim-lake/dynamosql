@@ -180,7 +180,7 @@ async function main() {
   const caseTimeoutSec = Number(flags['case-timeout'] ?? 600);
   const maxPairs = Number(flags['max-pairs'] ?? 20_000_000);
   const scenarios = (flags.scenario ?? '').split(',').filter(Boolean);
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const stamp = new Date().toISOString().replaceAll(/[:.]/g, '-');
   const jsonPath = flags.out ?? `/tmp/dynamosql-bench-${target}-${stamp}.json`;
 
   const report: RunReport = {

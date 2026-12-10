@@ -136,6 +136,7 @@ interface DropDatabaseParams {
   database: string;
   dynamodb: DynamoDBClient;
   ifExists?: boolean;
+  signal?: AbortSignal;
 }
 export async function dropDatabase(
   params: DropDatabaseParams
@@ -215,6 +216,7 @@ interface DropTableParams {
   database: string;
   table: string;
   dynamodb: DynamoDBClient;
+  signal?: AbortSignal;
 }
 export async function dropTable(params: DropTableParams): Promise<void> {
   const { session, database, table } = params;

@@ -100,7 +100,7 @@ export async function query(
 async function _createIndex(
   params: HandlerParams<CreateIndex>
 ): Promise<AffectedResult> {
-  const { ast, session, dynamodb } = params;
+  const { ast, session, signal, dynamodb } = params;
   const database = ast.table.db ?? session.getCurrentDatabase();
   if (!database) {
     throw new SQLError('no_current_database');
@@ -133,6 +133,7 @@ async function _createIndex(
     index_name: ast.index,
     key_list,
     is_unique: ast.index_type === 'unique',
+    signal,
     indexType: ast.index_using?.type ?? null,
   });
 }
@@ -515,6 +516,7 @@ async function _createTable(
       primaryType,
       is_temp,
       table_engine,
+      signal,
     };
     await SchemaManager.createTable(opts);
   } catch (err) {

@@ -1,4 +1,4 @@
-import { GetItemCommand } from '@aws-sdk/client-dynamodb';
+import { escapeIdentifier, escapeValue } from '../../../tools/dynamodb_helper';
 
 import { numberOf } from './client';
 import { decodePayload } from './codec';
@@ -15,31 +15,27 @@ export interface Snapshot {
 }
 
 export async function readSnapshot(mv: MvccClient): Promise<Snapshot> {
-  const state = await mv.client.send(
-    new GetItemCommand({
-      TableName: mv.tables.state,
-      Key: { tx_domain: { S: mv.domain } },
-      ConsistentRead: true,
-    })
-  );
-  const schemaId = numberOf(state.Item?.schema_id);
-  const schema = await mv.client.send(
-    new GetItemCommand({
-      TableName: mv.tables.schema,
-      Key: { tx_domain: { S: mv.domain }, schema_id: { N: String(schemaId) } },
-      ConsistentRead: true,
-    })
-  );
-  const bytes = schema.Item?.payload_zstd?.B;
+  const [state] = await mv.dynamodb.queryQL({
+    sql: `SELECT * FROM ${escapeIdentifier(mv.tables.state)} WHERE tx_domain = ${escapeValue(mv.domain)}`,
+    consistent: true,
+    limit: 1,
+  });
+  const schemaId = numberOf(state?.schema_id);
+  const [schema] = await mv.dynamodb.queryQL({
+    sql: `SELECT * FROM ${escapeIdentifier(mv.tables.schema)} WHERE tx_domain = ${escapeValue(mv.domain)} AND schema_id = ${schemaId}`,
+    consistent: true,
+    limit: 1,
+  });
+  const bytes = schema?.payload_zstd?.B;
   if (bytes === undefined && schemaId !== 0) {
     throw new Error(
       `mvcc schema ${schemaId} is missing from ${mv.tables.schema}`
     );
   }
   return {
-    head: numberOf(state.Item?.head_tx_id),
-    highest: numberOf(state.Item?.highest_committed_tx_id),
-    floor: numberOf(state.Item?.none_uncommitted_below_tx_id),
+    head: numberOf(state?.head_tx_id),
+    highest: numberOf(state?.highest_committed_tx_id),
+    floor: numberOf(state?.none_uncommitted_below_tx_id),
     schemaId,
     catalog:
       bytes === undefined

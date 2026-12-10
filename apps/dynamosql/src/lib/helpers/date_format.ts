@@ -73,7 +73,7 @@ export function dateFormat(date: Date, format: string, fraction = 0): string {
       _getPart(formatter, 'second')
     );
   }
-  return format.replace(/%(.)/g, (_ignore: string, part: string) => {
+  return format.replaceAll(/%(.)/g, (_ignore: string, part: string) => {
     let ret = part;
     let day;
     switch (part) {

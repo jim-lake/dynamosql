@@ -1,5 +1,3 @@
-import { setTimeout } from 'node:timers/promises';
-
 import { logger } from '@dynamosql/shared';
 
 import { COLLATIONS } from '../../../constants/mysql';
@@ -144,7 +142,7 @@ export async function createTable(params: CreateTableParams): Promise<void> {
   const opts = { ...other, table, primary_key };
   try {
     await dynamodb.createTable(opts);
-    await _waitForTable({ dynamodb, table });
+    await dynamodb.waitForTable(table, { signal: params.signal });
   } catch (err: unknown) {
     if (err instanceof Error && err.message === 'resource_in_use') {
       throw new SQLError('table_exists');
@@ -155,7 +153,7 @@ export async function createTable(params: CreateTableParams): Promise<void> {
 }
 
 export async function dropTable(params: DropTableParams): Promise<void> {
-  const { dynamodb, table } = params;
+  const { dynamodb, table, signal } = params;
 
   try {
     await dynamodb.deleteTable(table);
@@ -171,7 +169,7 @@ export async function dropTable(params: DropTableParams): Promise<void> {
   }
 
   try {
-    await _waitForTable({ dynamodb, table });
+    await dynamodb.waitForTable(table, { signal });
   } catch (wait_err: unknown) {
     if (
       wait_err instanceof Error &&
@@ -199,7 +197,7 @@ export async function createIndex(
   const opts = { table, index_name, key_list };
   try {
     await dynamodb.createIndex(opts);
-    await _waitForTable({ dynamodb, table, index_name });
+    await dynamodb.waitForTable(table, { index_name, signal: params.signal });
     return { affectedRows: 0 };
   } catch (err: unknown) {
     if (err instanceof Error) {
@@ -218,11 +216,11 @@ export async function createIndex(
 export async function deleteIndex(
   params: DeleteIndexParams
 ): Promise<AffectedResult> {
-  const { dynamodb, table, index_name } = params;
+  const { dynamodb, table, index_name, signal } = params;
 
   try {
     await dynamodb.deleteIndex({ table, index_name });
-    await _waitForTable({ dynamodb, table, index_name });
+    await dynamodb.waitForTable(table, { index_name, signal });
     return { affectedRows: 0 };
   } catch (err: unknown) {
     if (err instanceof Error && err.message === 'resource_not_found') {
@@ -233,44 +231,6 @@ export async function deleteIndex(
   }
 }
 
-interface WaitForTableParams {
-  dynamodb: TableInfoParams['dynamodb'];
-  table: string;
-  index_name?: string;
-}
-
-const LOOP_MS = 250;
-async function _waitForTable(params: WaitForTableParams): Promise<void> {
-  const { dynamodb, table, index_name } = params;
-
-  for (;;) {
-    const result = await dynamodb.getTable(table);
-    const tableData = result.Table;
-    if (!tableData) {
-      await setTimeout(LOOP_MS);
-      continue;
-    }
-    const status = tableData.TableStatus;
-    if (
-      status === 'CREATING' ||
-      status === 'UPDATING' ||
-      status === 'DELETING'
-    ) {
-      await setTimeout(LOOP_MS);
-      continue;
-    }
-    if (index_name !== undefined) {
-      const index = tableData.GlobalSecondaryIndexes?.find(
-        (item) => item.IndexName === index_name
-      );
-      if (!index || index.IndexStatus !== 'ACTIVE') {
-        await setTimeout(LOOP_MS);
-        continue;
-      }
-    }
-    return;
-  }
-}
 function _dynamoKeyType(mysqlType: MysqlType): 'N' | 'B' | 'S' {
   switch (FAMILY_BY_MYSQL_TYPE[mysqlType]) {
     case 'int':

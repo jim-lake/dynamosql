@@ -73,11 +73,11 @@ function jsonSearchHandler(
       } else if (!escaped && char === '_') {
         source += '.';
       } else {
-        source += char.replace(REGEX_SPECIAL_CHARS, '\\$&');
+        source += char.replaceAll(REGEX_SPECIAL_CHARS, '\\$&');
       }
     }
     if (escaping) {
-      source += escape_char.replace(REGEX_SPECIAL_CHARS, '\\$&');
+      source += escape_char.replaceAll(REGEX_SPECIAL_CHARS, '\\$&');
     }
     const matcher = new RegExp(`^${source}$`, 's');
 

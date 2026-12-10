@@ -1,6 +1,7 @@
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import importPlugin from 'eslint-plugin-import-x';
+import unicorn from 'eslint-plugin-unicorn';
 import { plugin as localPlugin } from '@dynamosql/lint';
 
 export default tseslint.config(
@@ -26,11 +27,12 @@ export default tseslint.config(
         clearInterval: 'readonly',
       },
     },
-    plugins: { local: localPlugin, 'import-x': importPlugin },
+    plugins: { local: localPlugin, 'import-x': importPlugin, unicorn },
     rules: {
       'no-console': 'error',
       'no-control-regex': 0,
       'local/no-bare-node-sql-parser': 'error',
+      'unicorn/prefer-string-replace-all': 'error',
       'func-style': ['error', 'declaration'],
       'local/local-snake-case': [
         0,

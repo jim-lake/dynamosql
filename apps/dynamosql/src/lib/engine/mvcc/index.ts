@@ -30,19 +30,19 @@ export async function getTableList(
 }
 
 export async function createTable(params: CreateTableParams): Promise<void> {
-  const mv = createMvccClient(params.session);
+  const mv = createMvccClient(params.dynamodb, params.session);
   await bootstrap(mv);
   await ddl.createTable(mv, params);
 }
 
 export async function dropTable(params: DropTableParams): Promise<void> {
-  const mv = createMvccClient(params.session);
+  const mv = createMvccClient(params.dynamodb, params.session);
   await bootstrap(mv);
   await ddl.dropTable(mv, params);
 }
 
 export async function getTableInfo(params: TableInfoParams) {
-  const mv = createMvccClient(params.session);
+  const mv = createMvccClient(params.dynamodb, params.session);
   await bootstrap(mv);
   return ddl.getTableInfo(mv, params);
 }

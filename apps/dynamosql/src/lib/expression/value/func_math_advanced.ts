@@ -147,7 +147,7 @@ export const MathAdvancedFunctions: Record<string, FunctionHandler> = {
       const big = toBig(value);
       return big === null
         ? null
-        : BigInt.asUintN(64, big).toString(2).replace(/0/g, '').length;
+        : BigInt.asUintN(64, big).toString(2).replaceAll('0', '').length;
     });
   },
   truncate: (expr, state) => {

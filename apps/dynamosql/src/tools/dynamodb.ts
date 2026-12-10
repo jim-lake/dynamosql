@@ -1,3 +1,5 @@
+import { setTimeout } from 'node:timers/promises';
+
 import {
   DynamoDBClient,
   BatchExecuteStatementCommand,
@@ -46,6 +48,7 @@ export type { KeyValue, ItemRecord, NativeType } from './dynamodb_helper';
 
 const QUERY_LIMIT = 5;
 const BATCH_LIMIT = 100;
+const TABLE_POLL_MS = 250;
 
 interface ErrorEntry {
   err: unknown;
@@ -64,6 +67,13 @@ export interface DynamoDBConstructorParams {
 export interface QueryQLParams {
   sql: string;
   return?: ReturnValuesOnConditionCheckFailure;
+  signal?: AbortSignal;
+  consistent?: boolean;
+  limit?: number;
+}
+export interface WaitForTableParams {
+  index_name?: string;
+  max_ms?: number;
   signal?: AbortSignal;
 }
 export interface BatchQLParams {
@@ -119,7 +129,6 @@ export interface UpdateItemParams {
   values: ItemRecord;
   condition?: string;
 }
-
 export class DynamoDB {
   protected readonly client: DynamoDBClient;
   protected readonly namespace: string;
@@ -173,11 +182,14 @@ export class DynamoDB {
       typeof params === 'string'
         ? ReturnValuesOnConditionCheckFailure.NONE
         : (params.return ?? ReturnValuesOnConditionCheckFailure.NONE);
+    const options = typeof params === 'string' ? undefined : params;
     const command = new ExecuteStatementCommand({
       Statement: sql,
       ReturnValuesOnConditionCheckFailure: returnVal,
+      ConsistentRead: options?.consistent,
+      Limit: options?.limit,
     });
-    return this._pagedSend(command);
+    return this._pagedSend(command, options?.limit);
   }
   async batchQL(params: string[] | BatchQLParams): Promise<ItemRecord[]> {
     const list = Array.isArray(params) ? params : params.list;
@@ -494,8 +506,43 @@ export class DynamoDB {
     }
   }
 
+  async waitForTable(
+    table: string,
+    params?: WaitForTableParams
+  ): Promise<void> {
+    const deadline =
+      params?.max_ms === undefined ? undefined : Date.now() + params.max_ms;
+    for (;;) {
+      params?.signal?.throwIfAborted();
+      const tableData = (await this.getTable(table)).Table;
+      const status = tableData?.TableStatus;
+      const index_name = params?.index_name;
+      const transitional =
+        status === 'CREATING' || status === 'UPDATING' || status === 'DELETING';
+      const index_ready =
+        index_name === undefined ||
+        tableData?.GlobalSecondaryIndexes?.some(
+          (item) =>
+            item.IndexName === index_name && item.IndexStatus === 'ACTIVE'
+        );
+      if (tableData && !transitional && index_ready) {
+        return;
+      }
+      if (deadline !== undefined && Date.now() >= deadline) {
+        throw new Error(`timed out waiting for table ${table}`);
+      }
+      await setTimeout(TABLE_POLL_MS, undefined, {
+        signal: params?.signal,
+      }).catch((err: unknown) => {
+        params?.signal?.throwIfAborted();
+        throw err;
+      });
+    }
+  }
+
   private async _pagedSend(
-    command: ExecuteStatementCommand
+    command: ExecuteStatementCommand,
+    limit?: number
   ): Promise<ItemRecord[]> {
     const results: ItemRecord[] = [];
     for (;;) {
@@ -505,7 +552,8 @@ export class DynamoDB {
         list?.forEach((item) => {
           results.push(item);
         });
-        if (!result.NextToken) {
+        const full = limit !== undefined && results.length >= limit;
+        if (!result.NextToken || full) {
           break;
         }
         command.input.NextToken = result.NextToken;
@@ -516,7 +564,7 @@ export class DynamoDB {
         throw safeConvertError(err);
       }
     }
-    return results;
+    return limit === undefined ? results : results.slice(0, limit);
   }
   private async *_iterSend(
     params: IterSendParams

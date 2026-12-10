@@ -3,8 +3,8 @@ export function likeToRegExp(
   caseInsensitive: boolean
 ): RegExp {
   const escaped = pattern
-    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-    .replace(/%/g, '.*')
-    .replace(/_/g, '.');
+    .replaceAll(/[.+^${}()|[\]\\]/g, '\\$&')
+    .replaceAll('%', '.*')
+    .replaceAll('_', '.');
   return new RegExp('^' + escaped + '$', caseInsensitive ? 'i' : '');
 }

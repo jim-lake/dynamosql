@@ -254,7 +254,7 @@ export function sessionOptions(overrides?: Record<string, unknown>) {
 export function readSqlStatements(file_path: string): string[] {
   const data = fs.readFileSync(file_path, 'utf8');
   return data
-    .replace(/--.*$/gm, '\n')
+    .replaceAll(/--.*$/gm, '\n')
     .split(';')
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
@@ -323,8 +323,8 @@ function _checkEqual(name: string, i: number, left: any, right: any) {
         `delta results[${i}].${name} left: ${left} (${l_time}) right: ${right} (${r_time}) < 2000`
       ).to.be.lt(2000);
     } else {
-      left = String(left).replace(SECONDS_REGEX, '');
-      right = String(right).replace(SECONDS_REGEX, '');
+      left = String(left).replaceAll(SECONDS_REGEX, '');
+      right = String(right).replaceAll(SECONDS_REGEX, '');
       expect(left, `results[${i}].${name} equal`).to.equal(right);
     }
   } else if (name === 'json_value') {

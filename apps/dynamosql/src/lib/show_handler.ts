@@ -332,7 +332,9 @@ export async function query(params: HandlerParams<Show>): Promise<ShowResult> {
       line += isNullable ? '' : ' NOT NULL';
       const defaultText = _defaultText(col, session.timeZone);
       if (defaultText !== null) {
-        const escaped = defaultText.replace(/\\/g, '\\\\').replace(/'/g, "''");
+        const escaped = defaultText
+          .replaceAll('\\', '\\\\')
+          .replaceAll("'", "''");
         line += ` DEFAULT '${escaped}'`;
       } else if (isNullable) {
         line += ' DEFAULT NULL';

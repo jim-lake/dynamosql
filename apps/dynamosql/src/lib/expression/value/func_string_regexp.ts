@@ -71,19 +71,22 @@ function buildRegExp(
     throw new SQLError({ err: 'ER_REGEXP_ILLEGAL_ARGUMENT' });
   }
   const flags = `${ignoreCase ? 'i' : ''}${multiline ? 'm' : ''}${dotAll ? 's' : ''}gu`;
-  const source = pattern.replace(
+  const source = pattern.replaceAll(
     /\\.|\[(\^?)((?:\\.|\[:\w*:\]|[^\]\\])*)\]/g,
     (match, negate: string, content: string | undefined) => {
       if (content === undefined) {
         return match;
       }
-      const translated = content.replace(/\[:(\w*):\]/g, (_, name: string) => {
-        const set = POSIX_CLASS_SETS.get(name);
-        if (set === undefined) {
-          throw new SQLError({ err: 'ER_REGEXP_ILLEGAL_ARGUMENT' });
+      const translated = content.replaceAll(
+        /\[:(\w*):\]/g,
+        (_, name: string) => {
+          const set = POSIX_CLASS_SETS.get(name);
+          if (set === undefined) {
+            throw new SQLError({ err: 'ER_REGEXP_ILLEGAL_ARGUMENT' });
+          }
+          return set;
         }
-        return set;
-      });
+      );
       return `[${negate}${translated}]`;
     }
   );

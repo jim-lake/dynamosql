@@ -307,6 +307,6 @@ function usingConverter(
     if (text === null || charset !== 'ASCII') {
       return text;
     }
-    return text.replace(/[^\x00-\x7f]/gu, '?');
+    return text.replaceAll(/[^\x00-\x7f]/gu, '?');
   };
 }

@@ -302,7 +302,8 @@ function lockHandler(
   argCount: number,
   run: (
     session: EvaluationState['session'],
-    args: MysqlValue[]
+    args: MysqlValue[],
+    signal: AbortSignal
   ) => Promise<MysqlValue>
 ): GetValueResult {
   assertArgCount(expr, argCount, argCount);
@@ -314,7 +315,7 @@ function lockHandler(
     kind: 'async',
     func: async (runState, row) => {
       const values = readers.map((read) => read(runState, row));
-      return run(runState.session, values);
+      return run(runState.session, values, runState.signal);
     },
   };
 }
@@ -323,13 +324,14 @@ function getLockHandler(
   expr: FunctionExpr,
   state: CompileState
 ): GetValueResult {
-  return lockHandler(expr, state, 2, async (session, args) => {
+  return lockHandler(expr, state, 2, async (session, args, signal) => {
     const name = Lock.normalizeLockName(String(args[0]));
     const timeout = Number(args[1] ?? 0);
     const got = await Lock.acquire(
       session,
       name,
-      timeout < 0 ? Infinity : timeout
+      timeout < 0 ? Infinity : timeout,
+      signal
     );
     return got ? 1 : 0;
   });

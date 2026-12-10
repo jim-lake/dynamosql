@@ -27,7 +27,10 @@ export function normalizeLockName(name: string): string {
   return lower;
 }
 
-async function ensureLockTable(dynamodb: DynamoDBWithCache): Promise<void> {
+async function ensureLockTable(
+  dynamodb: DynamoDBWithCache,
+  signal?: AbortSignal
+): Promise<void> {
   try {
     await dynamodb.getTable(LOCK_TABLE);
     return;
@@ -48,13 +51,7 @@ async function ensureLockTable(dynamodb: DynamoDBWithCache): Promise<void> {
       throw err;
     }
   }
-  for (;;) {
-    const result = await dynamodb.getTable(LOCK_TABLE);
-    if (result.Table?.TableStatus === 'ACTIVE') {
-      break;
-    }
-    await sleepMs(POLL_MS);
-  }
+  await dynamodb.waitForTable(LOCK_TABLE, { signal });
   if (created) {
     await dynamodb.enableTimeToLive(LOCK_TABLE, 'expires_at');
   }
@@ -95,12 +92,14 @@ async function writeLease(session: Session, key: string): Promise<boolean> {
 export async function acquire(
   session: Session,
   name: string,
-  timeout_s: number
+  timeout_s: number,
+  signal?: AbortSignal
 ): Promise<boolean> {
-  await ensureLockTable(session.dynamodb);
+  await ensureLockTable(session.dynamodb, signal);
   const key = `${session.transactionDomain}_${name}`;
   const deadline = Date.now() + timeout_s * 1000;
   for (;;) {
+    signal?.throwIfAborted();
     if (await writeLease(session, key)) {
       _addHeld(session, key);
       return true;
@@ -108,7 +107,10 @@ export async function acquire(
     if (Date.now() >= deadline) {
       return false;
     }
-    await sleepMs(POLL_MS);
+    await sleepMs(POLL_MS, undefined, { signal }).catch((err: unknown) => {
+      signal?.throwIfAborted();
+      throw err;
+    });
   }
 }
 

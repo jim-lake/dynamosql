@@ -29,7 +29,7 @@ export async function query(params: HandlerParams<Alter>): Promise<void> {
 async function _runAlterTable(
   params: HandlerParams<Alter> & { engine: Engine; database: string }
 ): Promise<void> {
-  const { ast, dynamodb, database, engine, session } = params;
+  const { ast, dynamodb, database, engine, session, signal } = params;
   const firstTable = ast.table[0];
   const table =
     firstTable && 'table' in firstTable ? firstTable.table : undefined;
@@ -62,7 +62,7 @@ async function _runAlterTable(
         nullable: def.nullable?.value !== 'not null',
       };
       column_list.push(column);
-      const opts = { dynamodb, session, table, column };
+      const opts = { dynamodb, session, table, column, signal };
       await engine.addColumn(opts);
     }
   }
@@ -94,6 +94,7 @@ async function _runAlterTable(
           key_list: _keyList(columns, known_list),
           is_unique: true,
           indexType: null,
+          signal,
         });
       }
     } else if (def.resource === 'index' && 'action' in def) {
@@ -108,6 +109,7 @@ async function _runAlterTable(
           key_list: _keyList(columns, known_list),
           is_unique: false,
           indexType: null,
+          signal,
         });
       } else {
         try {
@@ -117,6 +119,7 @@ async function _runAlterTable(
             database,
             table,
             index_name: def.index,
+            signal,
           });
         } catch (err) {
           if (err instanceof Error && err.message === 'index_not_found') {

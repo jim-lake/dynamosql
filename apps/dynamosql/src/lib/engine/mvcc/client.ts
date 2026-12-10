@@ -1,18 +1,13 @@
-import {
-  DynamoDBClient,
-  GetItemCommand,
-  PutItemCommand,
-  QueryCommand,
-  TransactionCanceledException,
-} from '@aws-sdk/client-dynamodb';
+import { escapeIdentifier, escapeValue } from '../../../tools/dynamodb_helper';
 
 import type { Session } from '../../../session';
+import type { ItemRecord } from '../../../tools/dynamodb_helper';
+import type { DynamoDBClient } from '../../handler_types';
 import type { AttributeValue } from '@aws-sdk/client-dynamodb';
 
 export interface MvccClient {
-  client: DynamoDBClient;
+  dynamodb: DynamoDBClient;
   domain: string;
-  namespace: string;
   tables: {
     state: string;
     transaction: string;
@@ -23,85 +18,115 @@ export interface MvccClient {
   };
 }
 
-export function createMvccClient(session: Session): MvccClient {
-  const namespace = session.config.namespace ?? '';
-  return {
-    client: new DynamoDBClient({
-      region: session.config.region,
-      credentials: session.config.credentials,
-    }),
-    domain: session.transactionDomain,
-    namespace,
-    tables: {
-      state: `${namespace}__mvcc_state`,
-      transaction: `${namespace}__mvcc_transaction`,
-      schema: `${namespace}__mvcc_schema`,
-      readerLease: `${namespace}__mvcc_reader_lease`,
-      spill: `${namespace}__mvcc_tx_transaction_spill_D`,
-      autoIncrement: `${namespace}__mvcc_auto_increment_D`,
-    },
-  };
+const tables = {
+  state: '__mvcc_state',
+  transaction: '__mvcc_transaction',
+  schema: '__mvcc_schema',
+  readerLease: '__mvcc_reader_lease',
+  spill: '__mvcc_tx_transaction_spill_D',
+  autoIncrement: '__mvcc_auto_increment_D',
+};
+
+export function createMvccClient(
+  dynamodb: DynamoDBClient,
+  session: Session
+): MvccClient {
+  return { dynamodb, domain: session.transactionDomain, tables };
 }
 
 export function numberOf(value: AttributeValue | undefined): number {
   return Number(value?.N ?? 0);
 }
 
-export function isConditionFailed(err: unknown): boolean {
-  if (err instanceof TransactionCanceledException) {
-    return (err.CancellationReasons ?? []).some(
-      (reason) => reason.Code === 'ConditionalCheckFailed'
-    );
+export function cancellationCodes(err: unknown): string[] {
+  if (!(
+    err instanceof Error &&
+    err.name === 'TransactionCanceledException' &&
+    'CancellationReasons' in err &&
+    Array.isArray(err.CancellationReasons)
+  )) {
+    return [];
   }
-  return err instanceof Error && err.name === 'ConditionalCheckFailedException';
+  return err.CancellationReasons.map((reason: { Code?: string }) => {
+    return reason.Code ?? '';
+  });
+}
+
+export function isConditionFailed(err: unknown): boolean {
+  if (!(err instanceof Error)) {
+    return false;
+  }
+  if (err.name === 'TransactionCanceledException') {
+    return cancellationCodes(err).includes('ConditionalCheckFailed');
+  }
+  return (
+    err.name === 'ConditionalCheckFailedException' ||
+    err.message === 'cond_fail'
+  );
+}
+
+export async function insertIfAbsent(
+  mv: MvccClient,
+  table: string,
+  keyNames: string[],
+  item: ItemRecord
+): Promise<void> {
+  const names: Record<string, string> = {};
+  const values: ItemRecord = {};
+  const assignments: string[] = [];
+  const key: ItemRecord = {};
+  Object.entries(item).forEach(([name, value], i) => {
+    if (keyNames.includes(name)) {
+      key[name] = value;
+    } else {
+      names[`#${name}`] = name;
+      values[`:v${i}`] = value;
+      assignments.push(`#${name} = :v${i}`);
+    }
+  });
+  const [keyName = ''] = keyNames;
+  names[`#${keyName}`] = keyName;
+  await mv.dynamodb.updateItem({
+    table,
+    key,
+    expression: `SET ${assignments.join(', ')}`,
+    names,
+    values,
+    condition: `attribute_not_exists(#${keyName})`,
+  });
 }
 
 export async function allocateId(
   mv: MvccClient,
   table: string,
   sortKey: string,
-  item: (id: number) => Record<string, AttributeValue>,
+  item: (id: number) => ItemRecord,
   ownerUuid?: string
 ): Promise<number> {
   for (;;) {
-    const query = await mv.client.send(
-      new QueryCommand({
-        TableName: table,
-        KeyConditionExpression: '#domain = :domain',
-        ExpressionAttributeNames: { '#domain': 'tx_domain' },
-        ExpressionAttributeValues: { ':domain': { S: mv.domain } },
-        ScanIndexForward: false,
-        Limit: 1,
-        ConsistentRead: true,
-      })
-    );
-    const id = numberOf(query.Items?.[0]?.[sortKey]) + 1;
+    const latest = await mv.dynamodb.queryQL({
+      sql: `SELECT ${escapeIdentifier(sortKey)} FROM ${escapeIdentifier(table)} WHERE tx_domain = ${escapeValue(mv.domain)} ORDER BY ${escapeIdentifier(sortKey)} DESC`,
+      consistent: true,
+      limit: 1,
+    });
+    const id = numberOf(latest[0]?.[sortKey]) + 1;
     try {
-      await mv.client.send(
-        new PutItemCommand({
-          TableName: table,
-          Item: item(id),
-          ConditionExpression: 'attribute_not_exists(#sort)',
-          ExpressionAttributeNames: { '#sort': sortKey },
-        })
-      );
+      await insertIfAbsent(mv, table, ['tx_domain', sortKey], item(id));
       return id;
     } catch (err) {
       if (!isConditionFailed(err)) {
         if (ownerUuid === undefined) {
           throw err;
         }
-        const existing = await mv.client.send(
-          new GetItemCommand({
-            TableName: table,
-            Key: { tx_domain: { S: mv.domain }, [sortKey]: { N: String(id) } },
-            ConsistentRead: true,
-          })
-        );
-        if (existing.Item?.tx_uuid?.S === ownerUuid) {
+        const existing = await mv.dynamodb.queryQL({
+          sql: `SELECT * FROM ${escapeIdentifier(table)} WHERE tx_domain = ${escapeValue(mv.domain)} AND ${escapeIdentifier(sortKey)} = ${id}`,
+          consistent: true,
+          limit: 1,
+        });
+        if (existing[0]?.tx_uuid?.S === ownerUuid) {
           return id;
         }
-        if (existing.Item === undefined) {
+        if (existing[0] === undefined) {
           throw err;
         }
       }

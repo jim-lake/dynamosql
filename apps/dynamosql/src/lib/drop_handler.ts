@@ -10,7 +10,7 @@ import type { Drop } from 'node-sql-parser/build/mysql';
 export async function query(
   params: HandlerParams<Drop>
 ): Promise<AffectedResult> {
-  const { ast, session, dynamodb } = params;
+  const { ast, session, signal, dynamodb } = params;
 
   if (ast.keyword === 'database' || ast.keyword === 'schema') {
     const dbAst = ast;
@@ -40,7 +40,7 @@ export async function query(
       throw new SQLError('no_current_database');
     }
 
-    const opts = { dynamodb, session, database, table: table ?? '' };
+    const opts = { dynamodb, session, database, table: table ?? '', signal };
 
     try {
       await SchemaManager.dropTable(opts);
@@ -70,7 +70,7 @@ export async function query(
         database,
         table,
         session
-      ).deleteIndex({ dynamodb, session, database, table, index_name });
+      ).deleteIndex({ dynamodb, session, database, table, index_name, signal });
     } catch (err) {
       if (err instanceof Error && err.message === 'index_not_found') {
         throw new SQLError({

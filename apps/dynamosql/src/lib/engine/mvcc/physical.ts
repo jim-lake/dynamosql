@@ -1,61 +1,18 @@
-import {
-  CreateTableCommand,
-  DeleteTableCommand,
-  waitUntilTableExists,
-} from '@aws-sdk/client-dynamodb';
-
+import type { KeyDefinition } from '../../../tools/dynamodb';
 import type { MvccClient } from './client';
-
-export type KeyType = 'N' | 'S' | 'B';
-
-export interface KeyAttribute {
-  name: string;
-  type: KeyType;
-}
 
 export async function createDynamoTable(
   mv: MvccClient,
-  tableName: string,
-  keys: KeyAttribute[]
+  table: string,
+  keys: KeyDefinition[],
+  signal?: AbortSignal
 ): Promise<void> {
   try {
-    await mv.client.send(
-      new CreateTableCommand({
-        TableName: tableName,
-        AttributeDefinitions: keys.map((key) => ({
-          AttributeName: key.name,
-          AttributeType: key.type,
-        })),
-        KeySchema: keys.map((key, index) => ({
-          AttributeName: key.name,
-          KeyType: index === 0 ? 'HASH' : 'RANGE',
-        })),
-        BillingMode: 'PAY_PER_REQUEST',
-      })
-    );
+    await mv.dynamodb.createTable({ table, primary_key: keys });
   } catch (err) {
-    if (!(err instanceof Error && err.name === 'ResourceInUseException')) {
+    if (!(err instanceof Error && err.message === 'resource_in_use')) {
       throw err;
     }
   }
-  await waitUntilTableExists(
-    { client: mv.client, maxWaitTime: 120 },
-    { TableName: tableName }
-  );
-}
-
-export async function deleteDynamoTable(
-  mv: MvccClient,
-  tableName: string
-): Promise<void> {
-  try {
-    await mv.client.send(new DeleteTableCommand({ TableName: tableName }));
-  } catch (err) {
-    if (!(
-      err instanceof Error &&
-      ['ResourceNotFoundException', 'ResourceInUseException'].includes(err.name)
-    )) {
-      throw err;
-    }
-  }
+  await mv.dynamodb.waitForTable(table, { max_ms: 120_000, signal });
 }

@@ -157,6 +157,7 @@ export interface CreateTableParams {
   session: Session;
   database: string;
   is_temp?: boolean;
+  signal?: AbortSignal;
 }
 export interface UniqueDefParam {
   name: string;
@@ -168,6 +169,7 @@ export interface DropTableParams {
   table: string;
   session: Session;
   database: string;
+  signal?: AbortSignal;
 }
 export interface KeyDef {
   name: string;
@@ -182,6 +184,7 @@ export interface IndexParams {
   key_list: KeyDef[];
   is_unique: boolean;
   indexType: IndexType;
+  signal?: AbortSignal;
 }
 export interface DeleteIndexParams {
   dynamodb: DynamoDBClient;
@@ -189,11 +192,13 @@ export interface DeleteIndexParams {
   database: string;
   table: string;
   index_name: string;
+  signal?: AbortSignal;
 }
 export interface AddColumnParams {
   dynamodb: DynamoDBClient;
   table: string;
   column: ColumnDefParam;
+  signal?: AbortSignal;
 }
 export interface DeleteChange {
   database: string;

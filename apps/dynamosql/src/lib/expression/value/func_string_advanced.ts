@@ -201,7 +201,7 @@ function formatHandler(
       const unitsText = units.toString().padStart(decimals + 1, '0');
       const integerPart = unitsText.slice(0, unitsText.length - decimals);
       const fraction = unitsText.slice(unitsText.length - decimals);
-      const grouped = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+      const grouped = integerPart.replaceAll(/\B(?=(\d{3})+(?!\d))/g, ',');
       const sign = match?.[1] === '-' && units !== 0n ? '-' : '';
       return decimals === 0 ? sign + grouped : `${sign}${grouped}.${fraction}`;
     }

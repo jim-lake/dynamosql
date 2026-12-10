@@ -1,22 +1,23 @@
 import { randomUUID } from 'node:crypto';
 
-import {
-  GetItemCommand,
-  ScanCommand,
-  TransactionCanceledException,
-  TransactWriteItemsCommand,
-} from '@aws-sdk/client-dynamodb';
 import { COLLATION_NAMES } from '@dynamosql/mvcc-index-encode';
 
 import { COLLATIONS } from '../../../constants/mysql';
 import { SQLError } from '../../../error';
+import { escapeIdentifier, escapeValue } from '../../../tools/dynamodb_helper';
 import { getCollation } from '../../helpers/collation';
 
-import { allocateId, isConditionFailed, numberOf } from './client';
+import {
+  allocateId,
+  cancellationCodes,
+  isConditionFailed,
+  numberOf,
+} from './client';
 import { encodePayload } from './codec';
-import { createDynamoTable, deleteDynamoTable } from './physical';
+import { createDynamoTable } from './physical';
 import { readSnapshot } from './state';
 
+import type { KeyDefinition } from '../../../tools/dynamodb';
 import type {
   ColumnDef as EngineColumnDef,
   CreateTableParams,
@@ -27,8 +28,6 @@ import type {
   UniqueDefParam,
 } from '../index';
 import type { MvccClient } from './client';
-import type { KeyAttribute } from './physical';
-import type { AttributeValue } from '@aws-sdk/client-dynamodb';
 import type {
   ColumnDef as CatalogColumn,
   ColumnDefault,
@@ -50,13 +49,13 @@ interface CollationInfo {
 interface GeneratedTable {
   table_uuid: string;
   dynamodb_table: string;
-  keys: KeyAttribute[];
+  keys: KeyDefinition[];
 }
 
 interface DdlPlan {
   intents: DdlChange[];
   catalog: SchemaCatalog;
-  provision: { name: string; keys: KeyAttribute[] }[];
+  provision: { name: string; keys: KeyDefinition[] }[];
   retire: string[];
 }
 
@@ -219,7 +218,7 @@ export async function createTable(
   }
 
   const primaryColumns = resolveColumns(columns, params.primary_key);
-  const dataKey: KeyAttribute =
+  const dataKey: KeyDefinition =
     primaryColumns.length === 0
       ? { name: 'DB_ROW_ID', type: 'N' }
       : keyFor(primaryColumns, 'DB_ROW_KEY');
@@ -228,7 +227,7 @@ export async function createTable(
     ...params.index_list.map((def) => ({ def, unique: false })),
   ];
 
-  await runDdl(mv, (catalog) => {
+  await runDdl(mv, params.signal, (catalog) => {
     const db = catalog.databases.find(
       (d) => d.name.toLowerCase() === params.database.toLowerCase()
     );
@@ -264,7 +263,7 @@ export async function createTable(
           });
         }
         const dynamodbTable = `${params.table}_${def.name}_${indexUuid}`;
-        const keys: KeyAttribute[] = hash
+        const keys: KeyDefinition[] = hash
           ? [keyFor(indexColumns, 'INDEX_KEY'), { name: 'TX_ID', type: 'N' }]
           : [
               { name: 'INDEX_PARTITION', type: 'S' },
@@ -324,7 +323,7 @@ export async function createTable(
       })),
       catalog: { ...catalog, databases },
       provision: tables.map((table) => ({
-        name: `${mv.namespace}${table.dynamodb_table}`,
+        name: table.dynamodb_table,
         keys: table.keys,
       })),
       retire: [],
@@ -347,7 +346,7 @@ function resolveColumns(
   });
 }
 
-function keyFor(columns: CatalogColumn[], derivedName: string): KeyAttribute {
+function keyFor(columns: CatalogColumn[], derivedName: string): KeyDefinition {
   const [single] = columns;
   if (columns.length !== 1 || single === undefined || single.nullable) {
     return { name: derivedName, type: 'B' };
@@ -385,7 +384,7 @@ export async function dropTable(
   mv: MvccClient,
   params: DropTableParams
 ): Promise<void> {
-  await runDdl(mv, (catalog): DdlPlan => {
+  await runDdl(mv, params.signal, (catalog): DdlPlan => {
     const db = catalog.databases.find(
       (d) => d.name.toLowerCase() === params.database.toLowerCase()
     );
@@ -417,7 +416,7 @@ export async function dropTable(
         }),
       },
       provision: [],
-      retire: retiring.map((table) => `${mv.namespace}${table.dynamodb_table}`),
+      retire: retiring.map((table) => table.dynamodb_table),
     };
   });
 }
@@ -500,9 +499,11 @@ function supportedCollation(collation: COLLATIONS): CollationInfo {
 
 async function runDdl(
   mv: MvccClient,
+  signal: AbortSignal | undefined,
   plan: (catalog: SchemaCatalog) => DdlPlan
 ): Promise<void> {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    signal?.throwIfAborted();
     const snapshot = await readSnapshot(mv);
     const next = plan(snapshot.catalog);
     const provisioned = next.provision.map((table) => table.name);
@@ -527,7 +528,7 @@ async function runDdl(
       );
       const created = await Promise.allSettled(
         next.provision.map((table) =>
-          createDynamoTable(mv, table.name, table.keys)
+          createDynamoTable(mv, table.name, table.keys, signal)
         )
       );
       const failure = created.find(
@@ -551,72 +552,16 @@ async function runDdl(
       const current = await readSnapshot(mv);
       if (current.schemaId === snapshot.schemaId && tx >= current.floor) {
         try {
-          await mv.client.send(
-            new TransactWriteItemsCommand({
-              TransactItems: [
-                {
-                  Update: {
-                    TableName: mv.tables.state,
-                    Key: { tx_domain: { S: mv.domain } },
-                    UpdateExpression:
-                      'SET #head = :tx, #parent = :head, #highest = :newHighest, #schema = :newSchema',
-                    ConditionExpression:
-                      '#head = :head AND #highest = :highest AND #floor = :floor AND #schema = :oldSchema AND :tx >= #floor',
-                    ExpressionAttributeNames: {
-                      '#head': 'head_tx_id',
-                      '#parent': 'parent_tx_id',
-                      '#highest': 'highest_committed_tx_id',
-                      '#schema': 'schema_id',
-                      '#floor': 'none_uncommitted_below_tx_id',
-                    },
-                    ExpressionAttributeValues: {
-                      ':tx': { N: String(tx) },
-                      ':head': { N: String(current.head) },
-                      ':highest': { N: String(current.highest) },
-                      ':newHighest': {
-                        N: String(Math.max(current.highest, tx)),
-                      },
-                      ':floor': { N: String(current.floor) },
-                      ':newSchema': { N: String(schemaId) },
-                      ':oldSchema': { N: String(current.schemaId) },
-                    },
-                  },
-                },
-                {
-                  Update: {
-                    TableName: mv.tables.transaction,
-                    Key: {
-                      tx_domain: { S: mv.domain },
-                      tx_id: { N: String(tx) },
-                    },
-                    UpdateExpression:
-                      'SET #parent = :head, #schema = :newSchema',
-                    ConditionExpression:
-                      '#uuid = :uuid AND attribute_not_exists(#invalidated)',
-                    ExpressionAttributeNames: {
-                      '#parent': 'parent_tx_id',
-                      '#schema': 'schema_id',
-                      '#uuid': 'tx_uuid',
-                      '#invalidated': 'invalidated',
-                    },
-                    ExpressionAttributeValues: {
-                      ':head': { N: String(current.head) },
-                      ':newSchema': { N: String(schemaId) },
-                      ':uuid': { S: txUuid },
-                    },
-                  },
-                },
-              ],
-            })
-          );
+          const domain = escapeValue(mv.domain);
+          await mv.dynamodb.transactionQL([
+            `UPDATE ${escapeIdentifier(mv.tables.state)} SET head_tx_id = ${tx}, parent_tx_id = ${current.head}, highest_committed_tx_id = ${Math.max(current.highest, tx)}, schema_id = ${schemaId} WHERE tx_domain = ${domain} AND head_tx_id = ${current.head} AND highest_committed_tx_id = ${current.highest} AND none_uncommitted_below_tx_id = ${current.floor} AND schema_id = ${current.schemaId} AND ${tx} >= none_uncommitted_below_tx_id`,
+            `UPDATE ${escapeIdentifier(mv.tables.transaction)} SET parent_tx_id = ${current.head}, schema_id = ${schemaId} WHERE tx_domain = ${domain} AND tx_id = ${tx} AND tx_uuid = ${escapeValue(txUuid)} AND invalidated IS MISSING`,
+          ]);
           committed = true;
         } catch (err) {
           const retryable =
             isConditionFailed(err) ||
-            (err instanceof TransactionCanceledException &&
-              (err.CancellationReasons ?? []).some(
-                (reason) => reason.Code === 'TransactionConflict'
-              ));
+            cancellationCodes(err).includes('TransactionConflict');
           const status = (err as { $metadata?: { httpStatusCode?: number } })
             .$metadata?.httpStatusCode;
           if (!retryable) {
@@ -625,17 +570,12 @@ async function runDdl(
             }
             let cursor = (await readSnapshot(mv)).head;
             while (cursor !== 0 && cursor !== tx) {
-              const link = await mv.client.send(
-                new GetItemCommand({
-                  TableName: mv.tables.transaction,
-                  Key: {
-                    tx_domain: { S: mv.domain },
-                    tx_id: { N: String(cursor) },
-                  },
-                  ConsistentRead: true,
-                })
-              );
-              cursor = numberOf(link.Item?.parent_tx_id);
+              const [link] = await mv.dynamodb.queryQL({
+                sql: `SELECT parent_tx_id FROM ${escapeIdentifier(mv.tables.transaction)} WHERE tx_domain = ${escapeValue(mv.domain)} AND tx_id = ${cursor}`,
+                consistent: true,
+                limit: 1,
+              });
+              cursor = numberOf(link?.parent_tx_id);
             }
             if (cursor !== tx) {
               throw new UnresolvedCommit(
@@ -655,24 +595,12 @@ async function runDdl(
     }
     if (committed) {
       const now = Math.floor(Date.now() / 1000);
-      let leased: boolean;
-      let startKey: Record<string, AttributeValue> | undefined;
-      do {
-        const page = await mv.client.send(
-          new ScanCommand({
-            TableName: mv.tables.readerLease,
-            FilterExpression: '#expires > :now',
-            ExpressionAttributeNames: { '#expires': 'expires_at' },
-            ExpressionAttributeValues: { ':now': { N: String(now) } },
-            Select: 'COUNT',
-            ConsistentRead: true,
-            ExclusiveStartKey: startKey,
-          })
-        );
-        leased = (page.Count ?? 0) > 0;
-        startKey = leased ? undefined : page.LastEvaluatedKey;
-      } while (startKey !== undefined);
-      if (!leased) {
+      const leases = await mv.dynamodb.queryQL({
+        sql: `SELECT lease_key FROM ${escapeIdentifier(mv.tables.readerLease)} WHERE tx_domain = ${escapeValue(mv.domain)} AND expires_at > ${now}`,
+        consistent: true,
+        limit: 1,
+      });
+      if (leases.length === 0) {
         await deleteTables(mv, next.retire);
       }
       return;
@@ -687,6 +615,6 @@ async function runDdl(
 async function deleteTables(mv: MvccClient, names: string[]): Promise<void> {
   const pending = names.splice(0);
   await Promise.all(
-    pending.map((name) => deleteDynamoTable(mv, name).catch(() => undefined))
+    pending.map((name) => mv.dynamodb.deleteTable(name).catch(() => undefined))
   );
 }

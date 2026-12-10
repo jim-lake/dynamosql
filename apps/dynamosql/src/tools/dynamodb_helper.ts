@@ -100,12 +100,12 @@ export function pql(
       s += escapeValue(values[i]);
     }
   }
-  s = s.replace(/\s+/g, ' ').trim();
+  s = s.replaceAll(/\s+/g, ' ').trim();
   return s;
 }
 
 export function escapeIdentifier(string: string): string {
-  return '"' + string.replace('"', '""') + '"';
+  return '"' + string.replaceAll('"', '""') + '"';
 }
 
 export function escapeString(string: string): string {
@@ -288,12 +288,11 @@ export function dynamoType(type: string): ScalarAttributeType {
   return ret;
 }
 const NAMESPACE_REGEX =
-  /\b(FROM|UPDATE|INTO|DELETE\s+FROM)\s+(["`]?)([A-Za-z0-9_.-]+)(\2)/gi;
+  /\b(FROM|UPDATE|INTO|DELETE\s+FROM)\s+(["`]?)([A-Za-z0-9_.-]+)(\2)|'(?:[^']|'')*'/gi;
 export function namespacePartiQL(sql: string, namespace: string): string {
   if (namespace) {
-    return sql.replaceAll(
-      NAMESPACE_REGEX,
-      (_, kw, quote, name) => `${kw} "${namespace}${name}"`
+    return sql.replaceAll(NAMESPACE_REGEX, (match, kw, quote, name) =>
+      kw === undefined ? match : `${kw} "${namespace}${name}"`
     );
   } else {
     return sql;

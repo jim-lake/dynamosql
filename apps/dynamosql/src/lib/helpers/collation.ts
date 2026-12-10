@@ -93,9 +93,9 @@ export function foldString(s: string, collation: COLLATIONS): string {
   if (isCaseInsensitive(collation)) {
     return trimmed
       .normalize('NFKD')
-      .replace(/\p{M}/gu, '')
+      .replaceAll(/\p{M}/gu, '')
       .toLowerCase()
-      .replace(/ß/g, 'ss');
+      .replaceAll('ß', 'ss');
   }
   return trimmed;
 }

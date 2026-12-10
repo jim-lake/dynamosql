@@ -1,16 +1,18 @@
-import { PutItemCommand } from '@aws-sdk/client-dynamodb';
-
-import { isConditionFailed } from './client';
+import { insertIfAbsent, isConditionFailed } from './client';
 import { createDynamoTable } from './physical';
 
+import type { DynamoDBClient } from '../../handler_types';
 import type { MvccClient } from './client';
-import type { AttributeValue } from '@aws-sdk/client-dynamodb';
 
-const bootstrapped = new Set<string>();
+const bootstrapped = new WeakMap<DynamoDBClient, Set<string>>();
 
 export async function bootstrap(mv: MvccClient): Promise<void> {
-  const key = `${mv.namespace}|${mv.domain}`;
-  if (bootstrapped.has(key)) {
+  let domains = bootstrapped.get(mv.dynamodb);
+  if (domains === undefined) {
+    domains = new Set<string>();
+    bootstrapped.set(mv.dynamodb, domains);
+  }
+  if (domains.has(mv.domain)) {
     return;
   }
   await Promise.all([
@@ -35,33 +37,19 @@ export async function bootstrap(mv: MvccClient): Promise<void> {
       { name: 'table_uuid', type: 'S' },
     ]),
   ]);
-  await putIfAbsent(mv, mv.tables.state, {
-    tx_domain: { S: mv.domain },
-    head_tx_id: { N: '0' },
-    highest_committed_tx_id: { N: '0' },
-    parent_tx_id: { N: '0' },
-    schema_id: { N: '0' },
-    none_uncommitted_below_tx_id: { N: '0' },
-  });
-  bootstrapped.add(key);
-}
-
-async function putIfAbsent(
-  mv: MvccClient,
-  table: string,
-  item: Record<string, AttributeValue>
-): Promise<void> {
   try {
-    await mv.client.send(
-      new PutItemCommand({
-        TableName: table,
-        Item: item,
-        ConditionExpression: 'attribute_not_exists(tx_domain)',
-      })
-    );
+    await insertIfAbsent(mv, mv.tables.state, ['tx_domain'], {
+      tx_domain: { S: mv.domain },
+      head_tx_id: { N: '0' },
+      highest_committed_tx_id: { N: '0' },
+      parent_tx_id: { N: '0' },
+      schema_id: { N: '0' },
+      none_uncommitted_below_tx_id: { N: '0' },
+    });
   } catch (err) {
     if (!isConditionFailed(err)) {
       throw err;
     }
   }
+  domains.add(mv.domain);
 }

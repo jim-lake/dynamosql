@@ -1,12 +1,9 @@
 import { assert } from 'chai';
 import { zstdDecompressSync } from 'node:zlib';
-import {
-  DescribeTableCommand,
-  DynamoDBClient,
-  GetItemCommand,
-  waitUntilTableNotExists,
-} from '@aws-sdk/client-dynamodb';
+import { setTimeout } from 'node:timers/promises';
+
 import * as DynamoSQL from '../../src/callbacks';
+import { createDynamoDB } from '../../src/lib/dynamodb';
 import { testNamespace } from '../test_namespace';
 
 const DB = 'mvcc_lifecycle_db';
@@ -24,7 +21,7 @@ interface CatalogTable {
     unique?: boolean;
     columns: string[];
     dynamodb_name?: string;
-    dynamodb_table?: string;
+    dynamodb_table: string;
   }[];
 }
 
@@ -92,7 +89,7 @@ function requireTable(
 describe('mvcc CREATE TABLE and DROP TABLE', function () {
   this.timeout(120000);
   const namespace = testNamespace();
-  const ddb = new DynamoDBClient({ region: process.env.AWS_REGION });
+  const dynamo = createDynamoDB({ namespace, region: process.env.AWS_REGION });
   let conn: Conn;
 
   before(function () {
@@ -111,33 +108,25 @@ describe('mvcc CREATE TABLE and DROP TABLE', function () {
       await runQuery(conn, `DROP DATABASE IF EXISTS ${DB_OTHER}`);
     } finally {
       conn.destroy();
-      ddb.destroy();
     }
   });
 
   async function readCatalog(): Promise<Catalog> {
-    const state = await ddb.send(
-      new GetItemCommand({
-        TableName: `${namespace}__mvcc_state`,
-        Key: { tx_domain: { S: '__dynamosql_default' } },
-        ConsistentRead: true,
-      })
-    );
-    const schemaId = attr(state.Item, 'schema_id');
+    const [state] = await dynamo.queryQL({
+      sql: `SELECT * FROM "__mvcc_state" WHERE tx_domain = '__dynamosql_default'`,
+      consistent: true,
+      limit: 1,
+    });
+    const schemaId = attr(state, 'schema_id');
     if (schemaId === '0') {
       return { schema_id: 0, databases: [] };
     }
-    const schema = await ddb.send(
-      new GetItemCommand({
-        TableName: `${namespace}__mvcc_schema`,
-        Key: {
-          tx_domain: { S: '__dynamosql_default' },
-          schema_id: { N: schemaId },
-        },
-        ConsistentRead: true,
-      })
-    );
-    const bytes = schema.Item?.payload_zstd?.B;
+    const [schema] = await dynamo.queryQL({
+      sql: `SELECT * FROM "__mvcc_schema" WHERE tx_domain = '__dynamosql_default' AND schema_id = ${schemaId}`,
+      consistent: true,
+      limit: 1,
+    });
+    const bytes = schema?.payload_zstd?.B;
     if (bytes === undefined) {
       throw new Error(`schema ${schemaId} is missing`);
     }
@@ -145,29 +134,30 @@ describe('mvcc CREATE TABLE and DROP TABLE', function () {
   }
 
   async function headTxId(): Promise<number> {
-    const state = await ddb.send(
-      new GetItemCommand({
-        TableName: `${namespace}__mvcc_state`,
-        Key: { tx_domain: { S: '__dynamosql_default' } },
-        ConsistentRead: true,
-      })
-    );
-    return Number(attr(state.Item, 'head_tx_id'));
+    const [state] = await dynamo.queryQL({
+      sql: `SELECT * FROM "__mvcc_state" WHERE tx_domain = '__dynamosql_default'`,
+      consistent: true,
+      limit: 1,
+    });
+    return Number(attr(state, 'head_tx_id'));
   }
 
   async function waitForDeleted(name: string): Promise<void> {
-    await waitUntilTableNotExists(
-      { client: ddb, maxWaitTime: 120 },
-      { TableName: name }
-    );
+    for (let i = 0; i < 480; i++) {
+      if (!(await tableExists(name))) {
+        return;
+      }
+      await setTimeout(250);
+    }
+    throw new Error(`table ${name} was not deleted`);
   }
 
   async function tableExists(name: string): Promise<boolean> {
     try {
-      await ddb.send(new DescribeTableCommand({ TableName: name }));
+      await dynamo.getTable(name);
       return true;
     } catch (err) {
-      if ((err as { name?: string }).name === 'ResourceNotFoundException') {
+      if (err instanceof Error && err.message === 'resource_not_found') {
         return false;
       }
       throw err;
@@ -190,7 +180,7 @@ describe('mvcc CREATE TABLE and DROP TABLE', function () {
       '__mvcc_tx_transaction_spill_D',
       '__mvcc_auto_increment_D',
     ]) {
-      assert.isTrue(await tableExists(`${namespace}${name}`), name);
+      assert.isTrue(await tableExists(name), name);
     }
     assert.isAtLeast(await headTxId(), 0);
   });
@@ -201,11 +191,9 @@ describe('mvcc CREATE TABLE and DROP TABLE', function () {
       `CREATE TABLE ${DB}.int_pk (id INT PRIMARY KEY, v VARCHAR(20)) ENGINE=mvcc`
     );
     const table = requireTable(await readCatalog(), DB, 'int_pk');
-    const physical = `${namespace}${table.dynamodb_table}`;
+    const physical = table.dynamodb_table;
     assert.isTrue(await tableExists(physical));
-    const desc = await ddb.send(
-      new DescribeTableCommand({ TableName: physical })
-    );
+    const desc = await dynamo.getTable(physical);
     const keys = desc.Table?.KeySchema ?? [];
     const defs = desc.Table?.AttributeDefinitions ?? [];
     assert.deepEqual(keys, [
@@ -227,10 +215,8 @@ describe('mvcc CREATE TABLE and DROP TABLE', function () {
       `CREATE TABLE ${DB}.varchar_pk (code VARCHAR(10) COLLATE utf8mb4_0900_bin, n INT, PRIMARY KEY (code)) ENGINE=mvcc`
     );
     const table = requireTable(await readCatalog(), DB, 'varchar_pk');
-    const physical = `${namespace}${table.dynamodb_table}`;
-    const desc = await ddb.send(
-      new DescribeTableCommand({ TableName: physical })
-    );
+    const physical = table.dynamodb_table;
+    const desc = await dynamo.getTable(physical);
     assert.deepEqual(desc.Table?.KeySchema, [
       { AttributeName: 'code', KeyType: 'HASH' },
       { AttributeName: 'TX_ID', KeyType: 'RANGE' },
@@ -250,10 +236,8 @@ describe('mvcc CREATE TABLE and DROP TABLE', function () {
       `CREATE TABLE ${DB}.composite_pk (a INT, b VARCHAR(5), c INT, PRIMARY KEY (a, b)) ENGINE=mvcc`
     );
     const table = requireTable(await readCatalog(), DB, 'composite_pk');
-    const physical = `${namespace}${table.dynamodb_table}`;
-    const desc = await ddb.send(
-      new DescribeTableCommand({ TableName: physical })
-    );
+    const physical = table.dynamodb_table;
+    const desc = await dynamo.getTable(physical);
     assert.deepEqual(desc.Table?.KeySchema, [
       { AttributeName: 'DB_ROW_KEY', KeyType: 'HASH' },
       { AttributeName: 'TX_ID', KeyType: 'RANGE' },
@@ -272,10 +256,8 @@ describe('mvcc CREATE TABLE and DROP TABLE', function () {
     const table = requireTable(await readCatalog(), DB, 'no_pk');
     const primary = table.indexes.find((i) => i.index_name === 'PRIMARY');
     assert.deepEqual(primary?.columns, ['DB_ROW_ID']);
-    const physical = `${namespace}${table.dynamodb_table}`;
-    const desc = await ddb.send(
-      new DescribeTableCommand({ TableName: physical })
-    );
+    const physical = table.dynamodb_table;
+    const desc = await dynamo.getTable(physical);
     assert.deepEqual(desc.Table?.KeySchema, [
       { AttributeName: 'DB_ROW_ID', KeyType: 'HASH' },
       { AttributeName: 'TX_ID', KeyType: 'RANGE' },
@@ -299,11 +281,9 @@ describe('mvcc CREATE TABLE and DROP TABLE', function () {
     assert.isTrue(index.unique);
     assert.equal(index.index_type, 'BTREE');
     assert.deepEqual(index.columns, ['v']);
-    const indexPhysical = `${namespace}${index.dynamodb_table}`;
+    const indexPhysical = index.dynamodb_table;
     assert.isTrue(await tableExists(indexPhysical));
-    const desc = await ddb.send(
-      new DescribeTableCommand({ TableName: indexPhysical })
-    );
+    const desc = await dynamo.getTable(indexPhysical);
     assert.deepEqual(desc.Table?.KeySchema, [
       { AttributeName: 'INDEX_PARTITION', KeyType: 'HASH' },
       { AttributeName: 'INDEX_TX_ID', KeyType: 'RANGE' },
@@ -326,10 +306,8 @@ describe('mvcc CREATE TABLE and DROP TABLE', function () {
     const index = requireIndex(table, 'hk');
     assert.equal(index.index_type, 'HASH');
     assert.isFalse(index.unique);
-    const indexPhysical = `${namespace}${index.dynamodb_table}`;
-    const desc = await ddb.send(
-      new DescribeTableCommand({ TableName: indexPhysical })
-    );
+    const indexPhysical = index.dynamodb_table;
+    const desc = await dynamo.getTable(indexPhysical);
     assert.deepEqual(desc.Table?.KeySchema, [
       { AttributeName: 'v', KeyType: 'HASH' },
       { AttributeName: 'TX_ID', KeyType: 'RANGE' },
@@ -351,12 +329,10 @@ describe('mvcc CREATE TABLE and DROP TABLE', function () {
     const physicals = ['hn', 'hc'].map((name) => {
       const index = requireIndex(table, name);
       assert.equal(index.index_type, 'HASH');
-      return `${namespace}${index.dynamodb_table}`;
+      return index.dynamodb_table;
     });
     for (const physical of physicals) {
-      const desc = await ddb.send(
-        new DescribeTableCommand({ TableName: physical })
-      );
+      const desc = await dynamo.getTable(physical);
       assert.deepEqual(desc.Table?.KeySchema, [
         { AttributeName: 'INDEX_KEY', KeyType: 'HASH' },
         { AttributeName: 'TX_ID', KeyType: 'RANGE' },
@@ -402,7 +378,7 @@ describe('mvcc CREATE TABLE and DROP TABLE', function () {
     const table = requireTable(await readCatalog(), DB, 'drop_idx');
     const physicals = table.indexes
       .filter((i) => i.index_name !== 'PRIMARY')
-      .map((i) => `${namespace}${i.dynamodb_table}`);
+      .map((i) => i.dynamodb_table);
     assert.equal(physicals.length, 2);
     for (const physical of physicals) {
       assert.isTrue(await tableExists(physical));
@@ -520,7 +496,7 @@ describe('mvcc CREATE TABLE and DROP TABLE', function () {
       `CREATE TABLE ${DB}.${TABLE} (id INT PRIMARY KEY) ENGINE=mvcc`
     );
     const first = requireTable(await readCatalog(), DB, TABLE);
-    const firstPhysical = `${namespace}${first.dynamodb_table}`;
+    const firstPhysical = first.dynamodb_table;
     const headBefore = await headTxId();
     await runQuery(conn, `DROP TABLE ${DB}.${TABLE}`);
     await waitForDeleted(firstPhysical);
@@ -533,7 +509,7 @@ describe('mvcc CREATE TABLE and DROP TABLE', function () {
     const second = requireTable(await readCatalog(), DB, TABLE);
     assert.notEqual(second.table_uuid, first.table_uuid);
     assert.notEqual(second.dynamodb_table, first.dynamodb_table);
-    assert.isTrue(await tableExists(`${namespace}${second.dynamodb_table}`));
+    assert.isTrue(await tableExists(second.dynamodb_table));
     await runQuery(conn, `DROP TABLE ${DB}.${TABLE}`);
   });
 
