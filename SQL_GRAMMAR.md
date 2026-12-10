@@ -110,7 +110,7 @@ Source: MySQL 8.4 Reference Manual, chapter 15 (SQL statements), chapter 11 (lan
 | Nested derived tables                                        |    ✅     | `select/derived_table.sql`                    |
 | `ORDER BY` and `LIMIT` inside a derived table                |    ✅     | `select/derived_table_order_limit.sql`        |
 | Derived table from `SELECT` with no `FROM`                   |    ✅     | `select/derived_table.sql` (`SELECT 1 AS id`) |
-| Derived table with column alias list `(SELECT ...) s (a, b)` |    ❌     |                                               |
+| Derived table with column alias list `(SELECT ...) s (a, b)` |    ✅     | `select/derived_table_alias_list.sql`, `select/derived_table_alias_list_error.sql` |
 | `LATERAL (SELECT ...) alias`                                 |    ✅     | `join/lateral.sql` (qualified outer refs)     |
 | `JSON_TABLE(...) AS alias` in `FROM`                         |    ✅     | `select/json_table.sql`. Independent `JSON_TABLE` sources. |
 | `FROM (TABLE t)` or `FROM (VALUES ROW(...))`                 |    ❌     |                                               |

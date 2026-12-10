@@ -175,7 +175,8 @@ export async function loadFromSources(
           const specs = _deriveSpecs(
             queryColumns,
             innerColumnRefMap,
-            Boolean(item.expr.ast.from)
+            Boolean(item.expr.ast.from),
+            item.column_aliases
           );
           sourceMap.set(
             item,
@@ -240,7 +241,8 @@ export async function loadFromSources(
     const specs = _deriveSpecs(
       queryColumns,
       innerColumnRefMap,
-      Boolean(lateralAst.from)
+      Boolean(lateralAst.from),
+      item.column_aliases
     );
     tableInfoMap.set(item, _derivedTableInfo(lateralAst, state, specs));
     laterals.set(item, {
@@ -313,8 +315,16 @@ function isBindingLateral(item: From): boolean {
 function _deriveSpecs(
   queryColumns: QueryColumn[],
   innerColumnRefMap: Map<ColumnRef, ColumnRefInfo>,
-  hasFrom: boolean
+  hasFrom: boolean,
+  aliasNames?: string[]
 ): QueryColumnInfo[] {
+  if (aliasNames && aliasNames.length !== queryColumns.length) {
+    throw new SQLError({
+      code: 'ER_VIEW_WRONG_LIST',
+      sqlMessage:
+        'In definition of view, derived table or common table expression, SELECT list and column names list have different column counts',
+    });
+  }
   const specs = calcColumns(queryColumns, innerColumnRefMap).map(
     (column, index): QueryColumnInfo => {
       const result: QueryColumn['result'] = queryColumns[index]?.result ?? {};
@@ -345,9 +355,10 @@ function _deriveSpecs(
           : bytes > 65535
             ? Types.MEDIUM_BLOB
             : Types.VAR_STRING;
+      const name = aliasNames?.[index] ?? column.name;
       return {
-        name: column.name,
-        name_lc: column.name.toLowerCase(),
+        name,
+        name_lc: name.toLowerCase(),
         mysqlType: result.mysqlType,
         wireType: hasFrom ? result.wireType : undefined,
         length:

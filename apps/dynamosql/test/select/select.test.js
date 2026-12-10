@@ -132,6 +132,16 @@ describe('Select', function () {
     verify_field_types: true,
   });
   runTests(
+    'derived_table_alias_list.sql',
+    path.join(__dirname, 'derived_table_alias_list.sql'),
+    { verify_field_types: true }
+  );
+  runTests(
+    'derived_table_alias_list_error.sql',
+    path.join(__dirname, 'derived_table_alias_list_error.sql'),
+    { allowedErrors: 'SAME_CODE', verify_field_types: true }
+  );
+  runTests(
     'derived_table_types.sql',
     path.join(__dirname, 'derived_table_types.sql'),
     { verify_field_types: true }
