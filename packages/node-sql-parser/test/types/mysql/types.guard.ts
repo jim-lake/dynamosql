@@ -2,7 +2,7 @@
  * Generated type guards for "mysql.d.ts".
  * WARNING: Do not manually change this file.
  */
-import { With, Location, LocationRange, ParseOptions, Option, TableColumnAst, BaseFrom, Join, Values, TableExpr, Dual, From, LimitValue, Limit, OrderBy, ValueExpr, StringValue, OriginValue, DefaultValue, NumberValue, IntervalExprValue, SeparatorValue, SortDirection, ColumnRefItem, ColumnRef, SetList, InsertReplaceValue, Star, Case, Cast, AggrFunc, FunctionNameValue, FunctionName, Function, JsonOnClause, JsonTable, JsonTableColumn, FulltextSearch, Column, Interval, Param, Var, Assign, Binary, Unary, Expr, ExtractFunc, ExpressionValue, ExprList, PartitionBy, WindowSpec, WindowFrameBound, WindowFrameClause, AsWindowSpec, NamedWindowExpr, WindowExpr, Select, Insert_Replace, Update, Delete, Alter, AlterIndexVisibility, AlterExpr, AlterColumnPosition, AlterAddColumn, AlterDropColumn, AlterModifyColumn, AlterChangeColumn, AlterRenameTable, AlterRenameColumn, AlterAddIndex, AlterDropIndex, AlterDropKey, AlterAddConstraint, AlterDropConstraint, AlterEnableConstraint, AlterDisableConstraint, AlterAddPartition, AlterDropPartition, AlterOperatePartition, AlterAlgorithm, AlterLock, AlterTableOption, Use, KeywordComment, CollateExpr, MysqlType, ConvertDataType, DataType, OnUpdateCurrentTimestamp, LiteralNotNull, LiteralNull, ColumnConstraint, ColumnDefinitionOptList, ReferenceDefinition, OnReference, CreateColumnDefinition, IndexType, IndexOption, CreateIndexDefinition, CreateFulltextSpatialIndexDefinition, ConstraintName, CreateConstraintPrimary, CreateConstraintUnique, CreateConstraintForeign, CreateConstraintCheck, CreateConstraintDefinition, CreateDefinition, CreateTable, DatabaseOption, CreateDatabase, CreateSchema, CreateIndex, CreateView, CreateTrigger, CreateUser, Create, TriggerEvent, UserAuthOption, RequireOption, ResourceOption, PasswordOption, TableOption, DropTable, DropDatabase, DropView, DropIndex, DropTrigger, Drop, ShowLogs, ShowStatus, ShowTables, ShowSimple, ShowProfile, ShowWarningsErrors, ShowProcedureFunctionStatus, ShowBinlogEvents, ShowCharacterSet, ShowCollationDatabases, ShowColumnsIndexes, ShowCreateTable, ShowCreateView, ShowCreateEvent, ShowCreateTrigger, ShowCreateProcedure, ShowGrants, Show, Desc, Explain, Call, SetAssign, SetStatement, SetNames, Lock, LockTable, Unlock, Grant, LoadData, LoadDataField, LoadDataLine, Truncate, Rename, Transaction, AST } from "./mysql";
+import { With, Location, LocationRange, ParseOptions, Option, TableColumnAst, BaseFrom, Join, Values, TableExpr, Dual, From, LimitValue, Limit, OrderBy, ValueExpr, StringValue, OriginValue, DefaultValue, NumberValue, IntervalExprValue, SeparatorValue, SortDirection, ColumnRefItem, ColumnRef, SetList, InsertReplaceValue, Star, Case, Cast, AggrFunc, FunctionNameValue, FunctionName, Function, JsonOnClause, JsonTable, JsonTableColumn, FulltextSearch, Column, Interval, Param, Var, Assign, Binary, Unary, Expr, ExtractFunc, ExpressionValue, ExprList, PartitionBy, WindowSpec, WindowFrameBound, WindowFrameClause, AsWindowSpec, NamedWindowExpr, WindowExpr, Select, Insert_Replace, Update, Delete, Alter, AlterIndexVisibility, AlterExpr, AlterColumnPosition, AlterAddColumn, AlterDropColumn, AlterModifyColumn, AlterChangeColumn, AlterRenameTable, AlterRenameColumn, AlterAddIndex, AlterDropIndex, AlterDropKey, AlterAddConstraint, AlterDropConstraint, AlterEnableConstraint, AlterDisableConstraint, AlterAddPartition, AlterDropPartition, AlterOperatePartition, AlterAlgorithm, AlterLock, AlterTableOption, Use, KeywordComment, CollateExpr, MysqlType, ConvertDataType, DataType, OnUpdateCurrentTimestamp, LiteralNotNull, LiteralNull, ColumnConstraint, ColumnDefinitionOptList, ReferenceDefinition, OnReference, CreateColumnDefinition, IndexType, IndexOption, CreateIndexDefinition, CreateFulltextSpatialIndexDefinition, ConstraintName, CreateConstraintPrimary, CreateConstraintUnique, CreateConstraintForeign, CreateConstraintCheck, CreateConstraintDefinition, CreateDefinition, CreateTable, DatabaseOption, CreateDatabase, CreateSchema, CreateIndex, CreateView, CreateTrigger, CreateUser, Create, TriggerEvent, UserAuthOption, RequireOption, ResourceOption, PasswordOption, TableOption, DropTable, DropDatabase, DropView, DropIndex, DropTrigger, Drop, ShowLogs, ShowStatus, ShowTables, ShowSimple, ShowProfile, ShowWarningsErrors, ShowProcedureFunctionStatus, ShowBinlogEvents, ShowCharacterSet, ShowCollationDatabases, ShowColumnsIndexes, ShowCreateTable, ShowCreateView, ShowCreateEvent, ShowCreateTrigger, ShowCreateProcedure, ShowCreateDatabase, ShowGrants, Show, Desc, Explain, Call, SetAssign, SetStatement, SetNames, Lock, LockTable, Unlock, Grant, LoadData, LoadDataField, LoadDataLine, Truncate, Rename, Transaction, AST } from "./mysql";
 
 export function isWith(obj: unknown): obj is With {
     const typedObj = obj as With
@@ -144,6 +144,7 @@ export function isTableColumnAst(obj: unknown): obj is TableColumnAst {
             isShowCreateEvent(typedObj["ast"]) as boolean ||
             isShowCreateTrigger(typedObj["ast"]) as boolean ||
             isShowCreateProcedure(typedObj["ast"]) as boolean ||
+            isShowCreateDatabase(typedObj["ast"]) as boolean ||
             isShowGrants(typedObj["ast"]) as boolean ||
             isDesc(typedObj["ast"]) as boolean ||
             isExplain(typedObj["ast"]) as boolean ||
@@ -256,7 +257,12 @@ export function isTableExpr(obj: unknown): obj is TableExpr {
         (typedObj["as"] === null ||
             typeof typedObj["as"] === "string") &&
         (typeof typedObj["prefix"] === "undefined" ||
-            typeof typedObj["prefix"] === "string")
+            typeof typedObj["prefix"] === "string") &&
+        (typeof typedObj["column_aliases"] === "undefined" ||
+            Array.isArray(typedObj["column_aliases"]) &&
+            typedObj["column_aliases"].every((e: any) =>
+                typeof e === "string"
+            ))
     )
 }
 
@@ -3970,6 +3976,9 @@ export function isDropTable(obj: unknown): obj is DropTable {
         ) &&
         (typedObj["prefix"] === null ||
             typedObj["prefix"] === "if exists") &&
+        (typeof typedObj["temporary"] === "undefined" ||
+            typedObj["temporary"] === null ||
+            typedObj["temporary"] === "temporary") &&
         (typeof typedObj["loc"] === "undefined" ||
             isLocationRange(typedObj["loc"]) as boolean)
     )
@@ -4261,8 +4270,10 @@ export function isShowCharacterSet(obj: unknown): obj is ShowCharacterSet {
             typeof typedObj === "object" ||
             typeof typedObj === "function") &&
         typedObj["type"] === "show" &&
-        typedObj["keyword"] === "character" &&
-        typedObj["suffix"] === "set" &&
+        (typedObj["keyword"] === "charset" ||
+            typedObj["keyword"] === "character") &&
+        (typeof typedObj["suffix"] === "undefined" ||
+            typedObj["suffix"] === "set") &&
         (typedObj["expr"] === null ||
             isBinary(typedObj["expr"]) as boolean ||
             (typedObj["expr"] !== null &&
@@ -4284,7 +4295,8 @@ export function isShowCollationDatabases(obj: unknown): obj is ShowCollationData
             typeof typedObj === "function") &&
         typedObj["type"] === "show" &&
         (typedObj["keyword"] === "collation" ||
-            typedObj["keyword"] === "databases") &&
+            typedObj["keyword"] === "databases" ||
+            typedObj["keyword"] === "schemas") &&
         (typedObj["expr"] === null ||
             isBinary(typedObj["expr"]) as boolean ||
             (typedObj["expr"] !== null &&
@@ -4308,10 +4320,21 @@ export function isShowColumnsIndexes(obj: unknown): obj is ShowColumnsIndexes {
         (typedObj["keyword"] === "index" ||
             typedObj["keyword"] === "columns" ||
             typedObj["keyword"] === "indexes") &&
+        (typeof typedObj["full"] === "undefined" ||
+            typedObj["full"] === "full") &&
         Array.isArray(typedObj["from"]) &&
         typedObj["from"].every((e: any) =>
             isFrom(e) as boolean
         ) &&
+        (typeof typedObj["expr"] === "undefined" ||
+            typedObj["expr"] === null ||
+            isBinary(typedObj["expr"]) as boolean ||
+            (typedObj["expr"] !== null &&
+                typeof typedObj["expr"] === "object" ||
+                typeof typedObj["expr"] === "function") &&
+            (typedObj["expr"]["op"] === "LIKE" ||
+                typedObj["expr"]["op"] === "NOT LIKE") &&
+            isExpressionValue(typedObj["expr"]["right"]) as boolean) &&
         (typeof typedObj["loc"] === "undefined" ||
             isLocationRange(typedObj["loc"]) as boolean)
     )
@@ -4417,6 +4440,24 @@ export function isShowCreateProcedure(obj: unknown): obj is ShowCreateProcedure 
     )
 }
 
+export function isShowCreateDatabase(obj: unknown): obj is ShowCreateDatabase {
+    const typedObj = obj as ShowCreateDatabase
+    return (
+        (typedObj !== null &&
+            typeof typedObj === "object" ||
+            typeof typedObj === "function") &&
+        typedObj["type"] === "show" &&
+        typedObj["keyword"] === "create" &&
+        (typedObj["suffix"] === "database" ||
+            typedObj["suffix"] === "schema") &&
+        (typeof typedObj["if_not_exists"] === "undefined" ||
+            typedObj["if_not_exists"] === "IF NOT EXISTS") &&
+        typeof typedObj["database"] === "string" &&
+        (typeof typedObj["loc"] === "undefined" ||
+            isLocationRange(typedObj["loc"]) as boolean)
+    )
+}
+
 export function isShowGrants(obj: unknown): obj is ShowGrants {
     const typedObj = obj as ShowGrants
     return (
@@ -4468,6 +4509,7 @@ export function isShow(obj: unknown): obj is Show {
             isShowCreateEvent(typedObj) as boolean ||
             isShowCreateTrigger(typedObj) as boolean ||
             isShowCreateProcedure(typedObj) as boolean ||
+            isShowCreateDatabase(typedObj) as boolean ||
             isShowGrants(typedObj) as boolean)
     )
 }
@@ -4479,6 +4521,8 @@ export function isDesc(obj: unknown): obj is Desc {
             typeof typedObj === "object" ||
             typeof typedObj === "function") &&
         typedObj["type"] === "desc" &&
+        (typeof typedObj["keyword"] === "undefined" ||
+            typedObj["keyword"] === "explain") &&
         typeof typedObj["table"] === "string" &&
         (typeof typedObj["loc"] === "undefined" ||
             isLocationRange(typedObj["loc"]) as boolean)
@@ -4963,6 +5007,7 @@ export function isAST(obj: unknown): obj is AST {
             isShowCreateEvent(typedObj) as boolean ||
             isShowCreateTrigger(typedObj) as boolean ||
             isShowCreateProcedure(typedObj) as boolean ||
+            isShowCreateDatabase(typedObj) as boolean ||
             isShowGrants(typedObj) as boolean ||
             isDesc(typedObj) as boolean ||
             isExplain(typedObj) as boolean ||

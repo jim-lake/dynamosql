@@ -79,6 +79,8 @@ export interface TableExpr {
   } | Values | JsonTable;
   as: string | null;
   prefix?: string;
+  /** Derived table column list, `AS d(x, y)`. Only set when an alias is present. */
+  column_aliases?: string[];
 }
 export interface Dual {
   type: "dual";
@@ -1111,6 +1113,7 @@ export interface DropTable {
   keyword: "table";
   name: From[];
   prefix: 'if exists' | null;
+  temporary?: "temporary" | null;
   loc?: LocationRange;
 }
 
@@ -1218,15 +1221,16 @@ export interface ShowBinlogEvents {
 
 export interface ShowCharacterSet {
   type: "show";
-  keyword: "character";
-  suffix: "set";
+  keyword: "character" | "charset";
+  /** "set" for `SHOW CHARACTER SET`, absent for the `SHOW CHARSET` synonym. */
+  suffix?: "set";
   expr: { op: "LIKE" | "NOT LIKE"; right: ExpressionValue } | Binary | null;
   loc?: LocationRange;
 }
 
 export interface ShowCollationDatabases {
   type: "show";
-  keyword: "collation" | "databases";
+  keyword: "collation" | "databases" | "schemas";
   expr: { op: "LIKE" | "NOT LIKE"; right: ExpressionValue } | Binary | null;
   loc?: LocationRange;
 }
@@ -1234,7 +1238,11 @@ export interface ShowCollationDatabases {
 export interface ShowColumnsIndexes {
   type: "show";
   keyword: "columns" | "indexes" | "index";
+  /** `SHOW FULL COLUMNS`. */
+  full?: "full";
   from: From[];
+  /** `SHOW COLUMNS ... LIKE 'p'` or `WHERE expr`. Only set for COLUMNS. */
+  expr?: { op: "LIKE" | "NOT LIKE"; right: ExpressionValue } | Binary | null;
   loc?: LocationRange;
 }
 
@@ -1278,6 +1286,16 @@ export interface ShowCreateProcedure {
   loc?: LocationRange;
 }
 
+/** `SHOW CREATE {DATABASE | SCHEMA} [IF NOT EXISTS] name`. */
+export interface ShowCreateDatabase {
+  type: "show";
+  keyword: "create";
+  suffix: "database" | "schema";
+  if_not_exists?: "IF NOT EXISTS";
+  database: string;
+  loc?: LocationRange;
+}
+
 export interface ShowGrants {
   type: "show";
   keyword: "grants";
@@ -1293,11 +1311,13 @@ export interface ShowGrants {
   loc?: LocationRange;
 }
 
-export type Show = ShowLogs | ShowStatus | ShowProfile | ShowTables | ShowSimple | ShowWarningsErrors | ShowProcedureFunctionStatus | ShowBinlogEvents | ShowCharacterSet | ShowCollationDatabases | ShowColumnsIndexes | ShowCreateTable | ShowCreateView | ShowCreateEvent | ShowCreateTrigger | ShowCreateProcedure | ShowGrants;
+export type Show = ShowLogs | ShowStatus | ShowProfile | ShowTables | ShowSimple | ShowWarningsErrors | ShowProcedureFunctionStatus | ShowBinlogEvents | ShowCharacterSet | ShowCollationDatabases | ShowColumnsIndexes | ShowCreateTable | ShowCreateView | ShowCreateEvent | ShowCreateTrigger | ShowCreateProcedure | ShowCreateDatabase | ShowGrants;
 
 export interface Desc {
   type: "desc";
+  keyword?: "explain";
   table: string;
+  column?: ColumnRef | Value | string | null;
   loc?: LocationRange;
 }
 

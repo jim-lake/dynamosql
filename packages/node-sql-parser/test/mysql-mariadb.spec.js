@@ -1653,11 +1653,47 @@ describe('mysql', () => {
         ['SELECT POSITION(\'a\' IN \'abc\')', 'SELECT POSITION(\'a\' IN \'abc\')'],
         ['SELECT POSITION(col IN s) FROM t', 'SELECT POSITION(`col` IN `s`) FROM `t`'],
         ['SELECT POSITION(\'z\' IN \'abc\') + 1', 'SELECT POSITION(\'z\' IN \'abc\') + 1'],
+        ['EXPLAIN tbl', 'EXPLAIN `tbl`'],
+        ["SHOW CHARSET LIKE 'u%'", "SHOW CHARSET LIKE 'u%'"],
+        ['SHOW SCHEMAS', 'SHOW SCHEMAS'],
+        ["SHOW SCHEMAS LIKE 'a%'", "SHOW SCHEMAS LIKE 'a%'"],
+        ['SHOW CREATE SCHEMA db', 'SHOW CREATE SCHEMA `db`'],
+        ['SHOW CREATE DATABASE IF NOT EXISTS db', 'SHOW CREATE DATABASE IF NOT EXISTS `db`'],
+        ['SHOW CREATE DATABASE `my db`', 'SHOW CREATE DATABASE `my db`'],
+        ["SHOW COLUMNS FROM tbl LIKE 'p'", "SHOW COLUMNS FROM `tbl` LIKE 'p'"],
+        ["SHOW COLUMNS FROM tbl WHERE Field = 'a'", "SHOW COLUMNS FROM `tbl` WHERE `Field` = 'a'"],
+        ["SELECT 'a' LIKE 'a' ESCAPE NULL", "SELECT 'a' LIKE 'a' ESCAPE NULL"],
+        ['SELECT * FROM (SELECT 1, 2) AS d(x, y)', 'SELECT * FROM (SELECT 1, 2) AS `d` (`x`, `y`)'],
+        ['SELECT * FROM t, LATERAL (SELECT 1) AS d(x)', 'SELECT * FROM `t`, LATERAL (SELECT 1) AS `d` (`x`)'],
+        ['SELECT SUM(a) OVER (w ORDER BY id) FROM t WINDOW w AS (PARTITION BY x)', 'SELECT SUM(`a`) OVER (w ORDER BY `id` ASC) FROM `t` WINDOW w AS (PARTITION BY `x`)'],
+        ['SELECT a FROM t WINDOW w AS (ORDER BY id) ORDER BY 1 DESC LIMIT 2', 'SELECT `a` FROM `t` WINDOW w AS (ORDER BY `id` ASC) ORDER BY 1 DESC LIMIT 2'],
+        ['DROP TEMPORARY TABLE t1', 'DROP TEMPORARY TABLE `t1`'],
       ]
       cases.forEach(([sql, parsedSQL]) => {
         it(`should parse ${sql}`, () => {
           expect(getParsedSql(sql)).to.equal(parsedSQL)
         })
+      })
+
+      it('should store the trailing ORDER BY after WINDOW in orderby', () => {
+        const ast = parser.astify('SELECT a FROM t WINDOW w AS (ORDER BY id) ORDER BY 1 DESC')
+        expect(ast.orderby).to.have.length(1)
+        expect(ast._orderby).to.equal(undefined)
+      })
+
+      it('should keep the show columns pattern in expr', () => {
+        const ast = parser.astify("SHOW COLUMNS FROM tbl LIKE 'p'")
+        expect(ast.expr.op).to.equal('LIKE')
+      })
+
+      it('should store derived table column aliases', () => {
+        const ast = parser.astify('SELECT * FROM (SELECT 1, 2) AS d(x, y)')
+        expect(ast.from[0].column_aliases).to.eql(['x', 'y'])
+      })
+
+      it('should store the window base name', () => {
+        const ast = parser.astify('SELECT SUM(a) OVER (w ORDER BY id) FROM t')
+        expect(ast.columns[0].expr.over.as_window_specification.window_specification.name).to.equal('w')
       })
     })
 

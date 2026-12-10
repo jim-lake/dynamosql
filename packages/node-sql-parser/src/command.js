@@ -44,8 +44,8 @@ function commonCmdToSQL(stmt) {
 }
 
 function descToSQL(stmt) {
-  const { type, table, column } = stmt
-  const action = toUpper(type)
+  const { type, table, column, keyword } = stmt
+  const action = toUpper(keyword || type)
   const tableName = typeof table === 'string' ? identifierToSql(table) : tableToSQL(table)
   let target = null
   if (column) {

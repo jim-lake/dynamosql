@@ -135,7 +135,7 @@ function jsonTableToSQL(jsonTable) {
 
 function tableToSQL(tableInfo) {
   if (toUpper(tableInfo.type) === 'UNNEST') return unnestToSQL(tableInfo)
-  const { table, db, as, expr, operator, prefix: prefixStr, schema, server, suffix, tablesample, temporal_table, table_hint, index_hints: indexHints, surround = {} } = tableInfo
+  const { table, db, as, column_aliases: columnAliases, expr, operator, prefix: prefixStr, schema, server, suffix, tablesample, temporal_table, table_hint, index_hints: indexHints, surround = {} } = tableInfo
   const serverName = identifierToSql(server, false, surround.server)
   const database = identifierToSql(db, false, surround.db)
   const schemaStr = identifierToSql(schema, false, surround.schema)
@@ -171,7 +171,7 @@ function tableToSQL(tableInfo) {
     const tableSampleSQL = ['TABLESAMPLE', exprToSQL(tablesample.expr), literalToSQL(tablesample.repeatable)].filter(hasVal).join(' ')
     result.push(tableSampleSQL)
   }
-  result.push(temporalTableToSQL(temporal_table), commonOptionConnector('AS', typeof as === 'string' ? identifierToSql : exprToSQL, as), operatorToSQL(operator))
+  result.push(temporalTableToSQL(temporal_table), commonOptionConnector('AS', typeof as === 'string' ? identifierToSql : exprToSQL, as), columnAliases && `(${columnAliases.map(name => identifierToSql(name)).join(', ')})`, operatorToSQL(operator))
   if (table_hint) result.push(toUpper(table_hint.keyword), `(${table_hint.expr.map(tableHintToSQL).filter(hasVal).join(', ')})`)
   if (indexHints) result.push(...indexHints.map(indexHintToSQL))
   const tableSQL = result.filter(hasVal).join(' ')

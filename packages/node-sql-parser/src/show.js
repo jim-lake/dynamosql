@@ -38,10 +38,15 @@ function showToSQL(showExpr) {
       str = showEventToSQL(showExpr)
       break
     case 'CHARACTER':
+    case 'CHARSET':
     case 'COLLATION':
+    case 'DATABASES':
+    case 'SCHEMAS':
       str = showLikeAndWhereToSQL(showExpr)
       break
     case 'COLUMNS':
+      str = [commonOptionConnector('FROM', tablesToSQL, showExpr.from), showLikeAndWhereToSQL(showExpr)].filter(hasVal).join(' ')
+      break
     case 'INDEXES':
     case 'INDEX':
       str = commonOptionConnector('FROM', tablesToSQL, showExpr.from)
@@ -61,7 +66,7 @@ function showToSQL(showExpr) {
       str = showGrantsForUser(showExpr)
       break
     case 'CREATE':
-      str = suffix === 'database' ? identifierToSql(showExpr.database) : commonOptionConnector('', tableToSQL, showExpr[suffix])
+      str = suffix === 'database' || suffix === 'schema' ? [showExpr.if_not_exists, identifierToSql(showExpr.database)].filter(hasVal).join(' ') : commonOptionConnector('', tableToSQL, showExpr[suffix])
       break
     case 'VAR':
       str = varToSQL(showExpr.var)

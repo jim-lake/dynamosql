@@ -2047,7 +2047,7 @@ show_stmt
       }
     }
   }
-  / KW_SHOW __ k:(('CHARACTER'i __ 'SET'i) / 'COLLATION'i / 'DATABASES'i) __ e:(like_op_right / where_clause)? {
+  / KW_SHOW __ k:(('CHARACTER'i __ 'SET'i) / 'CHARSET'i / 'COLLATION'i / 'DATABASES'i / 'SCHEMAS'i) !ident_start __ e:(like_op_right / where_clause)? {
     let keyword = Array.isArray(k) && k || [k]
     return {
       tableList: Array.from(tableList),
@@ -2060,7 +2060,7 @@ show_stmt
       }
     }
   }
-  / KW_SHOW __ keyword:('COLUMNS'i / 'INDEXES'i / "INDEX"i / "KEYS"i) __ from:from_clause __ db:show_from_db? {
+  / KW_SHOW __ keyword:('INDEXES'i / "INDEX"i / "KEYS"i) __ from:from_clause __ db:show_from_db? {
     // MySQL also accepts a second FROM/IN that names the database. It replaces
     // the table's db, so the AST keeps one db value per From entry.
     if (db) from[0].db = db
@@ -2139,14 +2139,15 @@ show_stmt
       }
     }
   }
-  / KW_SHOW __ KW_CREATE __ 'DATABASE'i __ db:ident_name {
+  / KW_SHOW __ KW_CREATE __ k:('DATABASE'i / 'SCHEMA'i) __ ife:if_not_exists_stmt? __ db:(ident / ident_name) {
     return {
       tableList: Array.from(tableList),
       columnList: columnListTableAlias(columnList),
       ast: {
         type: 'show',
         keyword: 'create',
-        suffix: 'database',
+        suffix: k.toLowerCase(),
+        if_not_exists: ife || undefined,
         database: db,
       }
     }
@@ -2244,6 +2245,18 @@ explain_stmt
         expr: t
       }
     }
+  }
+  / KW_EXPLAIN __ t:ident __ c:(literal_string / column_ref / ident_name)? {
+    return {
+      tableList: Array.from(tableList),
+      columnList: columnListTableAlias(columnList),
+      ast: {
+        type: 'desc',
+        keyword: 'explain',
+        table: t,
+        column: c
+      }
+    };
   }
 
 transaction_mode_isolation_level
@@ -2636,11 +2649,11 @@ select_stmt_nake
     w:where_clause?     __
     g:group_by_clause?  __
     h:having_clause?    __
+    win:window_clause? __
     o:order_by_clause?  __
     ce:collate_expr? __
     l:limit_clause? __
     lr:locking_read? __
-    win:window_clause? __
     li:into_clause? {
       if ((ci && fi) || (ci && li) || (fi && li) || (ci && fi && li)) {
         throw new Error('A given SQL statement can contain at most one INTO clause')
@@ -2975,7 +2988,7 @@ table_base
       as: alias
     };
   }
-  / l:('LATERAL'i)?  __ LPAREN __ stmt:(set_op_stmt / value_clause) __ RPAREN __ alias:alias_clause? {
+  / l:('LATERAL'i)?  __ LPAREN __ stmt:(set_op_stmt / value_clause) __ RPAREN __ alias:alias_clause? cols:(__ LPAREN __ ident_list __ RPAREN)? {
       if (Array.isArray(stmt)) stmt = { type: 'values', values: stmt, prefix: 'row' }
       stmt.parentheses = true;
       const result = {
@@ -2983,6 +2996,7 @@ table_base
         as: alias
       }
       if (l) result.prefix = l;
+      if (alias && cols) result.column_aliases = cols[3];
       return result
     }
 
@@ -3587,7 +3601,7 @@ regexp_op
     return n ? `${n} ${k}` : k
   }
 escape_op
-  = kw:'ESCAPE'i __ c:literal_string {
+  = kw:'ESCAPE'i __ c:(literal_string / literal_null) {
     // => { type: 'ESCAPE'; value: literal_string }
     return {
       type: 'ESCAPE',
@@ -4022,14 +4036,18 @@ as_window_specification
   }
 
 window_specification
-  = bc:partition_by_clause? __ l:order_by_clause? __ w:window_frame_clause? {
+  = nm:window_base_name? __ bc:partition_by_clause? __ l:order_by_clause? __ w:window_frame_clause? {
     return {
-      name: null,
+      name: nm,
       partitionby: bc,
       orderby: l,
       window_frame_clause: w,
     }
   }
+
+// Name of an existing window used as the base of an inline specification: OVER (w ORDER BY id)
+window_base_name
+  = !(('PARTITION'i / 'ORDER'i / 'ROWS'i / 'RANGE'i / 'GROUPS'i) !ident_start) n:ident_name { return n }
 
 window_specification_frameless
   = bc:partition_by_clause? __ l:order_by_clause? {
