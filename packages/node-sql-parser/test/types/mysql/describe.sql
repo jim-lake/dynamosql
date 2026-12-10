@@ -12,3 +12,8 @@ DESCRIBE table123;
 DESC table123;
 DESCRIBE _underscore_table;
 DESC _underscore_table;
+DESC tbl col;
+DESC tbl 'wild%';
+DESC tbl "wild%";
+DESC tbl `col`;
+EXPLAIN tbl 'wild%';

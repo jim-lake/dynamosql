@@ -2088,7 +2088,7 @@ show_stmt
         }
       };
   }
-  / KW_SHOW __ full:(KW_FULL __)? k:('TABLES'i / 'TABLE'i __ 'STATUS'i) __ from:(KW_FROM __ ident_name)? __ e:(like_op_right / where_clause)? {
+  / KW_SHOW __ full:(KW_FULL __)? k:('TABLES'i / 'TABLE'i __ 'STATUS'i) __ from:((KW_FROM / KW_IN) __ ident_name)? __ e:(like_op_right / where_clause)? {
     if (!Array.isArray(k)) tableList.add(`show::null::null`)
     return {
       tableList: Array.from(tableList),

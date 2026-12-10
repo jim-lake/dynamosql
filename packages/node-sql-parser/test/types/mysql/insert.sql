@@ -56,3 +56,6 @@ INSERT INTO json_mixed (id, doc, label) SELECT 13, JSON_ARRAY('from', 'select'),
 INSERT INTO t (x) VALUES (.5);
 INSERT INTO t (x, y) VALUES (.5, .25), (-.5, 1.);
 INSERT INTO t (x) VALUES (+.5), (.0);
+INSERT INTO t (a, b) VALUES (1, 'x') AS new ON DUPLICATE KEY UPDATE a = new.a;
+INSERT INTO t (a, b) VALUES (1, 'x') AS new (x, y) ON DUPLICATE KEY UPDATE a = new.x;
+INSERT INTO t SET a = 1 AS new ON DUPLICATE KEY UPDATE a = new.a;

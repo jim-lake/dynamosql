@@ -48,6 +48,7 @@ export interface TableColumnAst {
   columnList: string[];
   ast: AST[] | AST;
   parentheses?: boolean;
+  escape?: LikeEscape;
   collate?: CollateExpr | null;
   loc?: LocationRange;
 }
@@ -103,6 +104,12 @@ export interface OrderBy {
   loc?: LocationRange;
 }
 
+/** `ESCAPE 'c'` or `ESCAPE NULL`, attached to the pattern node of a `LIKE` expression. */
+export type LikeEscape = {
+  type: "ESCAPE";
+  value: StringValue | { type: "null"; value: null };
+};
+
 export interface ValueExpr {
   type:
     | "single_quote_string"
@@ -125,6 +132,7 @@ export interface ValueExpr {
     | "default";
   value: string | number | boolean | null;
   suffix?: { collate?: CollateExpr } | string;
+  escape?: LikeEscape;
 }
 
 export type StringValue = {
@@ -162,6 +170,9 @@ export type SortDirection = 'ASC' | 'DESC' | 'asc' | 'desc';
 
 export interface ColumnRefItem {
   type: "column_ref";
+  escape?: LikeEscape;
+  /** Set for a schema-qualified reference such as `db.t.*` or `db.t.col`. */
+  db?: string | null;
   table?: string | null;
   column: string;
   options?: ExprList;
@@ -190,6 +201,7 @@ export interface Star {
 }
 export interface Case {
   type: "case";
+  escape?: LikeEscape;
   expr: ExpressionValue | null;
   args: Array<
     | {
@@ -206,6 +218,7 @@ export interface Case {
 }
 export interface Cast {
   type: "cast";
+  escape?: LikeEscape;
   keyword: "cast";
   expr: ExpressionValue;
   symbol: "as";
@@ -217,6 +230,7 @@ export interface Cast {
 }
 export interface AggrFunc {
   type: "aggr_func";
+  escape?: LikeEscape;
   name: string;
   args: {
     expr: ExpressionValue | Star | ExprList;
@@ -240,6 +254,7 @@ export type FunctionName = {
 };
 export interface Function {
   type: "function";
+  escape?: LikeEscape;
   name: FunctionName;
   args?: ExprList | null;
   over?: { type: 'window'; as_window_specification: AsWindowSpec } | OnUpdateCurrentTimestamp | null;
@@ -308,9 +323,9 @@ export interface Interval {
   suffix?: OriginValue;
 }
 
-export type Param = { type: "param"; value: string; loc?: LocationRange };
+export type Param = { type: "param"; value: string; loc?: LocationRange; escape?: LikeEscape };
 
-export type Var = { type: "var"; name: string; members: string[]; prefix: string; loc?: LocationRange };
+export type Var = { type: "var"; name: string; members: string[]; prefix: string; loc?: LocationRange; escape?: LikeEscape };
 
 export type Assign = {
   type: "assign";
@@ -322,6 +337,7 @@ export type Assign = {
 
 export type Binary = {
   type: "binary_expr";
+  escape?: LikeEscape;
   operator: string;
   left: ExpressionValue | ExprList | ExtractFunc;
   right: ExpressionValue | ExprList | ExtractFunc;
@@ -331,6 +347,7 @@ export type Binary = {
 
 export type Unary = {
   type: "unary_expr";
+  escape?: LikeEscape;
   operator: string;
   expr: ExpressionValue;
   loc?: LocationRange;
@@ -438,6 +455,8 @@ export interface Insert_Replace {
   prefix: "" | "ignore" | "into" | "ignore into";
   on_duplicate_update: {
     keyword: "on duplicate key update",
+    /** `AS alias [(col, ...)]` row alias before ON DUPLICATE KEY UPDATE. `columns` is null when no column list is given. */
+    row_alias: { name: string; columns: string[] | null } | null;
     set: SetList[];
   } | null;
   loc?: LocationRange;
@@ -961,7 +980,7 @@ export interface CreateSchema {
   type: "create";
   keyword: "schema";
   if_not_exists?: "IF NOT EXISTS" | null;
-  database?: string | { schema: DefaultValue[] };
+  schema?: { schema: DefaultValue[] };
   create_definitions?: DatabaseOption[] | null;
   loc?: LocationRange;
 }
@@ -1172,9 +1191,25 @@ export interface ShowStatus {
   loc?: LocationRange;
 }
 
+/** `SHOW [FULL] TABLES` or `SHOW TABLE STATUS`. */
 export interface ShowTables {
   type: "show";
-  keyword: "tables";
+  keyword: "tables" | "table status";
+  /** `SHOW FULL TABLES`. */
+  full?: "full";
+  /** `FROM db` or `IN db`. */
+  from?: string;
+  /** `LIKE 'p'` or `WHERE expr`. */
+  expr?: { op: "LIKE" | "NOT LIKE"; right: ExpressionValue } | Binary | null;
+  loc?: LocationRange;
+}
+
+/** `SHOW [GLOBAL | SESSION] VARIABLES [LIKE 'p' | WHERE expr]`. */
+export interface ShowVariables {
+  type: "show";
+  keyword: "variables";
+  scope?: "global" | "session";
+  expr: { op: "LIKE" | "NOT LIKE"; right: ExpressionValue } | Binary | null;
   loc?: LocationRange;
 }
 
@@ -1311,13 +1346,13 @@ export interface ShowGrants {
   loc?: LocationRange;
 }
 
-export type Show = ShowLogs | ShowStatus | ShowProfile | ShowTables | ShowSimple | ShowWarningsErrors | ShowProcedureFunctionStatus | ShowBinlogEvents | ShowCharacterSet | ShowCollationDatabases | ShowColumnsIndexes | ShowCreateTable | ShowCreateView | ShowCreateEvent | ShowCreateTrigger | ShowCreateProcedure | ShowCreateDatabase | ShowGrants;
+export type Show = ShowLogs | ShowStatus | ShowProfile | ShowTables | ShowVariables | ShowSimple | ShowWarningsErrors | ShowProcedureFunctionStatus | ShowBinlogEvents | ShowCharacterSet | ShowCollationDatabases | ShowColumnsIndexes | ShowCreateTable | ShowCreateView | ShowCreateEvent | ShowCreateTrigger | ShowCreateProcedure | ShowCreateDatabase | ShowGrants;
 
 export interface Desc {
   type: "desc";
   keyword?: "explain";
   table: string;
-  column?: ColumnRef | Value | string | null;
+  column?: ColumnRef | StringValue | string | null;
   loc?: LocationRange;
 }
 
