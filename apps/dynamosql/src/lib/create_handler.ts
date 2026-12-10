@@ -115,6 +115,7 @@ async function _createIndex(
     session,
     database,
     table,
+    signal,
   });
   const key_list = ast.index_columns.map((sub) => {
     const name = sub.column;

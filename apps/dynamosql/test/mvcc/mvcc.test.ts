@@ -538,6 +538,58 @@ describe('mvcc CREATE TABLE and DROP TABLE', function () {
     assert.isUndefined(catalog.databases.find((d) => d.name === DB_OTHER));
   });
 
+  it('concurrent CREATE TABLE in one database from two sessions both commit', async function () {
+    await runQuery(conn, `CREATE DATABASE IF NOT EXISTS ${DB}`);
+    const other = DynamoSQL.createConnection({ namespace });
+    const headBefore = await headTxId();
+    async function timed(c: Conn, sql: string) {
+      const start = Date.now();
+      await runQuery(c, sql);
+      return { start, end: Date.now() };
+    }
+    try {
+      const [a, b] = await Promise.all([
+        timed(
+          conn,
+          `CREATE TABLE ${DB}.reorder_a (id INT PRIMARY KEY) ENGINE=mvcc`
+        ),
+        timed(
+          other,
+          `CREATE TABLE ${DB}.reorder_b (id INT PRIMARY KEY) ENGINE=mvcc`
+        ),
+      ]);
+      assert.isTrue(
+        a.start < b.end && b.start < a.end,
+        'statements did not overlap'
+      );
+      const catalog = await readCatalog();
+      requireTable(catalog, DB, 'reorder_a');
+      requireTable(catalog, DB, 'reorder_b');
+      const headAfter = await headTxId();
+      const chain: number[] = [];
+      let cursor = headAfter;
+      while (cursor !== 0 && cursor !== headBefore && chain.length < 10) {
+        chain.push(cursor);
+        const [row] = await dynamo.queryQL({
+          sql: `SELECT parent_tx_id FROM "__mvcc_transaction" WHERE tx_domain = '__dynamosql_default' AND tx_id = ${cursor}`,
+          consistent: true,
+          limit: 1,
+        });
+        cursor = Number(attr(row, 'parent_tx_id'));
+      }
+      assert.equal(
+        cursor,
+        headBefore,
+        'head chain does not reach the starting head'
+      );
+      assert.equal(chain.length, 2);
+    } finally {
+      other.destroy();
+      await runQuery(conn, `DROP TABLE IF EXISTS ${DB}.reorder_a`);
+      await runQuery(conn, `DROP TABLE IF EXISTS ${DB}.reorder_b`);
+    }
+  });
+
   it('tables in two databases are catalogued separately', async function () {
     await runQuery(conn, `CREATE DATABASE IF NOT EXISTS ${DB_OTHER}`);
     await runQuery(

@@ -51,7 +51,7 @@ export async function runSelect(
       continue;
     }
     const engine = getEngine(db, table, session);
-    const opts = { dynamodb, session, database: db, table };
+    const opts = { dynamodb, session, database: db, table, signal };
 
     try {
       const result = await engine.getTableInfo(opts);

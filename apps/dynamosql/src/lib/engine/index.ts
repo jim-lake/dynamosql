@@ -144,6 +144,7 @@ export interface TableInfoParams {
   database: string;
   table: string;
   session: Session;
+  signal?: AbortSignal;
 }
 export interface CreateTableParams {
   dynamodb: DynamoDBClient;

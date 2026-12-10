@@ -1,6 +1,5 @@
-import { bootstrap } from './bootstrap';
-import { createMvccClient } from './client';
 import * as ddl from './ddl';
+import { bootstrap } from './storage';
 
 import type {
   AddColumnParams,
@@ -30,21 +29,18 @@ export async function getTableList(
 }
 
 export async function createTable(params: CreateTableParams): Promise<void> {
-  const mv = createMvccClient(params.dynamodb, params.session);
-  await bootstrap(mv);
-  await ddl.createTable(mv, params);
+  await bootstrap(params);
+  await ddl.createTable(params);
 }
 
 export async function dropTable(params: DropTableParams): Promise<void> {
-  const mv = createMvccClient(params.dynamodb, params.session);
-  await bootstrap(mv);
-  await ddl.dropTable(mv, params);
+  await bootstrap(params);
+  await ddl.dropTable(params);
 }
 
 export async function getTableInfo(params: TableInfoParams) {
-  const mv = createMvccClient(params.dynamodb, params.session);
-  await bootstrap(mv);
-  return ddl.getTableInfo(mv, params);
+  await bootstrap(params);
+  return ddl.getTableInfo(params);
 }
 
 export async function createIndex(_params: IndexParams): Promise<never> {

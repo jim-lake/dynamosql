@@ -43,6 +43,7 @@ async function _runAlterTable(
     session,
     database,
     table,
+    signal,
   });
 
   const column_list: ColumnDefParam[] = [];

@@ -1,0 +1,291 @@
+import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
+
+import { escapeIdentifier, escapeValue } from '../../../tools/dynamodb_helper';
+
+import type { Session } from '../../../session';
+import type { KeyDefinition } from '../../../tools/dynamodb';
+import type { ItemRecord } from '../../../tools/dynamodb_helper';
+import type { DynamoDBClient } from '../../handler_types';
+import type { SchemaCatalog } from '@dynamodb/mvcc-types';
+
+export interface MvccContext {
+  dynamodb: DynamoDBClient;
+  session: Session;
+  signal?: AbortSignal;
+}
+
+export const MVCC_TABLES = {
+  state: '__mvcc_state',
+  transaction: '__mvcc_transaction',
+  schema: '__mvcc_schema',
+  readerLease: '__mvcc_reader_lease',
+  spill: '__mvcc_tx_transaction_spill_D',
+  autoIncrement: '__mvcc_auto_increment_D',
+} as const;
+
+export interface Snapshot {
+  head: number;
+  highest: number;
+  floor: number;
+  schemaId: number;
+  catalog: SchemaCatalog;
+}
+
+const bootstrapped = new WeakMap<DynamoDBClient, Set<string>>();
+
+export async function bootstrap(ctx: MvccContext): Promise<void> {
+  let domains = bootstrapped.get(ctx.dynamodb);
+  if (domains === undefined) {
+    domains = new Set<string>();
+    bootstrapped.set(ctx.dynamodb, domains);
+  }
+  const domain = ctx.session.transactionDomain;
+  if (domains.has(domain)) {
+    return;
+  }
+  await Promise.all([
+    createTableAndWait(ctx, MVCC_TABLES.state, [
+      { name: 'tx_domain', type: 'S' },
+    ]),
+    createTableAndWait(ctx, MVCC_TABLES.transaction, [
+      { name: 'tx_domain', type: 'S' },
+      { name: 'tx_id', type: 'N' },
+    ]),
+    createTableAndWait(ctx, MVCC_TABLES.schema, [
+      { name: 'tx_domain', type: 'S' },
+      { name: 'schema_id', type: 'N' },
+    ]),
+    createTableAndWait(ctx, MVCC_TABLES.readerLease, [
+      { name: 'tx_domain', type: 'S' },
+      { name: 'lease_key', type: 'S' },
+    ]),
+    createTableAndWait(ctx, MVCC_TABLES.spill, [
+      { name: 'tx_id', type: 'N' },
+      { name: 'spill_id', type: 'N' },
+    ]),
+    createTableAndWait(ctx, MVCC_TABLES.autoIncrement, [
+      { name: 'table_uuid', type: 'S' },
+    ]),
+  ]);
+  try {
+    await insertIfAbsent(ctx, MVCC_TABLES.state, ['tx_domain'], {
+      tx_domain: { S: domain },
+      head_tx_id: { N: '0' },
+      highest_committed_tx_id: { N: '0' },
+      parent_tx_id: { N: '0' },
+      schema_id: { N: '0' },
+      none_uncommitted_below_tx_id: { N: '0' },
+    });
+  } catch (err) {
+    if (!isConditionFailed(err)) {
+      throw err;
+    }
+  }
+  domains.add(domain);
+}
+
+export async function createTableAndWait(
+  ctx: MvccContext,
+  table: string,
+  keys: KeyDefinition[]
+): Promise<void> {
+  try {
+    await ctx.dynamodb.createTable({ table, primary_key: keys });
+  } catch (err) {
+    if (!(err instanceof Error && err.message === 'resource_in_use')) {
+      throw err;
+    }
+  }
+  await ctx.dynamodb.waitForTable(table, {
+    max_ms: 120_000,
+    signal: ctx.signal,
+  });
+}
+
+export function readAttr(
+  item: ItemRecord | undefined,
+  table: string,
+  name: string,
+  type: 'N'
+): number;
+export function readAttr(
+  item: ItemRecord | undefined,
+  table: string,
+  name: string,
+  type: 'S'
+): string;
+export function readAttr(
+  item: ItemRecord | undefined,
+  table: string,
+  name: string,
+  type: 'B'
+): Uint8Array;
+export function readAttr(
+  item: ItemRecord | undefined,
+  table: string,
+  name: string,
+  type: 'N' | 'S' | 'B'
+): number | string | Uint8Array {
+  const value = item?.[name]?.[type];
+  if (value === undefined) {
+    throw new Error(
+      `mvcc ${table} attribute ${name} is missing or not ${type}`
+    );
+  }
+  if (type === 'N') {
+    const num = Number(value);
+    if (!Number.isFinite(num)) {
+      throw new Error(`mvcc ${table} attribute ${name} is not a finite number`);
+    }
+    return num;
+  }
+  return value;
+}
+
+export async function readSnapshot(ctx: MvccContext): Promise<Snapshot> {
+  const domain = ctx.session.transactionDomain;
+  const [state] = await ctx.dynamodb.queryQL({
+    sql: `SELECT * FROM ${escapeIdentifier(MVCC_TABLES.state)} WHERE tx_domain = ${escapeValue(domain)}`,
+    consistent: true,
+    limit: 1,
+  });
+  if (state === undefined) {
+    throw new Error(`mvcc ${MVCC_TABLES.state} has no row for ${domain}`);
+  }
+  const schemaId = readAttr(state, MVCC_TABLES.state, 'schema_id', 'N');
+  let catalog: SchemaCatalog = {
+    tx_domain: domain,
+    databases: [],
+    schema_id: 0,
+  };
+  if (schemaId !== 0) {
+    const [schema] = await ctx.dynamodb.queryQL({
+      sql: `SELECT * FROM ${escapeIdentifier(MVCC_TABLES.schema)} WHERE tx_domain = ${escapeValue(domain)} AND schema_id = ${schemaId}`,
+      consistent: true,
+      limit: 1,
+    });
+    if (schema === undefined) {
+      throw new Error(
+        `mvcc schema ${schemaId} is missing from ${MVCC_TABLES.schema}`
+      );
+    }
+    const bytes = readAttr(schema, MVCC_TABLES.schema, 'payload_zstd', 'B');
+    catalog = JSON.parse(zstdDecompressSync(bytes).toString('utf8'));
+  }
+  return {
+    head: readAttr(state, MVCC_TABLES.state, 'head_tx_id', 'N'),
+    highest: readAttr(state, MVCC_TABLES.state, 'highest_committed_tx_id', 'N'),
+    floor: readAttr(
+      state,
+      MVCC_TABLES.state,
+      'none_uncommitted_below_tx_id',
+      'N'
+    ),
+    schemaId,
+    catalog,
+  };
+}
+
+export function encodePayload(value: object): Buffer {
+  return zstdCompressSync(Buffer.from(JSON.stringify(value)));
+}
+
+export function cancellationCodes(err: unknown): string[] {
+  if (!(
+    err instanceof Error &&
+    err.name === 'TransactionCanceledException' &&
+    'CancellationReasons' in err &&
+    Array.isArray(err.CancellationReasons)
+  )) {
+    return [];
+  }
+  return err.CancellationReasons.map((reason: { Code?: string }) => {
+    return reason.Code ?? '';
+  });
+}
+
+export function isConditionFailed(err: unknown): boolean {
+  if (!(err instanceof Error)) {
+    return false;
+  }
+  if (err.name === 'TransactionCanceledException') {
+    return cancellationCodes(err).includes('ConditionalCheckFailed');
+  }
+  return (
+    err.name === 'ConditionalCheckFailedException' ||
+    err.message === 'cond_fail'
+  );
+}
+
+export async function insertIfAbsent(
+  ctx: MvccContext,
+  table: string,
+  keyNames: string[],
+  item: ItemRecord
+): Promise<void> {
+  const names: Record<string, string> = {};
+  const values: ItemRecord = {};
+  const assignments: string[] = [];
+  const key: ItemRecord = {};
+  Object.entries(item).forEach(([name, value], i) => {
+    if (keyNames.includes(name)) {
+      key[name] = value;
+    } else {
+      names[`#${name}`] = name;
+      values[`:v${i}`] = value;
+      assignments.push(`#${name} = :v${i}`);
+    }
+  });
+  const [keyName = ''] = keyNames;
+  names[`#${keyName}`] = keyName;
+  await ctx.dynamodb.updateItem({
+    table,
+    key,
+    expression: `SET ${assignments.join(', ')}`,
+    names,
+    values,
+    condition: `attribute_not_exists(#${keyName})`,
+  });
+}
+
+export async function allocateId(
+  ctx: MvccContext,
+  table: string,
+  sortKey: string,
+  item: (id: number) => ItemRecord,
+  ownerUuid?: string
+): Promise<number> {
+  const domain = ctx.session.transactionDomain;
+  for (;;) {
+    ctx.signal?.throwIfAborted();
+    const [latest] = await ctx.dynamodb.queryQL({
+      sql: `SELECT ${escapeIdentifier(sortKey)} FROM ${escapeIdentifier(table)} WHERE tx_domain = ${escapeValue(domain)} ORDER BY ${escapeIdentifier(sortKey)} DESC`,
+      consistent: true,
+      limit: 1,
+    });
+    const id =
+      (latest === undefined ? 0 : readAttr(latest, table, sortKey, 'N')) + 1;
+    try {
+      await insertIfAbsent(ctx, table, ['tx_domain', sortKey], item(id));
+      return id;
+    } catch (err) {
+      if (isConditionFailed(err)) {
+        continue;
+      }
+      if (ownerUuid === undefined) {
+        throw err;
+      }
+      const [existing] = await ctx.dynamodb.queryQL({
+        sql: `SELECT * FROM ${escapeIdentifier(table)} WHERE tx_domain = ${escapeValue(domain)} AND ${escapeIdentifier(sortKey)} = ${id}`,
+        consistent: true,
+        limit: 1,
+      });
+      if (existing === undefined) {
+        throw err;
+      }
+      if (readAttr(existing, table, 'tx_uuid', 'S') === ownerUuid) {
+        return id;
+      }
+    }
+  }
+}

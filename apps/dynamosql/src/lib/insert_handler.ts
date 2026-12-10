@@ -127,6 +127,7 @@ async function _runInsert(
       database: params.database,
       table: table ?? '',
       session,
+      signal,
     });
     if (is_open) {
       logger.error('unsupported insert without column names');
