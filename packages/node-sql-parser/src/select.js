@@ -3,7 +3,7 @@ import { columnsToSQL } from './column'
 import { limitToSQL } from './limit'
 import { withToSQL } from './with'
 import { tablesToSQL } from './tables'
-import { hasVal, commonOptionConnector, connector, identifierToSql, topToSQL, toUpper, literalToSQL } from './util'
+import { hasVal, commonOptionConnector, connector, identifierToSql, topToSQL, toUpper, literalToSQL, getParserOpt } from './util'
 import { collateToSQL } from './collate'
 
 function distinctToSQL(distinct) {
@@ -66,6 +66,22 @@ function queryHintsToSQL(hints) {
   return `OPTION (${parts.join(', ')})`
 }
 
+// Upper-case the keywords of a MySQL locking clause and keep the case of the
+// table names after OF.
+function lockingReadToSQL(lockingRead) {
+  const { database } = getParserOpt()
+  if (!lockingRead || !database || database.toLowerCase() !== 'mysql') return toUpper(lockingRead)
+  let expectName = false
+  return lockingRead.split(/\s+/).map(word => {
+    if (expectName) {
+      expectName = word.endsWith(',')
+      return word
+    }
+    if (word.toLowerCase() === 'of') expectName = true
+    return word.toUpperCase()
+  }).join(' ')
+}
+
 function selectToSQL(stmt) {
   const {
     as_struct_val: asStructVal,
@@ -115,7 +131,7 @@ function selectToSQL(stmt) {
   clauses.push(collateToSQL(collate))
   clauses.push(limitToSQL(limit))
   if (isolation) clauses.push(commonOptionConnector(isolation.keyword, literalToSQL, isolation.expr))
-  clauses.push(toUpper(lockingRead))
+  clauses.push(lockingReadToSQL(lockingRead))
   if (position === 'end') clauses.push(intoSQL)
   clauses.push(forXmlToSQL(forXml))
   clauses.push(queryHintsToSQL(queryHints))
@@ -124,6 +140,7 @@ function selectToSQL(stmt) {
 }
 
 export {
+  lockingReadToSQL,
   selectIntoToSQL,
   selectToSQL,
 }

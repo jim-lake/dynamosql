@@ -1,3 +1,4 @@
+import assert from 'node:assert';
 import { test } from 'node:test';
 import { assertType } from './assert-type';
 import { Parser } from './parser-loader.mjs';
@@ -137,10 +138,9 @@ test('ColumnDefinitionOptList.character_set - present', () => {
   assertType(isCreateColumnDefinition, ast.create_definitions[0]);
 });
 
-test('ColumnDefinitionOptList.character_set - with equals sign', () => {
-  const ast = parser.astify('CREATE TABLE t (name VARCHAR(50) CHARACTER SET = utf8mb4)');
-  assertType(isCreate, ast);
-  assertType(isCreateColumnDefinition, ast.create_definitions[0]);
+test('ColumnDefinitionOptList.character_set - with equals sign is rejected', () => {
+  // MySQL 8.4 rejects CHARACTER SET = x inside a column definition (error 1064).
+  assert.throws(() => parser.astify('CREATE TABLE t (name VARCHAR(50) CHARACTER SET = utf8mb4)'));
 });
 
 test('ColumnDefinitionOptList.check - basic check constraint', () => {

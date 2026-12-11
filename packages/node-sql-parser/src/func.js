@@ -56,6 +56,7 @@ function castToSQL(expr) {
     if (parentheses) str = `(${str})`
     if (angleBrackets) str = `<${str}>`
     if (dataTypeSuffix && dataTypeSuffix.length) str += ` ${dataTypeSuffix.map(literalToSQL).join(' ')}`
+    if (target.array_suffix) str += ' ARRAY'
     let symbolChar = '::'
     let suffix = ''
     const targetResult = []

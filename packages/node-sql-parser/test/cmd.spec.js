@@ -231,6 +231,12 @@ describe('Command SQL', () => {
       expect(parser.sqlify(ast)).to.be.equal('ALTER TABLE `a` ADD COLUMN')
     })
 
+    it('should set keyword table on the ALTER TABLE ast', () => {
+      const ast = parser.astify('ALTER TABLE users ADD COLUMN email VARCHAR(255)', { database: 'mysql' });
+      expect(ast.type).to.equal('alter');
+      expect(ast.keyword).to.equal('table');
+    })
+
     it(`should support MySQL alter drop check and column`, () => {
       KEYWORDS.concat(['CHECK ', 'CONSTRAINT ']).forEach(keyword => {
         expect(getParsedSql(`alter table a drop ${keyword}xxx`))
@@ -296,9 +302,9 @@ describe('Command SQL', () => {
         expect(getParsedSql(`alter table a add ${keyword} name_idx using hash (\`name\`, \`alias\`) KEY_BLOCK_SIZE 123`))
           .to.equal(`ALTER TABLE \`a\` ADD ${keyword.toUpperCase()
           } name_idx USING HASH (\`name\`, \`alias\`) KEY_BLOCK_SIZE 123`);
-        expect(getParsedSql(`alter table a add ${keyword} name_idx using hash (\`name\`, \`alias\`) with parser parser_name`))
+        expect(getParsedSql(`alter table a add ${keyword} name_idx using hash (\`name\`, \`alias\`) comment 'idx'`))
           .to.equal(`ALTER TABLE \`a\` ADD ${keyword.toUpperCase()
-          } name_idx USING HASH (\`name\`, \`alias\`) WITH PARSER parser_name`);
+          } name_idx USING HASH (\`name\`, \`alias\`) COMMENT 'idx'`);
         expect(getParsedSql(`alter table a add ${keyword} name_idx using hash (\`name\`, \`alias\`) visible`))
           .to.equal(`ALTER TABLE \`a\` ADD ${keyword.toUpperCase()
           } name_idx USING HASH (\`name\`, \`alias\`) VISIBLE`);
@@ -325,8 +331,8 @@ describe('Command SQL', () => {
             .to.equal(`ALTER TABLE \`a\` ADD ${kc.toUpperCase()} ${keyword.toUpperCase()} name_idx ("name", "alias") KEY_BLOCK_SIZE = 324`);
           expect(getParsedSql(`alter table a add ${kc} ${keyword} name_idx ("name", "alias") KEY_BLOCK_SIZE 123`))
             .to.equal(`ALTER TABLE \`a\` ADD ${kc.toUpperCase()} ${keyword.toUpperCase()} name_idx ("name", "alias") KEY_BLOCK_SIZE 123`);
-          expect(getParsedSql(`alter table a add ${kc} ${keyword} name_idx ("name", "alias") with parser parser_name`))
-            .to.equal(`ALTER TABLE \`a\` ADD ${kc.toUpperCase()} ${keyword.toUpperCase()} name_idx ("name", "alias") WITH PARSER parser_name`);
+          expect(getParsedSql(`alter table a add ${kc} ${keyword} name_idx ("name", "alias") comment 'idx'`))
+            .to.equal(`ALTER TABLE \`a\` ADD ${kc.toUpperCase()} ${keyword.toUpperCase()} name_idx ("name", "alias") COMMENT 'idx'`);
           expect(getParsedSql(`alter table a add ${kc} ${keyword} name_idx ("name", "alias") invisible`))
             .to.equal(`ALTER TABLE \`a\` ADD ${kc.toUpperCase()} ${keyword.toUpperCase()} name_idx ("name", "alias") INVISIBLE`);
           expect(getParsedSql(`alter table a add ${kc} ${keyword} name_idx ('name', 'alias') visible`))

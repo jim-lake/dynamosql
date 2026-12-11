@@ -7,7 +7,7 @@ function showEventToSQL(showEventExpr) {
   const { in: inClause, from , limit } = showEventExpr
   return [
     commonOptionConnector('IN', literalToSQL, inClause && inClause.right),
-    commonOptionConnector('FROM', tablesToSQL, from),
+    commonOptionConnector('FROM', literalToSQL, from),
     limitToSQL(limit),
   ].filter(hasVal).join(' ')
 }

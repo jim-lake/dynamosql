@@ -15,7 +15,6 @@
     'BLOB': true,
     'BOTH': true,
     'BY': true,
-    'BOOLEAN': true,
 
     'CALL': true,
     'CASCADE': true,
@@ -82,7 +81,6 @@
 
     'GENERATED': true,
     'GET': true,
-    'GO': true,
     'GRANT': true,
     'GROUP': true,
     'GROUPING': true,
@@ -145,7 +143,6 @@
     'LOOP': true,
     'LOW_PRIORITY': true, // for lock table
 
-    'MASTER_BIND': true,
     'MATCH': true,
     'MAXVALUE': true,
     'MEDIUMBLOB': true,
@@ -154,7 +151,6 @@
     'MIDDLEINT': true,
     'MINUTE_MICROSECOND': true,
     'MINUTE_SECOND': true,
-    'MINUS': true,
     'MOD': true,
     'MODIFIES': true,
 
@@ -264,7 +260,6 @@
     'VARCHARACTER': true,
     'VARYING': true,
     'VIRTUAL': true,
-    'VECTOR': true,
 
     'WHEN': true,
     'WHERE': true,
@@ -278,6 +273,76 @@
     'YEAR_MONTH': true,
 
     'ZEROFILL': true,
+    'INDEX': true,
+    'CUBE': true,
+    'CUME_DIST': true,
+    'DENSE_RANK': true,
+    'EMPTY': true,
+    'FIRST_VALUE': true,
+    'QUALIFY': true,
+    'TABLESAMPLE': true,
+    'UNDO': true,
+    'ASENSITIVE': true,
+    'BINARY': true,
+    'CHANGE': true,
+    'CHARACTER': true,
+    'SECOND_MICROSECOND': true,
+    'GO': true,
+    'MINUS': true,
+  };
+  // Reserved words that MySQL rejects as bare index names in index hints.
+  // PRIMARY is absent because MySQL accepts it bare. Quoted names skip this list.
+  const indexHintReservedMap = {
+    'ACCESSIBLE': true, 'ADD': true, 'ALL': true, 'ALTER': true, 'ANALYZE': true, 'AND': true,
+    'AS': true, 'ASC': true, 'ASENSITIVE': true, 'BEFORE': true, 'BETWEEN': true, 'BIGINT': true,
+    'BINARY': true, 'BLOB': true, 'BOTH': true, 'BY': true, 'CALL': true, 'CASCADE': true,
+    'CASE': true, 'CHANGE': true, 'CHAR': true, 'CHARACTER': true, 'CHECK': true, 'COLLATE': true,
+    'COLUMN': true, 'CONDITION': true, 'CONSTRAINT': true, 'CONTINUE': true, 'CONVERT': true,
+    'CREATE': true, 'CROSS': true, 'CUBE': true, 'CUME_DIST': true, 'CURRENT_DATE': true,
+    'CURRENT_TIME': true, 'CURRENT_TIMESTAMP': true, 'CURRENT_USER': true, 'CURSOR': true,
+    'DATABASE': true, 'DATABASES': true, 'DAY_HOUR': true, 'DAY_MICROSECOND': true,
+    'DAY_MINUTE': true, 'DAY_SECOND': true, 'DEC': true, 'DECIMAL': true, 'DECLARE': true,
+    'DEFAULT': true, 'DELAYED': true, 'DELETE': true, 'DENSE_RANK': true, 'DESC': true,
+    'DESCRIBE': true, 'DETERMINISTIC': true, 'DISTINCT': true, 'DISTINCTROW': true, 'DIV': true,
+    'DOUBLE': true, 'DROP': true, 'DUAL': true, 'EACH': true, 'ELSE': true, 'ELSEIF': true,
+    'EMPTY': true, 'ENCLOSED': true, 'ESCAPED': true, 'EXCEPT': true, 'EXISTS': true, 'EXIT': true,
+    'EXPLAIN': true, 'FALSE': true, 'FETCH': true, 'FIRST_VALUE': true, 'FLOAT': true,
+    'FLOAT4': true, 'FLOAT8': true, 'FOR': true, 'FORCE': true, 'FOREIGN': true, 'FROM': true,
+    'FULLTEXT': true, 'FUNCTION': true, 'GENERATED': true, 'GET': true, 'GRANT': true,
+    'GROUP': true, 'GROUPING': true, 'GROUPS': true, 'HAVING': true, 'HIGH_PRIORITY': true,
+    'HOUR_MICROSECOND': true, 'HOUR_MINUTE': true, 'HOUR_SECOND': true, 'IF': true, 'IGNORE': true,
+    'IN': true, 'INDEX': true, 'INFILE': true, 'INNER': true, 'INOUT': true, 'INSENSITIVE': true,
+    'INSERT': true, 'INT': true, 'INT1': true, 'INT2': true, 'INT3': true, 'INT4': true,
+    'INT8': true, 'INTEGER': true, 'INTERSECT': true, 'INTERVAL': true, 'INTO': true,
+    'IO_AFTER_GTIDS': true, 'IO_BEFORE_GTIDS': true, 'IS': true, 'ITERATE': true, 'JOIN': true,
+    'JSON_TABLE': true, 'KEY': true, 'KEYS': true, 'KILL': true, 'LAG': true, 'LAST_VALUE': true,
+    'LATERAL': true, 'LEAD': true, 'LEADING': true, 'LEAVE': true, 'LEFT': true, 'LIKE': true,
+    'LIMIT': true, 'LINEAR': true, 'LINES': true, 'LOAD': true, 'LOCALTIME': true,
+    'LOCALTIMESTAMP': true, 'LOCK': true, 'LONG': true, 'LONGBLOB': true, 'LONGTEXT': true,
+    'LOOP': true, 'LOW_PRIORITY': true, 'MATCH': true, 'MAXVALUE': true, 'MEDIUMBLOB': true,
+    'MEDIUMINT': true, 'MEDIUMTEXT': true, 'MIDDLEINT': true, 'MINUTE_MICROSECOND': true,
+    'MINUTE_SECOND': true, 'MOD': true, 'MODIFIES': true, 'NATURAL': true, 'NOT': true,
+    'NO_WRITE_TO_BINLOG': true, 'NTH_VALUE': true, 'NTILE': true, 'NULL': true, 'NUMERIC': true,
+    'OF': true, 'ON': true, 'OPTIMIZE': true, 'OPTIMIZER_COSTS': true, 'OPTION': true,
+    'OPTIONALLY': true, 'OR': true, 'ORDER': true, 'OUT': true, 'OUTER': true, 'OUTFILE': true,
+    'OVER': true, 'PARTITION': true, 'PERCENT_RANK': true, 'PRECISION': true, 'PROCEDURE': true,
+    'PURGE': true, 'QUALIFY': true, 'RANGE': true, 'RANK': true, 'READ': true, 'READS': true,
+    'READ_WRITE': true, 'REAL': true, 'RECURSIVE': true, 'REFERENCES': true, 'REGEXP': true,
+    'RELEASE': true, 'RENAME': true, 'REPEAT': true, 'REPLACE': true, 'REQUIRE': true,
+    'RESIGNAL': true, 'RESTRICT': true, 'RETURN': true, 'REVOKE': true, 'RIGHT': true,
+    'RLIKE': true, 'ROW': true, 'ROWS': true, 'ROW_NUMBER': true, 'SCHEMA': true, 'SCHEMAS': true,
+    'SECOND_MICROSECOND': true, 'SELECT': true, 'SENSITIVE': true, 'SEPARATOR': true, 'SET': true,
+    'SHOW': true, 'SIGNAL': true, 'SMALLINT': true, 'SPATIAL': true, 'SPECIFIC': true, 'SQL': true,
+    'SQLEXCEPTION': true, 'SQLSTATE': true, 'SQLWARNING': true, 'SQL_BIG_RESULT': true,
+    'SQL_CALC_FOUND_ROWS': true, 'SQL_SMALL_RESULT': true, 'SSL': true, 'STARTING': true,
+    'STORED': true, 'STRAIGHT_JOIN': true, 'SYSTEM': true, 'TABLE': true, 'TABLESAMPLE': true,
+    'TERMINATED': true, 'THEN': true, 'TINYBLOB': true, 'TINYINT': true, 'TINYTEXT': true,
+    'TO': true, 'TRAILING': true, 'TRIGGER': true, 'TRUE': true, 'UNDO': true, 'UNION': true,
+    'UNIQUE': true, 'UNLOCK': true, 'UNSIGNED': true, 'UPDATE': true, 'USAGE': true, 'USE': true,
+    'USING': true, 'UTC_DATE': true, 'UTC_TIME': true, 'UTC_TIMESTAMP': true, 'VALUES': true,
+    'VARBINARY': true, 'VARCHAR': true, 'VARCHARACTER': true, 'VARYING': true, 'VIRTUAL': true,
+    'WHEN': true, 'WHERE': true, 'WHILE': true, 'WINDOW': true, 'WITH': true, 'WRITE': true,
+    'XOR': true, 'YEAR_MONTH': true, 'ZEROFILL': true,
   };
 
   const reservedFunctionName = {
@@ -299,11 +364,83 @@
     user: true,
     session_user: true,
     system_user: true,
+    // MySQL 8.4 has no PASSWORD() function. The name stays valid as a column
+    // and in account statements (SET PASSWORD, ALTER USER ... PASSWORD EXPIRE).
+    password: true,
+  }
+
+  // INTERVAL placement helpers. MySQL reads a bare INTERVAL expr unit only in
+  // specific places (see additive_expr and date_interval_func_call).
+  function isDateAddFuncName(name) {
+    const base = name.name[name.name.length - 1].value
+    return /^(DATE_ADD|DATE_SUB)$/i.test(base)
+  }
+  // A bare, unquoted CAST with no schema is the CAST keyword. It must take AS, so it is not a
+  // generic function call. `cast`(...) and schema.cast(...) stay ordinary function names.
+  function isBareCastName(name) {
+    return !name.schema && name.name.length === 1 && name.name[0].type === 'default' && name.name[0].value.toUpperCase() === 'CAST'
+  }
+  function isDateArithFuncName(name) {
+    const base = name.name[name.name.length - 1].value
+    return /^(ADDDATE|SUBDATE)$/i.test(base)
+  }
+  // True when the expression's leftmost leaf is a bare INTERVAL.
+  function startsWithInterval(e) {
+    if (!e) return false
+    if (e.type === 'interval') return true
+    if (e.type === 'unary_expr') return startsWithInterval(e.expr)
+    if (e.type === 'binary_expr' && !e.parentheses) return startsWithInterval(e.left)
+    return false
+  }
+  // MySQL accepts a leading bare INTERVAL only as a run of `INTERVAL ... +`
+  // operands that ends in a non-INTERVAL operand: `INTERVAL 1 DAY + INTERVAL 1 HOUR + NOW()`.
+  // Every operator up to and including that operand must be `+`.
+  function leadingIntervalChainValid(head, tail) {
+    if (!startsWithInterval(head)) return true
+    for (const item of tail) {
+      if (item[1] !== '+') return false
+      if (!startsWithInterval(item[3])) return true
+    }
+    return false
   }
 
   // Import common initializer functions (with location tracking) and variables
   @import 'common/initializer/functions-location.pegjs'
   @import 'common/initializer/variables.pegjs'
+
+  // Add the tables inside an ODBC { OJ ... } escape to tableList, recursing into nested escapes
+  // Add every table in a from-list to tableList. Parenthesized join groups
+  // (`expr` array plus `joins` array) and ODBC escapes are walked recursively,
+  // so tables in right-side, leftmost, and nested groups are included.
+  // Items that are joined (have `join`) are read as `select`. Everything else uses `action`.
+  function collectFromTables(items, set, action = 'select') {
+    items.forEach(info => {
+      const act = info.join ? 'select' : action
+      if (Array.isArray(info.expr)) collectFromTables(info.expr, set, act)
+      else if (info.table) set.add(`${act}::${info.db}::${info.table}`)
+      if (Array.isArray(info.joins)) collectFromTables(info.joins, set, act)
+    })
+  }
+
+  // Flatten a from-list or a bare leftmost group into its table entries
+  function flattenFromItems(items, out = []) {
+    items.forEach(info => {
+      if (Array.isArray(info.expr)) flattenFromItems(info.expr, out)
+      else out.push(info)
+      if (Array.isArray(info.joins)) flattenFromItems(info.joins, out)
+    })
+    return out
+  }
+
+  // Record the table names and aliases of from-list items for column alias resolution
+  function registerFromAliases(items) {
+    items.forEach(tableInfo => {
+      const { table, as } = tableInfo
+      if (table) tableAlias[table] = table
+      if (as) tableAlias[as] = table
+      refreshColumnList(columnList)
+    })
+  }
 }
 
 start
@@ -359,12 +496,70 @@ create_stmt
 
 alter_stmt
   = alter_table_stmt
+  / alter_user_stmt
+
+// ALTER USER: same tail as CREATE USER, but the BY auth clause also takes REPLACE and RETAIN CURRENT PASSWORD.
+alter_user_auth_option
+  = 'IDENTIFIED'i __ ap:('WITH'i __ ident)? __ 'BY'i __ 'RANDOM'i __ 'PASSWORD'i {
+    return {
+      keyword: ['identified', ap && ap[0].toLowerCase()].filter(v => v).join(' '),
+      auth_plugin: ap && ap[2],
+      value: { prefix: 'by', type: 'origin', value: 'random password' },
+      replace: null,
+      retain_current_password: null
+    }
+  }
+  / 'IDENTIFIED'i __ ap:('WITH'i __ ident)? __ 'BY'i __ v:literal_string __ rep:('REPLACE'i __ literal_string)? __ r:retain_current_password? {
+    v.prefix = 'by'
+    return {
+      keyword: ['identified', ap && ap[0].toLowerCase()].filter(v => v).join(' '),
+      auth_plugin: ap && ap[2],
+      value: v,
+      replace: rep ? rep[2] : null,
+      retain_current_password: r
+    }
+  }
+  / auth_option
+alter_user_auth_option_list
+  = head:alter_user_auth_option_item tail:(__ COMMA __ alter_user_auth_option_item)* {
+      return createList(head, tail)
+    }
+alter_user_auth_option_item
+  = u:user_or_role __ ap:(alter_user_auth_option)? {
+    return {
+      user: u,
+      auth_option: ap
+    }
+  }
+alter_user_stmt
+  = a:KW_ALTER __ k:KW_USER __ ife:if_exists? __ t:alter_user_auth_option_list __
+  d:default_role? __ r:require_options? __ wr:with_resource_option? __ p:password_option_list? __
+  l:user_lock_option? __ ca:user_comment_or_attribute? {
+    return {
+      tableList: Array.from(tableList),
+      columnList: columnListTableAlias(columnList),
+      ast: {
+        type: a.toLowerCase(),
+        keyword: 'user',
+        if_exists: ife,
+        user: t,
+        default_role: d,
+        require: r,
+        resource_options: wr,
+        password_options: p,
+        lock_option: l,
+        comment: ca ? ca.comment : null,
+        attribute: ca ? ca.attribute : null
+      }
+    }
+  }
 
 crud_stmt
   = set_op_stmt
   / table_stmt
   / values_stmt
   / update_stmt
+  / replace_stmt
   / replace_insert_stmt
   / insert_no_columns_stmt
   / insert_into_set
@@ -429,9 +624,10 @@ set_op
   / KW_EXCEPT { return 'except' }
 
 set_op_stmt
-  = head:set_op_chain __ ob: order_by_clause? __ l:limit_clause? {
+  = head:set_op_chain __ ob: order_by_clause? __ l:limit_clause? __ lr:locking_read? {
       if(ob) head.head._orderby = ob
       if(l) head.head._limit = l
+      if(lr) head.head._locking_read = lr
       return {
         tableList: Array.from(tableList),
         columnList: columnListTableAlias(columnList),
@@ -444,6 +640,16 @@ set_op_stmt
 // flat _next list keeps its shape and the stringifier can print the grouping.
 set_op_chain
   = head:set_op_operand tail:(__ set_op __ set_op_rhs)* {
+      // MySQL rejects an unparenthesized locking clause on an operand that is
+      // followed by UNION/INTERSECT/EXCEPT. Only the last select of each operand
+      // can hold one, and a parenthesized operand may.
+      const operands = [head, ...tail.map(t => t[3])]
+      for (let i = 0; i < operands.length - 1; i++) {
+        const last = operands[i].last
+        if (last.locking_read && !last.parentheses_symbol && !last._close_parens) {
+          throw new Error('A locking clause cannot be used with a set operation operand')
+        }
+      }
       let cur = head.last
       for (let i = 0; i < tail.length; i++) {
         cur._next = tail[i][3].head
@@ -471,27 +677,6 @@ set_op_rhs
     }
   / set_op_operand
 
-column_order_list
-  = head:column_order_item tail:(__ COMMA __ column_order_item)* {
-    return createList(head, tail)
-  }
-
-column_order_item
-  = c:expr __ o:(KW_ASC / KW_DESC)? {
-    return {
-      ...c,
-      order_by: o && o.toLowerCase(),
-    }
-  }
-  / column_order
-
-column_order
-  = c:column_ref __ o:(KW_ASC / KW_DESC)? {
-    return {
-      ...c,
-      order_by: o && o.toLowerCase(),
-    }
-  }
 create_db_definition
   = head:create_option_character_set tail:(__ create_option_character_set)* {
     return createList(head, tail, 1)
@@ -569,23 +754,28 @@ default_role
       value: r
     }
   }
-tls_option
+tls_origin
   = v:('NONE'i / 'SSL'i / 'X509'i) {
-    return{
+    return {
         type: 'origin',
-        value: v
+        value: v.toUpperCase()
     }
   }
-  / k:('CIPHER'i  / 'ISSUER'i / 'SUBJECT'i) __ v:literal_string {
+tls_option
+  = k:('CIPHER'i  / 'ISSUER'i / 'SUBJECT'i) __ v:literal_string {
     v.prefix = k.toLowerCase()
     return v
   }
 tls_option_list
-  = head:tls_option tail:(__ KW_AND __ tls_option)* {
-    return createBinaryExprChain(head, tail)
+  = head:tls_option tail:(__ KW_AND? __ tls_option)* {
+    let result = head
+    for (const item of tail) {
+      result = createBinaryExpr('AND', result, item[3])
+    }
+    return result
   }
 require_options
-  = 'REQUIRE'i __ t:tls_option_list {
+  = 'REQUIRE'i __ t:(tls_origin / tls_option_list) {
     return {
       keyword: 'require',
       value: t
@@ -611,10 +801,16 @@ with_resource_option
     }
   }
 password_option
-  = 'PASSWORD'i __ 'EXPIRE'i __ v:('DEFAULT'i / 'NEVER'i / interval_expr) {
+  = 'PASSWORD'i __ 'EXPIRE'i __ v:('DEFAULT'i / 'NEVER'i / password_interval_days) {
     return {
       keyword: 'password expire',
       value: typeof v === 'string' ? { type: 'origin', value: v } : v
+    }
+  }
+  / 'PASSWORD'i __ 'EXPIRE'i !(__ ('DEFAULT'i / 'NEVER'i / 'INTERVAL'i)) {
+    return {
+      keyword: 'password expire',
+      value: null
     }
   }
   / 'PASSWORD'i __ 'HISTORY'i __ v:('DEFAULT'i / literal_numeric) {
@@ -623,7 +819,7 @@ password_option
       value:  typeof v === 'string' ? { type: 'origin', value: v } : v
     }
   }
-  / 'PASSWORD'i __ 'REUSE' __ v:interval_expr {
+  / 'PASSWORD'i __ 'REUSE' __ v:password_interval_days {
     return {
       keyword: 'password reuse',
       value: v
@@ -666,10 +862,18 @@ attribute
     v.prefix = 'attribute'
     return v
   }
+// MySQL accepts COMMENT or ATTRIBUTE in CREATE USER, but not both in either order
+user_comment_or_attribute
+  = c:keyword_comment {
+    return { comment: c, attribute: null }
+  }
+  / a:attribute {
+    return { comment: null, attribute: a }
+  }
 create_user_stmt
   = a:KW_CREATE __ k:KW_USER __ ife:if_not_exists_stmt? __ t:user_auth_option_list __
   d:default_role? __ r:require_options? __ wr:with_resource_option? __ p:password_option_list? __
-  l:user_lock_option? __ c:keyword_comment? __ attr:attribute? {
+  l:user_lock_option? __ ca:user_comment_or_attribute? {
     return {
       tableList: Array.from(tableList),
       columnList: columnListTableAlias(columnList),
@@ -683,8 +887,8 @@ create_user_stmt
         resource_options: wr,
         password_options: p,
         lock_option: l,
-        comment: c,
-        attribute: attr
+        comment: ca ? ca.comment : null,
+        attribute: ca ? ca.attribute : null
       }
     }
   }
@@ -734,12 +938,16 @@ create_index_stmt
   um:index_type? __
   on:KW_ON __
   ta:table_name __
-  LPAREN __ cols:column_order_list __ RPAREN __
-  io:index_options? __
+  LPAREN __ cols:create_index_key_part_list __ RPAREN __
+  io:(&{ return !(kw && kw.toUpperCase() === 'FULLTEXT') } o:index_options { return o } / &{ return kw && kw.toUpperCase() === 'FULLTEXT' } o:fulltext_index_options { return o })? __
   al:ALTER_ALGORITHM? __
   lo:ALTER_LOCK? __ {
+    // MySQL 8.4 rejects USING on CREATE FULLTEXT INDEX and CREATE SPATIAL INDEX (1064).
+    const fulltextOrSpatial = kw && (kw.toUpperCase() === 'FULLTEXT' || kw.toUpperCase() === 'SPATIAL')
+    if (fulltextOrSpatial && (um || (io && io.some(o => o.keyword === 'using')))) {
+      error('USING is not allowed on ' + kw.toUpperCase() + ' indexes')
+    }
     return {
-        tableList: Array.from(tableList),
         columnList: columnListTableAlias(columnList),
         ast: {
           type: a[0].toLowerCase(),
@@ -842,6 +1050,9 @@ column_definition_opt
   / d:default_expr {
     return { default_val: d }
   }
+  / u:on_update_current_timestamp {
+    return { on_update: u }
+  }
   / a:('AUTO_INCREMENT'i) {
     return { auto_increment: a.toLowerCase() }
   }
@@ -862,7 +1073,7 @@ column_definition_opt
   / co:keyword_comment {
     return { comment: co }
   }
-  / ca:collate_expr {
+  / ca:column_collate_expr {
     return { collate: ca }
   }
   / cf:column_format {
@@ -877,8 +1088,9 @@ column_definition_opt
   / ck:check_constraint_definition {
     return { check: ck }
   }
-  / t:create_option_character_set_kw __ s:KW_ASSIGIN_EQUAL? __ v:ident_without_kw_type {
-    return { character_set: { type: t, value: v, symbol: s }}
+  / t:create_option_character_set_kw __ v:ident_without_kw_type {
+    // MySQL 8.4 rejects CHARACTER SET = x inside a column definition (1064).
+    return { character_set: { type: t, value: v, symbol: null }}
   }
   / g:generated {
     return { generated: g }
@@ -887,8 +1099,14 @@ column_definition_opt
 column_definition_opt_list
   = head:column_definition_opt __ tail:(__ column_definition_opt)* {
     let opt = head
+    let afterReference = !!head.reference_definition
     for (let i = 0; i < tail.length; i++) {
-      opt = { ...opt, ...tail[i][1] }
+      const next = tail[i][1]
+      // MySQL 8.4 accepts no column option after an inline REFERENCES clause (1064). Its ON
+      // DELETE and ON UPDATE actions belong to reference_definition, so nothing else may follow.
+      if (afterReference) error('column option is not allowed after REFERENCES')
+      if (next.reference_definition) afterReference = true
+      opt = { ...opt, ...next }
     }
     return opt
   }
@@ -947,9 +1165,9 @@ trigger_event
     }
   }
 trigger_for_row
-  = kw:'FOR'i __ e:('EACH'i)? __ ob:('ROW'i / 'STATEMENT'i) {
+  = kw:'FOR'i __ e:'EACH'i __ ob:'ROW'i {
     return {
-      keyword: e ? `${kw.toLowerCase()} ${e.toLowerCase()}` : kw.toLowerCase(),
+      keyword: `${kw.toLowerCase()} ${e.toLowerCase()}`,
       args: ob.toLowerCase()
     }
   }
@@ -1006,6 +1224,19 @@ collate_expr
       collate: {
         name: ca,
         symbol: s,
+      }
+    }
+  }
+
+// Column-level COLLATE takes no "=" (MySQL 8.4 rejects COLLATE = x in a column definition).
+column_collate_expr
+  = KW_COLLATE __ ca:ident {
+    return {
+      type: 'collate',
+      keyword: 'collate',
+      collate: {
+        name: ca,
+        symbol: null,
       }
     }
   }
@@ -1164,7 +1395,7 @@ truncate_stmt
 
 use_stmt
   = KW_USE  __
-    d:ident {
+    d:(unquoted_ident / backticks_quoted_ident_value) {
       tableList.add(`use::${d}::null`);
       return {
         tableList: Array.from(tableList),
@@ -1187,6 +1418,7 @@ alter_table_stmt
         columnList: columnListTableAlias(columnList),
         ast: {
           type: 'alter',
+          keyword: 'table',
           table: [t],
           expr: e
         }
@@ -1199,17 +1431,35 @@ alter_column_suffix
   / k:"after"i __ i:column_ref {
       return { keyword: k, expr: i };
     }
+// MySQL specific: a table option may follow the previous action with spaces only, e.g.
+// ENGINE = InnoDB AUTO_INCREMENT = 10. Any other action needs a comma before it.
+// MySQL specific: after any action, a comma may join another action. A space may join only a
+// table option, and only when a table option is already the previous item. For example,
+// ENGINE = InnoDB AUTO_INCREMENT = 10 is valid, but CONVERT TO CHARSET x ENGINE = InnoDB is not.
 alter_action_list
-  = head:alter_action tail:(__ COMMA __ alter_action)* {
+  = head:alter_table_option tail:(___ o:alter_table_option { return [null, null, null, o] })* rest:(__ COMMA __ a:alter_action { return [null, null, null, a] })* {
+      return createList(head, [...tail, ...rest]);
+    }
+  / head:alter_action tail:(__ COMMA __ a:alter_action { return [null, null, null, a] })* {
       return createList(head, tail);
     }
+
+alter_table_option
+  = t:table_option {
+    t.resource = t.keyword
+    t[t.keyword] = t.value
+    delete t.value
+    return {
+      type: 'alter',
+      ...t,
+    }
+  }
 
 alter_action
   = ALTER_ADD_CONSTRAINT
   / ALTER_DROP_CONSTRAINT
   / ALTER_DROP_KEY_INDEX
-  / ALTER_ENABLE_CONSTRAINT
-  / ALTER_DISABLE_CONSTRAINT
+  / ALTER_ENFORCED_CONSTRAINT
   / ALTER_ADD_COLUMN
   / ALTER_DROP_COLUMN
   / ALTER_MODIFY_COLUMN
@@ -1311,16 +1561,25 @@ ALTER_INDEX_VISIBILITY
     }
   }
 
+// MySQL specific: CONVERT TO CHARSET x and CONVERT TO CHARACTER SET x are both accepted, with
+// an optional space-separated COLLATE and no '='. The value may be DEFAULT, which the charset
+// options reject.
 ALTER_CONVERT_CHARSET
-  = KW_CONVERT __ KW_TO __ KW_CHARACTER __ KW_SET __ cs:ident_name {
-    return {
+  = KW_CONVERT __ KW_TO __ (KW_CHARACTER __ KW_SET / 'CHARSET'i) __ cs:convert_charset_value co:(__ KW_COLLATE __ v:mysql_charset_value { return v.value })? {
+    const result = {
       action: 'convert',
       keyword: 'charset',
       resource: 'charset',
       type: 'alter',
       charset: cs,
     }
+    if (co) result.collate = co
+    return result
   }
+
+convert_charset_value
+  = 'DEFAULT'i !ident_part { return 'DEFAULT' }
+  / v:mysql_charset_value { return v.value }
 
 ALTER_ORDER_BY
   = KW_ORDER __ KW_BY __ l:order_by_list {
@@ -1452,7 +1711,7 @@ ALTER_RENAME_TABLE
 
 ALTER_RENAME_COLUMN
   = KW_RENAME __ KW_COLUMN __ c:column_ref __
-  kw:(KW_TO / KW_AS)? __
+  KW_TO __
   tn:column_ref {
     return {
       action: 'rename',
@@ -1460,7 +1719,7 @@ ALTER_RENAME_COLUMN
       resource: 'column',
       keyword: 'column',
       old_column: c,
-      prefix: kw && kw[0].toLowerCase(),
+      prefix: 'to',
       column: tn
     }
   }
@@ -1551,22 +1810,14 @@ ALTER_DROP_CONSTRAINT
     }
   }
 
-ALTER_ENABLE_CONSTRAINT
-  = KW_WITH __ 'CHECK'i __ 'CHECK'i __ KW_CONSTRAINT __ c:ident_name {
+// MySQL 8.4: ALTER {CHECK | CONSTRAINT} name [NOT] ENFORCED
+ALTER_ENFORCED_CONSTRAINT
+  = KW_ALTER __ kc:('CHECK'i / 'CONSTRAINT'i) __ c:ident_name __ ne:(KW_NOT __)? 'ENFORCED'i {
       return {
-        action: 'with',
+        action: 'alter',
         constraint: c,
-        keyword: 'check check',
-        resource: 'constraint',
-        type: 'alter',
-      }
-    }
-
-ALTER_DISABLE_CONSTRAINT
-  = 'NOCHECK'i __ KW_CONSTRAINT __ c:ident_name {
-      return {
-        action: 'nocheck',
-        constraint: c,
+        keyword: kc.toLowerCase(),
+        enforced: ne ? 'not enforced' : 'enforced',
         resource: 'constraint',
         type: 'alter',
       }
@@ -1594,7 +1845,7 @@ create_fulltext_spatial_index_definition
     kc:(KW_INDEX / KW_KEY)? __
     c:column? __
     de: cte_column_definition __
-    id: index_options? {
+    id: (&{ return p.toUpperCase() === 'FULLTEXT' } o:fulltext_index_options { return o } / &{ return p.toUpperCase() === 'SPATIAL' } o:spatial_index_options { return o })? {
       return {
         index: c,
         definition: de,
@@ -1705,18 +1956,18 @@ reference_definition
   m:('MATCH FULL'i / 'MATCH PARTIAL'i / 'MATCH SIMPLE'i)? __
   od:on_reference? __
   ou:on_reference? {
+    // MySQL 8.4 accepts at most one ON DELETE and one ON UPDATE per reference (1064 otherwise).
+    const on_action = [od, ou].filter(v => v)
+    if (on_action.length === 2 && on_action[0].type === on_action[1].type) {
+      error('duplicate ' + on_action[0].type.toUpperCase() + ' in REFERENCES')
+    }
     return {
         definition: de,
         table: t,
         keyword: kc.toLowerCase(),
         match: m && m.toLowerCase(),
-        on_action: [od, ou].filter(v => v)
+        on_action
       }
-  }
-  / oa:on_reference {
-    return {
-      on_action: [oa]
-    }
   }
 
 on_reference
@@ -1734,14 +1985,7 @@ view_options
   }
 
 reference_option
-  = kw:KW_CURRENT_TIMESTAMP __ LPAREN __ l:expr_list? __ RPAREN {
-    return {
-      type: 'function',
-      name: { name: [{ type: 'origin', value: kw }]},
-      args: l
-    }
-  }
-  / kc:(view_options / 'SET NULL'i / 'NO ACTION'i / 'SET DEFAULT'i / KW_CURRENT_TIMESTAMP) {
+  = kc:(view_options / 'SET NULL'i / 'NO ACTION'i / 'SET DEFAULT'i) {
     return {
       type: 'origin',
       value: kc.toLowerCase()
@@ -1757,8 +2001,18 @@ create_option_character_set_kw
   = 'CHARACTER'i __ 'SET'i {
     return 'CHARACTER SET'
   }
+// MySQL specific: a charset or collation value is a quoted or backticked name, or a bare
+// name that is not a reserved word. MySQL accepts BINARY, GO and MINUS bare, although they
+// are in reservedMap. DEFAULT is rejected here (1064), but CONVERT TO CHARSET accepts it.
+mysql_charset_value
+  = quoted_ident_type
+  / n:ident_name &{
+    const name = n.toUpperCase()
+    return name === 'BINARY' || name === 'GO' || name === 'MINUS' || reservedMap[name] !== true
+  } { return { type: 'default', value: n } }
+
 create_option_character_set
-  = kw:KW_DEFAULT? __ t:(create_option_character_set_kw / 'CHARSET'i / 'COLLATE'i) __ s:(KW_ASSIGIN_EQUAL)? __ v:ident_without_kw_type {
+  = kw:KW_DEFAULT? __ t:(create_option_character_set_kw / 'CHARSET'i / 'COLLATE'i) __ s:(KW_ASSIGIN_EQUAL)? __ v:mysql_charset_value {
     return {
       keyword: kw && `${kw[0].toLowerCase()} ${t.toLowerCase()}` || t.toLowerCase(),
       symbol: s,
@@ -1885,6 +2139,19 @@ set_stmt
       }
     }
   }
+  / KW_SET __ 'PASSWORD'i __ f:(KW_FOR __ set_password_user __ )? __ v:set_password_value __ r:retain_current_password? {
+    return {
+      tableList: Array.from(tableList),
+      columnList: columnListTableAlias(columnList),
+      ast: {
+        type: 'set',
+        keyword: 'password',
+        user: f ? f[2] : null,
+        value: v,
+        retain_current_password: r
+      }
+    }
+  }
   / KW_SET __
   kw: (KW_GLOBAL / KW_SESSION / KW_LOCAL / KW_PERSIST / KW_PERSIST_ONLY)? __
   a: assign_stmt_list {
@@ -1966,7 +2233,7 @@ call_stmt
   }
 
 show_stmt
-  = KW_SHOW __ t:('BINARY'i / 'MASTER'i) __ 'LOGS'i {
+  = KW_SHOW __ t:'BINARY'i __ 'LOGS'i {
     return {
       tableList: Array.from(tableList),
       columnList: columnListTableAlias(columnList),
@@ -1996,6 +2263,16 @@ show_stmt
         type: 'show',
         suffix: 'status',
         keyword: t.toLowerCase()
+      }
+    }
+  }
+  / KW_SHOW __ 'REPLICAS'i {
+    return {
+      tableList: Array.from(tableList),
+      columnList: columnListTableAlias(columnList),
+      ast: {
+        type: 'show',
+        keyword: 'replicas'
       }
     }
   }
@@ -2033,7 +2310,7 @@ show_stmt
       }
     }
   }
-  / KW_SHOW __ 'BINLOG'i __ 'EVENTS'i __ ins:in_op_right? __ from: from_clause? __ limit: limit_clause? {
+  / KW_SHOW __ 'BINLOG'i __ 'EVENTS'i __ ins:show_binlog_in? __ from:show_binlog_from? __ limit: limit_clause? {
     return {
       tableList: Array.from(tableList),
       columnList: columnListTableAlias(columnList),
@@ -2223,7 +2500,7 @@ show_grant_for_using_list
   }
 
 desc_stmt
-  = (KW_DESC / KW_DESCRIBE) __ t:ident __ c:(literal_string / column_ref / ident_name)? {
+  = (KW_DESC / KW_DESCRIBE) __ t:desc_table_name __ c:(literal_string / column_ref / ident_name)? {
     return {
       tableList: Array.from(tableList),
       columnList: columnListTableAlias(columnList),
@@ -2233,6 +2510,18 @@ desc_stmt
         column: c
       }
     };
+  }
+
+// DESC takes a table name: an identifier, or db.table. Quoted strings are not names.
+desc_table_name
+  = head:(unquoted_ident / backticks_quoted_ident_value) tail:(__ DOT __ (unquoted_ident / backticks_quoted_ident_value))? {
+    return tail ? `${head}.${tail[3]}` : head
+  }
+
+// An identifier that is not a double- or single-quoted string, and not a reserved word.
+unquoted_ident
+  = name:ident_name !{ return reservedMap[name.toUpperCase()] === true; } {
+    return name;
   }
 
 explain_stmt
@@ -2309,6 +2598,33 @@ transaction_mode_list
   = head: transaction_mode tail:(__ COMMA __ transaction_mode)* {
     return createList(head, tail)
   }
+
+// START TRANSACTION takes only access modes and WITH CONSISTENT SNAPSHOT. The isolation
+// level and DEFERRABLE belong to SET TRANSACTION and are rejected here.
+start_transaction_mode
+  = 'READ'i __ e:('WRITE'i / 'ONLY'i) {
+    return {
+      type: 'origin',
+      value: `read ${e.toLowerCase()}`
+    }
+  }
+  / 'WITH'i __ 'CONSISTENT'i __ 'SNAPSHOT'i {
+    return {
+      type: 'origin',
+      value: 'with consistent snapshot'
+    }
+  }
+
+// MySQL accepts a repeated access mode but not both READ ONLY and READ WRITE in one statement.
+start_transaction_mode_list
+  = head: start_transaction_mode tail:(__ COMMA __ start_transaction_mode)* {
+    const list = createList(head, tail)
+    const access = new Set(list.filter(m => m.value.startsWith('read ')).map(m => m.value))
+    if (access.size > 1) {
+      throw new Error('START TRANSACTION cannot mix READ ONLY and READ WRITE')
+    }
+    return list
+  }
 transaction_stmt
   = k:('commit'i / 'rollback'i) __ w:('WORK'i)? __ t:(KW_TO __ ('SAVEPOINT'i __)? ident)? {
     return {
@@ -2347,7 +2663,7 @@ transaction_stmt
       }
     }
   }
-  / 'begin'i __ k:('WORK'i / 'TRANSACTION'i)? __ m:transaction_mode_list? {
+  / 'begin'i k:(__ 'WORK'i)? {
     return {
       type: 'transaction',
       expr: {
@@ -2355,12 +2671,11 @@ transaction_stmt
           type: 'origin',
           value: 'begin'
         },
-        keyword: k,
-        modes: m
+        keyword: k ? k[1] : null
       }
     }
   }
-  / 'start'i __ k:'transaction'i __ m:transaction_mode_list? {
+  / 'start'i __ k:'transaction'i __ m:start_transaction_mode_list? {
     return {
       type: 'transaction',
       expr: {
@@ -2489,6 +2804,37 @@ user_or_role_list
   = head:user_or_role tail:(__ COMMA __ user_or_role)* {
       return createList(head, tail)
     }
+// GRANT target: a user or role, or CURRENT_USER / CURRENT_USER() with no @host.
+// Kept separate from user_or_role, because MySQL rejects CURRENT_USER in CREATE USER ... DEFAULT ROLE.
+grant_user_or_role
+  = KW_CURRENT_USER __ LPAREN __ RPAREN {
+    return { name: { type: 'origin', value: 'current_user()' }, host: null }
+  }
+  / KW_CURRENT_USER !(__ '@') {
+    return { name: { type: 'origin', value: 'current_user' }, host: null }
+  }
+  / user_or_role
+grant_user_or_role_list
+  = head:grant_user_or_role tail:(__ COMMA __ grant_user_or_role)* {
+      return createList(head, tail)
+    }
+// SET PASSWORD target: a user name, or CURRENT_USER() (MySQL rejects bare CURRENT_USER here)
+set_password_user
+  = KW_CURRENT_USER __ LPAREN __ RPAREN {
+    return { name: { type: 'origin', value: 'current_user()' }, host: null }
+  }
+  / user_or_role
+// SET PASSWORD value: "= 'x'", "TO RANDOM", or "= 'x' REPLACE 'y'". MySQL rejects "TO 'x'" and "= RANDOM PASSWORD".
+set_password_value
+  = '=' __ v:literal_string __ rep:('REPLACE'i __ literal_string)? {
+    return { type: 'by', value: v, replace: rep ? rep[2] : null }
+  }
+  / 'TO'i __ 'RANDOM'i {
+    return { type: 'random', value: null, replace: null }
+  }
+// REPLACE and RETAIN CURRENT PASSWORD clauses on ALTER USER and SET PASSWORD
+retain_current_password
+  = 'RETAIN'i __ 'CURRENT'i __ 'PASSWORD'i { return { type: 'origin', value: 'retain current password' } }
 with_grant_option
   = KW_WITH __ 'GRANT'i __ 'OPTION'i {
     return {
@@ -2504,7 +2850,7 @@ with_admin_option
     }
   }
 grant_stmt
-  = 'GRANT'i __ pl:priv_list __ KW_ON __ ot:object_type? __ le:priv_level __ t:KW_TO __ to:user_or_role_list __ wo:with_grant_option? {
+  = 'GRANT'i __ pl:priv_list __ KW_ON __ ot:object_type? __ le:priv_level __ t:KW_TO __ to:grant_user_or_role_list __ wo:with_grant_option? {
     return {
       tableList: Array.from(tableList),
       columnList: columnListTableAlias(columnList),
@@ -2522,7 +2868,7 @@ grant_stmt
       }
     }
   }
-  / 'GRANT' __ 'PROXY' __ KW_ON __ on:user_or_role __ t:KW_TO __ to:user_or_role_list __ wo:with_admin_option? {
+  / 'GRANT' __ 'PROXY' __ KW_ON __ on:grant_user_or_role __ t:KW_TO __ to:grant_user_or_role_list __ wo:with_grant_option? {
     return {
       tableList: Array.from(tableList),
       columnList: columnListTableAlias(columnList),
@@ -2537,7 +2883,7 @@ grant_stmt
       }
     }
   }
-  / 'GRANT' __ o:ident_list __ t:KW_TO __ to:user_or_role_list __ wo:with_admin_option? {
+  / 'GRANT' __ o:ident_list __ t:KW_TO __ to:grant_user_or_role_list __ wo:with_admin_option? {
     return {
       tableList: Array.from(tableList),
       columnList: columnListTableAlias(columnList),
@@ -2606,9 +2952,72 @@ column_ref_idx_list
       return createList(head, tail);
     }
 
+// MySQL index key part: a column with an optional (N) prefix, or a functional key part
+// wrapped in its own parentheses. Both accept an optional ASC or DESC. A bare expression
+// such as `INDEX (a + b)` is rejected (1064), so it must be written `INDEX ((a + b))`.
+index_key_part
+  = e:expr_in_index_key_part __ o:(KW_ASC / KW_DESC)? {
+      return {
+        ...e,
+        order_by: o && o.toLowerCase(),
+      }
+    }
+  / column_idx_ref
+
+expr_in_index_key_part
+  = LPAREN __ e:expr __ RPAREN {
+      return { ...e, parentheses: true }
+    }
+
+index_key_part_list
+  = head:index_key_part tail:(__ COMMA __ index_key_part)* {
+      return createList(head, tail)
+    }
+
+// CREATE INDEX key parts. Plain columns keep the column_ref node shape they had before
+// this rule existed (table and collate fields), so only the rejected bare expressions change.
+create_index_key_part
+  = e:expr_in_index_key_part __ o:(KW_ASC / KW_DESC)? {
+      return {
+        ...e,
+        order_by: o && o.toLowerCase(),
+      }
+    }
+  / create_index_prefix_key_part
+
+// A column with a (N) prefix, e.g. `col(10) DESC`, in CREATE INDEX.
+create_index_prefix_key_part
+  = c:column_idx_ref &{ return c.suffix } {
+      return c
+    }
+  / c:create_index_plain_column __ o:(KW_ASC / KW_DESC)? {
+      return {
+        ...c,
+        order_by: o && o.toLowerCase(),
+      }
+    }
+
+// MySQL rejects a table or schema qualifier in a CREATE INDEX key part, so only a bare
+// column name is accepted here. The node keeps the column_ref shape with table and db null.
+create_index_plain_column
+  = col:column_without_kw ce:(__ collate_expr)? {
+      columnList.add(`select::null::${col}`);
+      return {
+        type: 'column_ref',
+        table: null,
+        column: col,
+        collate: ce && ce[1],
+        ...getLocationObject(),
+      };
+    }
+
+create_index_key_part_list
+  = head:create_index_key_part tail:(__ COMMA __ create_index_key_part)* {
+      return createList(head, tail)
+    }
+
 cte_idx_column_definition
-  = LPAREN __ l:(column_ref_idx_list / expr_list) __ RPAREN {
-      if (l.type) return l.value
+  = LPAREN __ l:index_key_part_list __ RPAREN {
       return l
     }
 
@@ -2628,13 +3037,27 @@ lock_in_share_mode
   }
 
 lock_option
-  = w:('WAIT'i __ literal_numeric) { return `${w[0]} ${w[2].value}` }
-  / nw:'NOWAIT'i
+  = nw:'NOWAIT'i { return nw }
   / sl:('SKIP'i __ 'LOCKED'i) { return `${sl[0]} ${sl[2]}` }
 
+// Table names or aliases after OF are identifiers, so a double-quoted name
+// is rejected (see table_ident_without_dq).
+locking_of_list
+  = 'OF'i __ head:table_ident_without_dq tail:(__ COMMA __ table_ident_without_dq)* {
+    return 'OF ' + createList(head, tail).join(', ')
+  }
+
+locking_read_item
+  = t:(for_update / for_share) __ of:(locking_of_list __)? lo:lock_option? {
+    return t + (of ? ` ${of[0]}` : '') + (lo ? ` ${lo}` : '')
+  }
+  / lock_in_share_mode
+
+// One or more locking clauses (FOR UPDATE OF t1 FOR SHARE OF t2). The AST keeps
+// a single string, so one clause has the same shape as before.
 locking_read
-  = t:(for_update / for_share / lock_in_share_mode) __ lo:lock_option? {
-    return t + (lo ? ` ${lo}` : '')
+  = head:locking_read_item tail:(__ locking_read_item)* {
+    return [head, ...tail.map(t => t[1])].join(' ')
   }
 
 select_stmt_nake
@@ -2654,13 +3077,16 @@ select_stmt_nake
     ce:collate_expr? __
     l:limit_clause? __
     lr:locking_read? __
+    lim:(KW_LIMIT)? __
     li:into_clause? {
       if ((ci && fi) || (ci && li) || (fi && li) || (ci && fi && li)) {
         throw new Error('A given SQL statement can contain at most one INTO clause')
       }
+      if (lr && lim) {
+        throw new Error('LIMIT must come before FOR UPDATE, FOR SHARE, or LOCK IN SHARE MODE')
+      }
       if(f) {
-        const tables = Array.isArray(f) ? f : f.expr
-        tables.forEach(info => info.table && tableList.add(`select::${info.db}::${info.table}`))
+        collectFromTables(Array.isArray(f) ? f : [f], tableList)
       }
       return {
           with: cte,
@@ -2708,7 +3134,7 @@ select_modifier
 query_option
   = option:(
         OPT_SQL_CALC_FOUND_ROWS
-        / (OPT_SQL_CACHE / OPT_SQL_NO_CACHE)
+        / OPT_SQL_NO_CACHE
         / OPT_SQL_BIG_RESULT
         / OPT_SQL_SMALL_RESULT
         / OPT_SQL_BUFFER_RESULT
@@ -2766,7 +3192,7 @@ column_list_item
     const { as, ...expr } = fs
     return { expr, as }
   }
-  / db:ident __ DOT __ table:ident __ DOT __ STAR {
+  / db:table_ident_without_dq __ DOT __ table:table_ident_without_dq __ DOT __ STAR {
       columnList.add(`select::${db}::${table}::(.*)`);
       return {
         expr: {
@@ -2779,7 +3205,7 @@ column_list_item
         ...getLocationObject(),
       };
     }
-  / tbl:(ident __ DOT)? __ STAR {
+  / tbl:(table_ident_without_dq __ DOT)? __ STAR {
       const table = tbl && tbl[0] || null
       columnList.add(`select::${table}::(.*)`);
       return {
@@ -2805,6 +3231,35 @@ column_list_item
 alias_clause
   = KW_AS __ i:alias_ident { return i; }
   / KW_AS? __ i:ident { return i; }
+
+// Table and derived-table aliases. MySQL without ANSI_QUOTES reads "..." as a
+// string, so a double-quoted token is not a table alias.
+table_alias_clause
+  = KW_AS __ i:table_alias_ident { return i; }
+  / KW_AS? __ i:table_ident { return i; }
+
+table_alias_ident
+  = name:ident_name !{
+      if (reservedMap[name.toUpperCase()] === true) throw new Error("Error: "+ JSON.stringify(name)+" is a reserved word, can not as alias clause");
+      return false
+    } {
+      return name;
+    }
+  / backticks_quoted_ident_value
+
+// Table identifier: bare or backticked. A double-quoted token is a string in MySQL.
+table_ident
+  = name:ident_name !{ return reservedMap[name.toUpperCase()] === true; } {
+      return name;
+    }
+  / backticks_quoted_ident_value
+
+table_ident_without_dq
+  = ident_name
+  / backticks_quoted_ident_value
+
+backticks_quoted_ident_value
+  = v:backticks_quoted_ident { return v.value }
 
 into_clause
   = KW_INTO __ v:var_decl_list {
@@ -2853,7 +3308,40 @@ index_options
     return result;
   }
 
+// MySQL 8.4 rejects USING (index_type) on FULLTEXT and SPATIAL definitions, so they use these lists.
+// WITH PARSER is accepted only on FULLTEXT definitions. SPATIAL rejects it.
+fulltext_index_options
+  = head:fulltext_index_option tail:(__ fulltext_index_option)* {
+    const result = [head];
+    for (let i = 0; i < tail.length; i++) {
+      result.push(tail[i][1]);
+    }
+    return result;
+  }
+
+fulltext_index_option
+  = "WITH"i __ "PARSER"i __ pn:ident_name {
+    return {
+      type: 'with parser',
+      expr: pn
+    }
+  }
+  / index_option_no_using
+
+spatial_index_options
+  = head:index_option_no_using tail:(__ index_option_no_using)* {
+    const result = [head];
+    for (let i = 0; i < tail.length; i++) {
+      result.push(tail[i][1]);
+    }
+    return result;
+  }
+
 index_option
+  = index_type
+  / index_option_no_using
+
+index_option_no_using
   = k:KW_KEY_BLOCK_SIZE __ e:(KW_ASSIGIN_EQUAL)? __ kbs:literal_numeric {
     return {
       type: k.toLowerCase(),
@@ -2861,23 +3349,27 @@ index_option
       expr: kbs
     };
   }
-  / index_type
-  / "WITH"i __ "PARSER"i __ pn:ident_name {
-    return {
-      type: 'with parser',
-      expr: pn
-    }
-  }
   / k:("VISIBLE"i / "INVISIBLE"i) {
     return {
       type: k.toLowerCase(),
       expr: k.toLowerCase()
     }
   }
-  / keyword_comment
+  / index_comment
+
+// MySQL 8.4 rejects COMMENT = 'x' on index definitions, so the index form has no symbol.
+index_comment
+  = k:KW_COMMENT __ c:literal_string {
+    return {
+      type: 'comment',
+      keyword: k.toLowerCase(),
+      symbol: null,
+      value: c,
+    }
+  }
 
 table_ref_list
-  = head:table_base tail:table_ref* {
+  = head:(odbc_outer_join_ref / table_base) tail:table_ref* {
       tail.unshift(head);
       tail.forEach(tableInfo => {
         const { table, as } = tableInfo
@@ -2887,21 +3379,10 @@ table_ref_list
       })
       return tail;
     }
-  / lp:LPAREN+ __ head:table_base tail:table_ref* __ rp:RPAREN+ __ jt:table_ref* {
-      if (lp.length !== rp.length) throw new Error(`parentheses not match in from clause: ${lp.length} != ${rp.length}`)
+  / lp:LPAREN+ __ head:table_base tail:table_ref* __ rp:RPAREN+ &{ return lp.length === rp.length } __ jt:table_ref* {
       tail.unshift(head);
-      tail.forEach(tableInfo => {
-        const { table, as } = tableInfo
-        tableAlias[table] = table
-        if (as) tableAlias[as] = table
-        refreshColumnList(columnList)
-      })
-      jt.forEach(tableInfo => {
-        const { table, as } = tableInfo
-        tableAlias[table] = table
-        if (as) tableAlias[as] = table
-        refreshColumnList(columnList)
-      })
+      registerFromAliases(tail);
+      registerFromAliases(jt);
       return {
         expr: tail,
         parentheses: {
@@ -2910,29 +3391,84 @@ table_ref_list
         joins: jt
       }
     }
+  / g:table_group_nested __ jt:table_ref* {
+      registerFromAliases(jt);
+      return {
+        expr: g.expr,
+        parentheses: g.parentheses,
+        joins: jt
+      }
+    }
+
+// One parenthesized join group whose first item is a table or another group,
+// such as the inner `(a JOIN b ON ...)` in `((a JOIN b ON ...) JOIN c ON ...)`.
+// Each `(` opens one level, so nested groups keep their own JoinGroup node.
+table_group_nested
+  = LPAREN __ head:(table_base / table_group_nested) tail:table_ref* __ RPAREN {
+      tail.unshift(head);
+      registerFromAliases(tail);
+      return { expr: tail, parentheses: { length: 1 }, joins: [] };
+    }
 
 table_ref
-  = __ COMMA __ t:table_base { return t; }
+  = __ COMMA __ t:(odbc_outer_join_ref / table_base / table_group_nested) { return t; }
   / __ t:table_join { return t; }
+
+// ODBC outer join escape, `{ OJ a LEFT JOIN b ON ... }`. Inside the braces the
+// tables are joined with join clauses only. A comma is a syntax error there.
+odbc_outer_join_ref
+  = '{' __ 'OJ'i !ident_part __ head:(odbc_outer_join_ref / table_base) tail:(__ odbc_inner_join)* __ '}' {
+      return { expr: [head, ...tail.map(item => item[1])], odbc_outer_join: true };
+    }
+
+odbc_inner_join
+  = op:natural_join_op __ t:(odbc_outer_join_ref / table_base) {
+      t.join = op;
+      return t;
+    }
+  / op:join_op __ t:(odbc_outer_join_ref / table_base) __ KW_USING __ LPAREN __ head:ident_without_kw_type tail:(__ COMMA __ ident_without_kw_type)* __ RPAREN {
+      t.join = op;
+      t.using = createList(head, tail);
+      return t;
+    }
+  / op:join_op __ t:(odbc_outer_join_ref / table_base) __ expr:on_clause? {
+      // MySQL requires ON for LEFT and RIGHT joins inside the escape
+      if (!expr && /^(LEFT|RIGHT) /.test(op)) error('LEFT and RIGHT joins inside { OJ ... } need an ON clause');
+      t.join = op;
+      t.on = expr;
+      return t;
+    }
 
 
 // NATURAL joins take no ON or USING clause, so the join ends after the table
 table_join
   = op:natural_join_op __ t:(table_base / table_ref_list) {
+      // MySQL rejects an ODBC { OJ } escape as the operand of NATURAL JOIN
+      const first = Array.isArray(t) ? t[0] : t;
+      if (first.odbc_outer_join) error('{ OJ ... } is not allowed after NATURAL JOIN');
       t.join = op;
       return t;
     }
-  / op:join_op __ t:(table_base / table_ref_list) __ KW_USING __ LPAREN __ head:ident_without_kw_type tail:(__ COMMA __ ident_without_kw_type)* __ RPAREN {
+  / op:join_op __ t:(odbc_outer_join_ref / table_base / table_ref_list) __ KW_USING __ LPAREN __ head:ident_without_kw_type tail:(__ COMMA __ ident_without_kw_type)* __ RPAREN {
       t.join = op;
       t.using = createList(head, tail);
       return t;
     }
-  / op:join_op __ t:(table_base / table_ref_list) __ expr:on_clause? {
+  / op:join_op __ t:table_join_group __ expr:on_clause {
+      // `a JOIN b JOIN c ON ... ON ...`: the inner joins form one operand of the outer join
       t.join = op;
       t.on = expr;
       return t;
     }
-  / op:join_op __ LPAREN __ stmt:set_op_stmt __ RPAREN __ alias:alias_clause? __ expr:on_clause? {
+  / op:join_op __ t:(odbc_outer_join_ref / table_base / table_ref_list) __ expr:on_clause? {
+      // MySQL requires ON for LEFT and RIGHT joins outside { OJ } too
+      if (!expr && /^(LEFT|RIGHT) /.test(op)) error('LEFT and RIGHT joins need an ON clause');
+      t.join = op;
+      t.on = expr;
+      return t;
+    }
+  / op:join_op __ LPAREN __ stmt:set_op_stmt __ RPAREN __ alias:table_alias_clause? __ expr:on_clause? {
+    if (!expr && /^(LEFT|RIGHT) /.test(op)) error('LEFT and RIGHT joins need an ON clause');
     stmt.parentheses = true;
     return {
       expr: stmt,
@@ -2941,6 +3477,16 @@ table_join
       on: expr
     };
   }
+// A table followed by one or more joins, used as the operand of an outer join
+// that has its own ON clause. MySQL reads `a JOIN b JOIN c ON x ON y` as
+// `a JOIN (b JOIN c ON x) ON y`, so this returns a parenthesized group.
+table_join_group
+  = head:table_base tail:table_ref+ {
+      tail.unshift(head);
+      registerFromAliases(tail);
+      return { expr: tail, parentheses: { length: 1 }, joins: [] };
+    }
+
 //NOTE that, the table assigned to `var` shouldn't write in `table_join`
 table_base
   = KW_DUAL {
@@ -2948,13 +3494,13 @@ table_base
         type: 'dual'
       };
   }
-  / t:json_table_func __ alias:alias_clause {
+  / t:json_table_func __ alias:table_alias_clause {
       return {
         expr: t,
         as: alias,
       };
     }
-  / t:table_name __ alias:alias_clause? __ hints:index_hint_list? {
+  / t:table_name __ parts:table_partition? __ alias:table_alias_clause? __ hints:index_hint_list? {
       if (t.type === 'var') {
         t.as = alias;
         return t;
@@ -2965,10 +3511,11 @@ table_base
         as: alias,
         ...getLocationObject(),
       };
+      if (parts) ref.partition = parts;
       if (hints) ref.index_hints = hints;
       return ref;
     }
-  / LPAREN __ t:table_name __ alias:alias_clause? __ r:RPAREN {
+  / LPAREN __ t:table_name __ alias:table_alias_clause? __ r:RPAREN {
     const parentheses =  true
       if (t.type === 'var') {
         t.as = alias;
@@ -2982,13 +3529,13 @@ table_base
         parentheses,
       };
     }
-  / stmt:value_clause __ alias:alias_clause? {
+  / stmt:value_clause __ alias:table_alias_clause? {
     return {
       expr: { type: 'values', values: stmt, prefix: 'row' },
       as: alias
     };
   }
-  / l:('LATERAL'i)?  __ LPAREN __ stmt:(set_op_stmt / value_clause) __ RPAREN __ alias:alias_clause? cols:(__ LPAREN __ ident_list __ RPAREN)? {
+  / l:('LATERAL'i)?  __ LPAREN __ stmt:(set_op_stmt / value_clause) __ RPAREN __ alias:table_alias_clause? cols:(__ LPAREN __ ident_list __ RPAREN)? {
       if (Array.isArray(stmt)) stmt = { type: 'values', values: stmt, prefix: 'row' }
       stmt.parentheses = true;
       const result = {
@@ -3000,13 +3547,27 @@ table_base
       return result
     }
 
+// Partition selection on a table reference, `t PARTITION (p0, p1)`
+table_partition
+  = KW_PARTITION __ LPAREN __ head:ident_without_kw tail:(__ COMMA __ ident_without_kw)* __ RPAREN {
+      return createList(head, tail);
+    }
+
 index_hint_list
   = head:index_hint tail:(__ index_hint)* {
-    return [head, ...tail.map(t => t[1])]
+    const hints = [head, ...tail.map(t => t[1])]
+    // MySQL rejects USE INDEX and FORCE INDEX on the same table reference (ER 1221).
+    const actions = new Set(hints.map(h => h.action))
+    if (actions.has('USE') && actions.has('FORCE')) {
+      error('Incorrect usage of USE INDEX and FORCE INDEX')
+    }
+    return hints
   }
 
 index_hint
   = k:(KW_USE / KW_IGNORE / KW_FORCE) __ t:(KW_INDEX / KW_KEY) __ f:index_hint_for? __ LPAREN __ l:index_hint_names? __ RPAREN {
+    // MySQL accepts an empty list only for USE INDEX (), not IGNORE or FORCE.
+    if (!l && k[0].toUpperCase() !== 'USE') error(`${k[0].toUpperCase()} INDEX requires at least one index name`)
     return { action: k[0].toUpperCase(), type: t.toUpperCase(), for: f, indexes: l || [] }
   }
 
@@ -3016,9 +3577,15 @@ index_hint_for
   / KW_FOR __ KW_GROUP __ KW_BY { return 'GROUP BY' }
 
 index_hint_names
-  = head:ident_name tail:(__ COMMA __ ident_name)* {
+  = head:index_hint_name tail:(__ COMMA __ index_hint_name)* {
     return createList(head, tail)
   }
+
+// Index names in a hint: a backtick-quoted name (with `` as an escaped backtick), a bare
+// identifier that is not a reserved word, or bare PRIMARY.
+index_hint_name
+  = "`" chars:("``" { return '`' } / [^`])* "`" { return chars.join('') }
+  / !(name:ident_name &{ return indexHintReservedMap[name.toUpperCase()] === true }) n:ident_name { return n }
 
 join_op
   = KW_LEFT __ KW_OUTER? __ KW_JOIN { return 'LEFT JOIN'; }
@@ -3033,7 +3600,7 @@ natural_join_op
   / KW_NATURAL __ (KW_INNER __)? KW_JOIN { return 'NATURAL JOIN'; }
 
 table_name
-  = prefix:[_0-9]+ part:ident_without_kw tail:(__ DOT __ ident_without_kw)? {
+  = prefix:[_0-9]+ part:table_ident_without_dq tail:(__ DOT __ table_ident_without_dq)? {
       const dt = `${prefix.join('')}${part}`
       const obj = { db: null, table: dt }
       if (tail !== null) {
@@ -3042,7 +3609,7 @@ table_name
       }
       return obj
     }
-  / part:ident tail:(__ DOT __ ident_without_kw)? {
+  / part:table_ident tail:(__ DOT __ table_ident_without_dq)? {
       const obj = { db: null, table: part }
       if (tail !== null) {
         obj.db = part
@@ -3110,7 +3677,6 @@ order_by_element
 
 number_or_param
   = literal_numeric
-  / param
   / '?' {
     return {
       type: 'origin',
@@ -3140,12 +3706,15 @@ update_stmt
     or:order_by_clause? __
     lc:limit_clause? {
       const dbObj = {}
-      if (t) t.forEach(tableInfo => {
-        const { db, as, table, join } = tableInfo
-        const action = join ? 'select' : 'update'
-        if (db) dbObj[table] = db
-        if (table) tableList.add(`${action}::${db}::${table}`)
-      });
+      if (t) {
+        const targets = new Set()
+        collectFromTables(Array.isArray(t) ? t : [t], targets, 'update')
+        targets.forEach(key => tableList.add(key))
+        flattenFromItems(Array.isArray(t) ? t : [t]).forEach(tableInfo => {
+          const { db, table } = tableInfo
+          if (db && table) dbObj[table] = db
+        })
+      }
       if(l) {
         l.forEach(col => {
           if (col.table) {
@@ -3175,25 +3744,81 @@ update_stmt
 delete_using_clause
   = KW_USING __ t:table_ref_list { return t }
 
+// Single-table DELETE without a target list. MySQL 8.4 puts the alias before
+// PARTITION here (`DELETE FROM t x PARTITION (p0)`), unlike SELECT/UPDATE.
+// Joins and comma lists fall through to from_clause, which keeps their old handling.
+delete_single_from
+  = KW_FROM __ t:table_name __ alias:table_alias_clause __ parts:table_partition !(__ (COMMA / join_op / natural_join_op / KW_USING)) {
+      const ref = {
+        db: t.db,
+        table: t.table,
+        as: alias,
+        partition: parts,
+        ...getLocationObject(),
+      };
+      tableAlias[t.table] = t.table
+      tableAlias[alias] = t.table
+      refreshColumnList(columnList)
+      return [ref];
+    }
+  / KW_FROM __ t:table_name __ parts:table_partition !(__ (COMMA / join_op / natural_join_op / KW_USING)) {
+      const ref = {
+        db: t.db,
+        table: t.table,
+        as: null,
+        partition: parts,
+        ...getLocationObject(),
+      };
+      tableAlias[t.table] = t.table
+      refreshColumnList(columnList)
+      return [ref];
+    }
+
 delete_stmt
   = __ cte:with_clause? __ KW_DELETE    __
     pr:dml_priority_list __
     qk:KW_QUICK? __
     ig:KW_IGNORE? __
     t:table_ref_list? __
-    f:from_clause __
+    f:(&{ return t === null } s:delete_single_from { return s } / from_clause) __
     u:delete_using_clause? __
     w:where_clause? __
     or:order_by_clause? __
     l:limit_clause? {
       if(f) {
-        const tables = Array.isArray(f) ? f : f.expr
-        tables.forEach(tableInfo => {
-          const { db, as, table, join } = tableInfo
-          const action = join ? 'select' : 'delete'
-          if (table) tableList.add(`${action}::${db}::${table}`)
-          if (!join) columnList.add(`delete::${table}::(.*)`);
+        const tables = Array.isArray(f) ? f : [f]
+        collectFromTables(tables, tableList, 'delete')
+        // With a target list, every name in it is deleted from, even when it is joined
+        if (t !== null) {
+          t.forEach(target => {
+            tableList.add(`delete::${target.db}::${target.table}`)
+          })
+        }
+        // USING tables are read from. A name that is also a delete target stays delete only.
+        if (u) collectFromTables(u, tableList, 'select')
+        Array.from(tableList).forEach(entry => {
+          if (entry.startsWith('select::')) {
+            const key = entry.slice('select::'.length)
+            if (tableList.has(`delete::${key}`)) tableList.delete(entry)
+          }
         })
+        flattenFromItems(tables).forEach(tableInfo => {
+          const { table, join } = tableInfo
+          if (table && !join) columnList.add(`delete::${table}::(.*)`);
+        })
+      }
+      // A DELETE without a target list is single-table when it has no USING clause. MySQL
+      // rejects a comma list, a join and index hints there. With USING, the FROM list is a
+      // plain list of target table names, so it takes no alias, partition, hint or join.
+      if (t === null) {
+        const items = Array.isArray(f) ? f : [f]
+        if (u === null) {
+          if (items.length > 1 || items[0].join) error('DELETE without a target list takes a single table. Use DELETE ... USING for joins')
+          if (items[0].index_hints) error('Index hints are not allowed in a single-table DELETE')
+          if (items[0].parentheses) error('DELETE FROM takes a table name without parentheses')
+        } else if (items.some(item => item.as || item.partition || item.index_hints || item.join || item.parentheses)) {
+          error('DELETE ... USING target tables take plain names without alias, partition, index hints, joins or parentheses')
+        }
       }
       if (t === null && f.length === 1) {
         const tableInfo = f[0]
@@ -3261,8 +3886,58 @@ insert_partition
     return v
   }
 
+replace_stmt
+  = KW_REPLACE __ pr:replace_priority? __ it:KW_INTO? __
+    t:table_name __
+    p:insert_partition? __
+    body:(LPAREN __ c:column_list __ RPAREN __ v:insert_value_clause { return { c, v } }
+      / v:insert_value_clause { return { c: null, v } }
+      / KW_SET __ l:set_list { return { c: null, v: null, set: l } }) {
+      if (t) {
+        tableList.add(`insert::${t.db}::${t.table}`)
+        t.as = null
+      }
+      const c = body.c
+      const v = body.v
+      if (c) {
+        let table = t && t.table || null
+        if (Array.isArray(v.values)) {
+          v.values.forEach((row, idx) => {
+            if (row.value.length != c.length) {
+              throw new Error(`Error: column count doesn't match value count at row ${idx+1}`)
+            }
+          })
+        }
+        c.forEach(col => columnList.add(`insert::${table}::${col}`))
+      } else if (t) {
+        columnList.add(`insert::${t.table}::(.*)`)
+      }
+      const prefix = [pr, it && 'into'].filter(x => x).join(' ')
+      const ast = {
+        type: 'replace',
+        table: [t],
+        columns: c,
+        partition: p,
+        prefix,
+        on_duplicate_update: null,
+      }
+      if (body.set) {
+        ast.set = body.set
+      } else {
+        ast.values = v
+      }
+      return {
+        tableList: Array.from(tableList),
+        columnList: columnListTableAlias(columnList),
+        ast,
+      };
+    }
+
+replace_priority
+  = k:(KW_LOW_PRIORITY / KW_DELAYED) __ { return k[0].toLowerCase() }
+
 replace_insert_stmt
-  = ri:replace_insert       __
+  = ri:replace_insert &{ return ri === "insert" } __
     pr:dml_priority_list __
     ig:KW_IGNORE?  __
     it:KW_INTO? __
@@ -3302,7 +3977,7 @@ replace_insert_stmt
     }
 
 insert_no_columns_stmt
-  = ri:replace_insert __
+  = ri:replace_insert &{ return ri === "insert" } __
     pr:dml_priority_list __
     ig:KW_IGNORE?  __
     it:KW_INTO?   __
@@ -3332,7 +4007,7 @@ insert_no_columns_stmt
     }
 
 insert_into_set
-  = ri:replace_insert __
+  = ri:replace_insert &{ return ri === "insert" } __
     pr:dml_priority_list __
     ig:KW_IGNORE?  __
     it:KW_INTO? __
@@ -3407,6 +4082,16 @@ expr_list
       el.value = createList(head, tail);
       return el;
     }
+
+// PASSWORD EXPIRE and PASSWORD REUSE take INTERVAL <integer> DAY only.
+password_interval_days
+  = KW_INTERVAL __ d:digits __ u:KW_UNIT_DAY {
+    return {
+      type: 'interval',
+      expr: { type: 'number', value: Number(d) },
+      unit: u.toLowerCase(),
+    }
+  }
 
 interval_expr
   = KW_INTERVAL __
@@ -3492,13 +4177,20 @@ or_and_where_expr
     return result
   }
 
+// MySQL precedence: OR < XOR < AND < NOT. Tails use `__` (not `___`) because
+// comparison_expr already consumes the whitespace before a following AND/OR.
 or_expr
-  = head:and_expr tail:(___ KW_OR __ and_expr)* {
+  = head:xor_expr tail:(__ KW_OR __ xor_expr)* {
+      return createBinaryExprChain(head, tail);
+    }
+
+xor_expr
+  = head:and_expr tail:(__ OPERATOR_XOR __ and_expr)* {
       return createBinaryExprChain(head, tail);
     }
 
 and_expr
-  = head:not_expr tail:(___ KW_AND __ not_expr / __ OPERATOR_AND __ not_expr)* {
+  = head:not_expr tail:(__ KW_AND __ not_expr / __ OPERATOR_AND __ not_expr)* {
       return createBinaryExprChain(head, tail);
   }
 //here we should use `NOT` instead of `comparision_expr` to support chain-expr
@@ -3609,6 +4301,14 @@ escape_op
     }
   }
 
+// SHOW BINLOG EVENTS takes a bare file name after IN. Expression IN requires a parenthesized list.
+show_binlog_in
+  = KW_IN __ e:literal_string { return { op: 'IN', right: e }; }
+
+// The FROM position is a number, not a table name.
+show_binlog_from
+  = KW_FROM __ n:literal_numeric { return n; }
+
 in_op
   = nk:(KW_NOT __ KW_IN) { return nk[0] + ' ' + nk[2]; }
   / KW_IN
@@ -3619,7 +4319,7 @@ regexp_op_right
   }
 
 like_op_right
-  = op:like_op __ right:(literal / param / comparison_expr) __ es:escape_op? {
+  = op:like_op __ right:(literal / comparison_expr) __ es:escape_op? {
       if (es) right.escape = es
       return { op: op, right: right };
     }
@@ -3627,9 +4327,6 @@ like_op_right
 in_op_right
   = op:in_op __ LPAREN  __ l:expr_list __ RPAREN {
       return { op: op, right: l };
-    }
-  / op:in_op __ e:(var_decl / column_ref / literal_string) {
-      return { op: op, right: e };
     }
 
 bit_or_expr
@@ -3657,8 +4354,9 @@ shift_operator
   = '<<' / '>>'
 
 additive_expr
-  = head: multiplicative_expr
-    tail:(__ additive_operator  __ multiplicative_expr)* {
+  = head: additive_head
+    tail:(__ additive_operator  __ additive_operand)*
+    &{ return leadingIntervalChainValid(head, tail) } {
       if (tail && tail.length && head.type === 'column_ref' && head.column === '*') throw new Error(JSON.stringify({
         message: 'args could not be star column in additive expr',
         ...getLocationObject(),
@@ -3666,12 +4364,38 @@ additive_expr
       return createBinaryExprChain(head, tail);
     }
 
+// A bare INTERVAL is accepted as the leading operand only when a `+` follows.
+// The predicate on additive_expr checks the rest of the leading run.
+additive_head
+  = i:interval_lead &(__ '+') { return i }
+  / multiplicative_expr
+
+// A leading INTERVAL, optionally under unary operators (`-INTERVAL 1 DAY + NOW()`).
+// MySQL does not accept unary operators on an INTERVAL anywhere else.
+interval_lead
+  = interval_expr
+  / op:unary_operator __ e:interval_lead { return createUnaryExpr(op, e) }
+
+// Right operand of + or -. INTERVAL may start it, and the ^ and
+// multiplicative operators may follow (`NOW() + INTERVAL 1 DAY * 2`).
+additive_operand
+  = head:bit_xor_interval_expr
+    tail:(__ (expr_multiplicative_operator / OPERATOR_CONCATENATION) __ bit_xor_expr)* {
+      return createBinaryExprChain(head, tail)
+    }
+
+bit_xor_interval_expr
+  = head:(interval_expr / unary_expr_or_primary)
+    tail:(__ '^' __ unary_expr_or_primary)* {
+      return createBinaryExprChain(head, tail)
+    }
+
 additive_operator
   = "+" / "-"
 
 multiplicative_expr
   = head:bit_xor_expr
-    tail:(__ (expr_multiplicative_operator / OPERATOR_CONCATENATION / OPERATOR_XOR) __ bit_xor_expr)* {
+    tail:(__ (expr_multiplicative_operator / OPERATOR_CONCATENATION) __ bit_xor_expr)* {
       return createBinaryExprChain(head, tail)
     }
 
@@ -3708,7 +4432,7 @@ unary_operator
   = '!' / '-' / '+' / '~'
 
 jsonb_expr
-  = head:primary __ tail: (__ ('?|' / '?&' / '?' / '#-' / '#>>' / '#>' / DOUBLE_ARROW / SINGLE_ARROW / '@>' / '<@') __  primary)* __ ce:(collate_expr)? {
+  = head:primary __ tail: (__ (DOUBLE_ARROW / SINGLE_ARROW) __  primary)* __ ce:(collate_expr)? {
     // => primary | binary_expr
     let result = head
     if (tail && tail.length > 0) result = createBinaryExprChain(head, tail)
@@ -3729,8 +4453,7 @@ bit_literal_0b
   }
 
 primary
-  = interval_expr
-  / aggr_func
+  = aggr_func
   / fulltext_search
   / func_call
   / cast_expr
@@ -3740,7 +4463,6 @@ primary
   / bit_literal_0b
   / n:literal_numeric !ident_part { return n }
   / column_ref
-  / param
   / LPAREN __ va:var_decl __ s:KW_ASSIGN __ e:expr __ RPAREN {
     return {
       type: 'assign',
@@ -3790,7 +4512,7 @@ column_ref
         ...getLocationObject(),
       };
     }
-  / tbl:(ident __ DOT)? __ STAR {
+  / tbl:(table_ident_without_dq __ DOT)? __ STAR {
     const table =  tbl && tbl[0] || null
       columnList.add(`select::${table}::(.*)`);
       return {
@@ -3888,7 +4610,7 @@ column_without_kw
   = name:column_name {
     return name;
   }
-  / quoted_ident
+  / backticks_quoted_ident_value
 
 column
   = name:column_name !{ return reservedMap[name.toUpperCase()] === true; } { return name; }
@@ -3897,18 +4619,20 @@ column
   }
 
 column_name
-  =  start:ident_start parts:column_part* { return start + parts.join(''); }
+  =  dollar_ident_name
+  / start:ident_start parts:column_part* { return start + parts.join(''); }
   / start:digits parts:column_part+ { return start + parts.join(''); }
 
 ident_name
-  =  start:ident_start parts:ident_part* { return start + parts.join(''); }
+  = dollar_ident_name
+  / start:ident_start parts:ident_part* { return start + parts.join(''); }
+
+// MySQL accepts a leading $ in an identifier (for example $a, $1, $), but not a
+// second $ (for example $a$, $$, $a$b). Not a variable: MySQL has no $ variables.
+dollar_ident_name
+  = '$' parts:[A-Za-z0-9_\u0080-\uffff]* !'$' { return '$' + parts.join(''); }
 
 // ident_start, ident_part, column_part moved after common symbol imports
-
-param
-  = l:(':' ident_name) {
-      return { type: 'param', value: l[1] };
-    }
 
 aggr_func
   = aggr_fun_count
@@ -3999,7 +4723,6 @@ over_partition
       as_window_specification: aws,
     }
   }
-  / on_update_current_timestamp
 
 window_clause
   = 'WINDOW'i __ l:named_window_expr_list {
@@ -4148,30 +4871,26 @@ star_expr
   = "*" { return { type: 'star', value: '*' }; }
 
 convert_args
-  = c:proc_additive_expr __ COMMA __ ch:(character_string_type / datetime_type)  __ cs:create_option_character_set_kw __ v:ident_without_kw_type {
-    const { dataType, length } = ch
-    let dataTypeStr = dataType
-    if (length !== undefined) dataTypeStr = `${dataTypeStr}(${length})`
-    return {
-      type: 'expr_list',
-      value: [
-        c,
-        {
-          type: 'origin',
-          value: dataTypeStr,
-          suffix: {
-            prefix: cs,
-            ...v,
-          }
-        },
-      ]
+  = c:proc_additive_expr __ COMMA __ t:cast_target_base {
+    // CHAR(n) CHARACTER SET x keeps the origin node that CONVERT has always produced.
+    // Other charset forms (CHARSET, ASCII, UNICODE, BINARY) use the same origin node with
+    // the clause text in its value, since origin nodes cannot hold a keyword suffix list.
+    if (t.suffix && t.suffix.length) {
+      const cs = t.suffix
+      if (cs[0].value === 'CHARACTER SET') {
+        return {
+          type: 'expr_list',
+          value: [c, { type: 'origin', value: t.dataType, suffix: { prefix: 'CHARACTER SET', ...cs[1] } }],
+        }
+      }
+      return {
+        type: 'expr_list',
+        value: [c, { type: 'origin', value: [t.dataType, ...cs.map(s => s.value)].join(' ') }],
+      }
     }
-  }
-  / c:proc_additive_expr __ COMMA __ d:(signedness / data_type) {
-    const dataType = typeof d === 'string' ? { dataType: d } : d
     return {
       type: 'expr_list',
-      value: [c, { type: 'datatype', ...dataType, }]
+      value: [c, { type: 'datatype', ...t }],
     }
   }
   / c:or_and_where_expr __ KW_USING __ d:ident_name {
@@ -4188,6 +4907,29 @@ extract_filed
   ) {
     return f
   }
+// DATE_ADD(expr, INTERVAL expr unit) and DATE_SUB(...). The second argument
+// must be the bare INTERVAL form. ADDDATE and SUBDATE also accept a bare
+// INTERVAL as the second argument, and their other forms use func_call.
+date_interval_func_call
+  = name:proc_func_name &{ return isDateAddFuncName(name) } __ LPAREN __ a:expr __ COMMA __ i:interval_expr __ RPAREN __ bc:over_partition? {
+    return {
+      type: 'function',
+      name: name,
+      args: { type: 'expr_list', value: [a, i] },
+      over: bc,
+      ...getLocationObject(),
+    }
+  }
+  / name:proc_func_name &{ return isDateArithFuncName(name) } __ LPAREN __ a:expr __ COMMA __ i:interval_expr __ RPAREN __ bc:over_partition? {
+    return {
+      type: 'function',
+      name: name,
+      args: { type: 'expr_list', value: [a, i] },
+      over: bc,
+      ...getLocationObject(),
+    }
+  }
+
 extract_func
   = kw:KW_EXTRACT __ LPAREN __ f:extract_filed __ KW_FROM __ t:(KW_TIMESTAMP / KW_INTERVAL / KW_TIME / KW_DATE) __ s:expr __ RPAREN {
     return {
@@ -4277,6 +5019,7 @@ substring_func_clause
 
 func_call
   = extract_func / trim_func_clause / position_func_clause / substring_func_clause
+  / date_interval_func_call
   / 'convert'i __ LPAREN __ l:convert_args __ RPAREN {
     return {
         type: 'function',
@@ -4323,15 +5066,15 @@ func_call
         ...getLocationObject(),
       };
     }
-  / f:(scalar_time_func / KW_CURRENT_USER) __ up:on_update_current_timestamp? {
+  / f:(scalar_time_func / KW_CURRENT_USER) {
     return {
         type: 'function',
         name: { name: [{ type: 'origin', value: f }] },
-        over: up,
+        over: null,
         ...getLocationObject(),
     }
   }
-  / name:proc_func_name &{ return !reservedFunctionName[name.name[0] && name.name[0].value.toLowerCase()] } __ LPAREN __ l:or_and_where_expr? __ RPAREN __ bc:over_partition? {
+  / name:proc_func_name &{ return !reservedFunctionName[name.name[0] && name.name[0].value.toLowerCase()] && !isDateAddFuncName(name) && !isBareCastName(name) } __ LPAREN __ l:or_and_where_expr? __ RPAREN __ bc:over_partition? {
     if (l && l.type !== 'expr_list') l = { type: 'expr_list', value: [l] }
     if (((name.name[0] && name.name[0].value.toUpperCase() === 'TIMESTAMPDIFF') || (name.name[0] && name.name[0].value.toUpperCase() === 'TIMESTAMPADD')) && l.value && l.value[0]) l.value[0] = { type: 'origin', value: l.value[0].column }
       return {
@@ -4432,23 +5175,109 @@ scalar_func
   / KW_SESSION_USER
   / KW_SYSTEM_USER
 
-cast_expr
-  = c:KW_CAST __ LPAREN __ e:expr __ KW_AS __ ch:character_string_type  __ cs:create_option_character_set_kw __ v:ident_without_kw_type __ RPAREN {
-    const { dataType, length } = ch
-    let dataTypeStr = dataType
-    if (length !== undefined) dataTypeStr = `${dataTypeStr}(${length})`
-    return {
-      type: 'cast',
-      keyword: c.toLowerCase(),
-      expr: e,
-      symbol: 'as',
-      target: [{
-        dataType: dataTypeStr,
-        suffix: [{ type: 'origin', value: cs }, v],
-      }],
-    };
+// MySQL 8.4 CAST and CONVERT target types, a whitelist. Each form was checked on the
+// server with PREPARE: a form MySQL rejects with 1064 is not listed here, even when the
+// generic data_type rule accepts it (INT, VARCHAR, DOUBLE(10,2), MEDIUMTEXT, and so on).
+// CAST also takes a trailing ARRAY (a multi-valued index cast) after any of these targets.
+// CONVERT does not, so convert_args uses cast_target_base directly.
+cast_target
+  = t:cast_target_base a:(__ KW_ARRAY)? {
+    return a ? { ...t, array_suffix: true } : t
   }
-  / c:KW_CAST __ LPAREN __ e:expr __ KW_AS __ t:data_type __ RPAREN {
+
+cast_target_base
+  = cast_char_target
+  / cast_binary_target
+  / cast_nchar_target
+  / cast_sign_target
+  / cast_temporal_target
+  / cast_decimal_target
+  / cast_float_target
+  / cast_geometry_target
+  / t:KW_JSON { return { dataType: t } }
+
+cast_length
+  = LPAREN __ l:$([0-9]+) __ RPAREN { return parseInt(l, 10) }
+
+// Charset clause after CHAR: CHARACTER SET x, CHARSET x, ASCII, UNICODE or BINARY.
+// The CHARACTER SET and CHARSET forms keep the charset name in a second node.
+cast_charset_clause
+  = cs:create_option_character_set_kw __ v:ident_without_kw_type {
+    return [{ type: 'origin', value: cs }, v]
+  }
+  / 'CHARSET'i !ident_part __ v:ident_without_kw_type {
+    return [{ type: 'origin', value: 'CHARSET' }, v]
+  }
+  / c:$('ASCII'i / 'UNICODE'i / 'BINARY'i) !ident_part {
+    return [{ type: 'origin', value: c.toUpperCase() }]
+  }
+
+cast_char_target
+  = t:KW_CHAR n:(__ cast_length)? cs:(__ cast_charset_clause)? {
+    if (cs) return { dataType: n ? `${t}(${n[1]})` : t, suffix: cs[1] }
+    if (n) return { dataType: t, length: n[1], parentheses: true, suffix: null }
+    return { dataType: t }
+  }
+
+cast_binary_target
+  = t:KW_BINARY n:(__ cast_length)? {
+    if (!n) return { dataType: t }
+    return { dataType: t, length: n[1], parentheses: true, suffix: [] }
+  }
+
+cast_nchar_target
+  = t:KW_NCHAR n:(__ cast_length)? {
+    if (!n) return { dataType: t }
+    return { dataType: t, length: n[1], parentheses: true, suffix: null }
+  }
+
+cast_sign_target
+  = t:(KW_SIGNED / KW_UNSIGNED) __ KW_INTEGER? {
+    return { dataType: t }
+  }
+
+cast_temporal_target
+  = t:KW_DATETIME n:(__ cast_length)? {
+    if (!n) return { dataType: t }
+    return { dataType: t, length: n[1], parentheses: true, suffix: [] }
+  }
+  / t:KW_DATE { return { dataType: t } }
+  / t:KW_TIME n:(__ cast_length)? {
+    if (!n) return { dataType: t, suffix: null }
+    return { dataType: t, length: n[1], parentheses: true, suffix: null }
+  }
+  / t:KW_YEAR { return { dataType: t } }
+
+cast_decimal_target
+  = t:(KW_DECIMAL / KW_DEC) __ LPAREN __ m:$([0-9]+) __ COMMA __ d:$([0-9]+) __ RPAREN {
+    return { dataType: t, length: parseInt(m, 10), scale: parseInt(d, 10), parentheses: true, suffix: [] }
+  }
+  / t:(KW_DECIMAL / KW_DEC) __ LPAREN __ m:$([0-9]+) __ RPAREN {
+    return { dataType: t, length: parseInt(m, 10), scale: null, parentheses: true, suffix: [] }
+  }
+  / t:(KW_DECIMAL / KW_DEC) {
+    return { dataType: t, suffix: [] }
+  }
+
+// FLOAT8 takes no precision. DOUBLE takes no precision. DOUBLE PRECISION is returned
+// as written, and the CAST rule maps it to DOUBLE the way the old rule did.
+cast_float_target
+  = KW_FLOAT8 { return { dataType: 'FLOAT8', suffix: [] } }
+  / t:(KW_FLOAT4 / KW_FLOAT) n:(__ cast_length)? {
+    if (!n) return { dataType: t, suffix: [] }
+    return { dataType: t, length: n[1], scale: null, parentheses: true, suffix: [] }
+  }
+  / KW_DOUBLE __ KW_PRECISION { return { dataType: 'DOUBLE PRECISION', suffix: [] } }
+  / t:KW_DOUBLE { return { dataType: t, suffix: [] } }
+  / t:KW_REAL { return { dataType: t, suffix: [] } }
+
+cast_geometry_target
+  = t:(KW_POINT / KW_LINESTRING / KW_POLYGON / KW_MULTIPOINT / KW_MULTILINESTRING / KW_MULTIPOLYGON / KW_GEOMETRYCOLLECTION) {
+    return { dataType: t }
+  }
+
+cast_expr
+  = c:KW_CAST __ LPAREN __ e:expr __ KW_AS __ t:cast_target __ RPAREN {
     return {
       type: 'cast',
       keyword: c.toLowerCase(),
@@ -4457,40 +5286,6 @@ cast_expr
       target: [t.dataType === 'DOUBLE PRECISION' ? { ...t, dataType: 'DOUBLE' } : t]
     };
   }
-  / c:KW_CAST __ LPAREN __ e:expr __ KW_AS __ KW_DECIMAL __ LPAREN __ precision:int __ RPAREN __ RPAREN {
-    return {
-      type: 'cast',
-      keyword: c.toLowerCase(),
-      expr: e,
-      symbol: 'as',
-      target: [{
-        dataType: 'DECIMAL(' + precision + ')'
-      }]
-    };
-  }
-  / c:KW_CAST __ LPAREN __ e:expr __ KW_AS __ KW_DECIMAL __ LPAREN __ precision:int __ COMMA __ scale:int __ RPAREN __ RPAREN {
-      return {
-        type: 'cast',
-        keyword: c.toLowerCase(),
-        expr: e,
-        symbol: 'as',
-        target: [{
-          dataType: 'DECIMAL(' + precision + ', ' + scale + ')'
-        }]
-      };
-    }
-  / c:KW_CAST __ LPAREN __ e:expr __ KW_AS __ s:signedness __ KW_INTEGER? __ RPAREN {
-    return {
-      type: 'cast',
-      keyword: c.toLowerCase(),
-      expr: e,
-      symbol: 'as',
-      target: [{
-        dataType: s
-      }]
-    };
-  }
-
 
 literal_basic
   = intro:charset_introducer __ s:literal_string ca:(__ collate_expr)? {
@@ -4521,8 +5316,15 @@ literal
 // literal_string is imported from common/literal/string-basic.pegjs
 @import 'common/literal/string-basic.pegjs'
 
-// literal_datetime is imported from common/literal/datetime.pegjs
-@import 'common/literal/datetime.pegjs'
+// MySQL specific: DATETIME 'literal' is rejected by MySQL 8.4 (syntax error),
+// so only DATE, TIME and TIMESTAMP typed literals are accepted here.
+literal_datetime
+  = type:(KW_TIME / KW_DATE / KW_TIMESTAMP) __ ca:("'" single_char* "'") {
+      return { type: type.toLowerCase(), value: ca[1].join('') };
+    }
+  / type:(KW_TIME / KW_DATE / KW_TIMESTAMP) __ ca:("\"" single_quote_char* "\"") {
+      return { type: type.toLowerCase(), value: ca[1].join('') };
+    }
 
 // MySQL specific: single_quote_char has extra [\n] at the end
 single_quote_char
@@ -4629,7 +5431,7 @@ LOGIC_OPERATOR = OPERATOR_CONCATENATION / OPERATOR_AND / OPERATOR_XOR
 // MySQL specific: ident_start, ident_part, column_part, line_terminator rules
 ident_start = [A-Za-z_\u4e00-\u9fa5\u00C0-\u017F]
 ident_part  = [A-Za-z0-9_$\u0080-\uffff]
-column_part  = [A-Za-z0-9_:\u4e00-\u9fa5\u00C0-\u017F]
+column_part  = [A-Za-z0-9_:$\u4e00-\u9fa5\u00C0-\u017F]
 line_terminator = [\n\r]
 
 interval_unit
@@ -4730,7 +5532,9 @@ proc_primary
   / var_decl
   / column_ref
   / proc_fun_call_without_args
-  / param
+  / '?' {
+      return { type: 'origin', value: '?' };
+    }
   / LPAREN __ e:proc_additive_expr __ RPAREN {
       e.parentheses = true;
       return e;
@@ -4786,8 +5590,10 @@ var_decl_list
     return createList(head, tail)
   }
 
+// MySQL has only @ and @@ user/system variables. A leading $ is an identifier
+// (see ident_name), so it must not reach this rule.
 var_decl
-  = p: KW_VAR_PRE d: without_prefix_var_decl {
+  = p: (KW_VAR__PRE_AT_AT / KW_VAR__PRE_AT) d: without_prefix_var_decl {
     return {
       type: 'var',
       ...d,
@@ -4835,19 +5641,26 @@ mysql_national_type
     return { dataType: t === 'VARCHAR' ? 'VARCHAR' : 'CHAR', length: parseInt(l.join(''), 10), parentheses: true }
   }
 
+// MySQL accepts ZEROFILL before UNSIGNED or SIGNED (INT ZEROFILL UNSIGNED). The shared
+// numeric_type_suffix only takes the UNSIGNED ZEROFILL order. The AST keeps that order.
+mysql_numeric_suffix
+  = s:numeric_type_suffix sw:(&{ return s.length === 1 && s[0] === 'ZEROFILL' } __ w:signedness __ { return w })? {
+    return sw ? [sw, 'ZEROFILL'] : s
+  }
+
 mysql_middleint_type
-  = 'MIDDLEINT'i !ident_part __ LPAREN __ l:[0-9]+ __ RPAREN __ s:numeric_type_suffix? {
+  = 'MIDDLEINT'i !ident_part __ LPAREN __ l:[0-9]+ __ RPAREN __ s:mysql_numeric_suffix? {
     return { dataType: 'MEDIUMINT', length: parseInt(l.join(''), 10), scale: null, parentheses: true, suffix: s }
   }
-  / 'MIDDLEINT'i !ident_part __ s:numeric_type_suffix? __ {
+  / 'MIDDLEINT'i !ident_part __ s:mysql_numeric_suffix? __ {
     return { dataType: 'MEDIUMINT', suffix: s }
   }
 
 mysql_int_alias_type
-  = t:mysql_int_alias __ LPAREN __ l:[0-9]+ __ RPAREN __ s:numeric_type_suffix? {
+  = t:mysql_int_alias __ LPAREN __ l:[0-9]+ __ RPAREN __ s:mysql_numeric_suffix? {
     return { dataType: t, length: parseInt(l.join(''), 10), scale: null, parentheses: true, suffix: s }
   }
-  / t:mysql_int_alias __ s:numeric_type_suffix? __ {
+  / t:mysql_int_alias __ s:mysql_numeric_suffix? __ {
     return { dataType: t, suffix: s }
   }
 
@@ -4857,18 +5670,18 @@ mysql_int_alias
   }
 
 mysql_float8_type
-  = 'FLOAT8'i !ident_part __ LPAREN __ l:[0-9]+ __ r:(COMMA __ [0-9]+)? __ RPAREN __ s:numeric_type_suffix? {
-    return { dataType: 'DOUBLE', length: parseInt(l.join(''), 10), scale: r && parseInt(r[2].join(''), 10), parentheses: true, suffix: s }
+  = 'FLOAT8'i !ident_part __ LPAREN __ l:[0-9]+ __ r:(COMMA __ [0-9]+) __ RPAREN __ s:mysql_numeric_suffix? {
+    return { dataType: 'DOUBLE', length: parseInt(l.join(''), 10), scale: parseInt(r[2].join(''), 10), parentheses: true, suffix: s }
   }
-  / 'FLOAT8'i !ident_part __ s:numeric_type_suffix? __ {
+  / 'FLOAT8'i !ident_part __ s:mysql_numeric_suffix? __ {
     return { dataType: 'DOUBLE', suffix: s }
   }
 
 mysql_fixed_type
-  = 'FIXED'i !ident_part __ LPAREN __ l:[0-9]+ __ r:(COMMA __ [0-9]+)? __ RPAREN __ s:numeric_type_suffix? {
+  = 'FIXED'i !ident_part __ LPAREN __ l:[0-9]+ __ r:(COMMA __ [0-9]+)? __ RPAREN __ s:mysql_numeric_suffix? {
     return { dataType: 'DECIMAL', length: parseInt(l.join(''), 10), scale: r && parseInt(r[2].join(''), 10), parentheses: true, suffix: s }
   }
-  / 'FIXED'i !ident_part __ s:numeric_type_suffix? __ {
+  / 'FIXED'i !ident_part __ s:mysql_numeric_suffix? __ {
     return { dataType: 'DECIMAL', suffix: s }
   }
 
@@ -4889,9 +5702,9 @@ data_type
   / mysql_fixed_type
   / mysql_character_n_type
   / character_string_type
-  / numeric_type
-  / mysql_datetime_suffix_type
-  / datetime_type
+  / valid_numeric_type
+  / mysql_year_suffix_type
+  / mysql_datetime_type
   / json_type
   / text_type
   / enum_type
@@ -4899,7 +5712,19 @@ data_type
   / binary_type
   / blob_type
   / geometry_type
-  / vector_type
+
+// MySQL specific: DOUBLE, DOUBLE PRECISION and REAL take either no precision or a
+// precision with a scale (DOUBLE(10,2)). DOUBLE(20) and DOUBLE(20) UNSIGNED are rejected.
+// BIT takes no UNSIGNED/SIGNED/ZEROFILL suffix. The shared numeric_type rule accepts these,
+// so this lookahead blocks it for MySQL only.
+valid_numeric_type
+  = !((KW_DOUBLE_PRECISION / KW_DOUBLE / KW_REAL) __ LPAREN __ [0-9]+ __ RPAREN)
+    !(KW_BIT __ (LPAREN __ [0-9]+ __ RPAREN __)? s:mysql_numeric_suffix &{ return s.length > 0 })
+    t:numeric_type
+    sw:(&{ return Array.isArray(t.suffix) && t.suffix.length === 1 && t.suffix[0] === 'ZEROFILL' } __ w:signedness __ { return w })? {
+    if (sw) t.suffix = [sw, 'ZEROFILL']
+    return t
+  }
 
 @import 'common/keyword/signedness.pegjs'
 @import 'common/datatype/size.pegjs'
@@ -4909,11 +5734,18 @@ data_type
 @import 'common/datatype/character.pegjs'
 @import 'common/datatype/datetime.pegjs'
 
-// MySQL specific: date/time types with a precision and UNSIGNED/SIGNED/ZEROFILL suffix,
-// e.g. TIMESTAMP(6) UNSIGNED. Only matches when a suffix is present, otherwise common datetime_type applies.
-mysql_datetime_suffix_type
-  = t:(KW_DATE / KW_DATETIME / KW_TIME / KW_TIMESTAMP / KW_YEAR) __ LPAREN __ l:[0-6] __ RPAREN __ s:numeric_type_suffix &{ return s.length > 0 } {
-    return { dataType: t, length: parseInt(l, 10), parentheses: true, suffix: s }
+// MySQL specific: DATE(n), DATETIME(n) and TIMESTAMP(n) take no UNSIGNED/SIGNED/ZEROFILL suffix.
+// The shared datetime_type rule accepts one, so a parenthesized result with a suffix is rejected here.
+mysql_datetime_type
+  = t:datetime_type &{ return !(t.dataType !== 'YEAR' && t.parentheses && t.suffix && t.suffix.length > 0) } { return t }
+
+// MySQL specific: YEAR with an optional precision and UNSIGNED/SIGNED/ZEROFILL suffix,
+// e.g. YEAR(4) UNSIGNED or YEAR UNSIGNED. Only matches when a suffix is present.
+// MySQL rejects suffixes on TIMESTAMP, DATETIME, DATE and TIME.
+mysql_year_suffix_type
+  = t:KW_YEAR p:(__ LPAREN __ [0-6] __ RPAREN)? __ s:mysql_numeric_suffix &{ return s.length > 0 } {
+    if (p) return { dataType: t, length: parseInt(p[3], 10), parentheses: true, suffix: s }
+    return { dataType: t, suffix: s }
   }
 @import 'common/datatype/numeric.pegjs'
 @import 'common/datatype/enum.pegjs'

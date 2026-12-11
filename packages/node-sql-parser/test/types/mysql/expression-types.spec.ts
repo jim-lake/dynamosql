@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import { assertType } from './assert-type';
 import { Parser } from './parser-loader.mjs';
-import { isInterval, isParam, isValueExpr, isSelect, isColumnRef } from './types.guard.ts';
+import { isInterval, isValueExpr, isSelect, isColumnRef } from './types.guard.ts';
+import assert from 'node:assert';
 
 const parser = new Parser();
 
@@ -11,10 +12,12 @@ test('Interval expression', () => {
   assertType(isInterval, ast.columns[0].expr.args.value[1]);
 });
 
-test('Param expression', () => {
-  const ast = parser.astify("SELECT * FROM t WHERE id = :id");
+test('Named param is rejected, placeholder ? is kept', () => {
+  assert.throws(() => parser.astify("SELECT * FROM t WHERE id = :id"));
+  const ast = parser.astify("SELECT * FROM t WHERE id = ?");
   assertType(isSelect, ast);
-  assertType(isParam, ast.where.right);
+  assert.strictEqual(ast.where.right.type, 'origin');
+  assert.strictEqual(ast.where.right.value, '?');
 });
 
 test('Column ref with star', () => {

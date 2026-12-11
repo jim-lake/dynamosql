@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { assertType } from './assert-type';
 import { Parser } from './parser-loader.mjs';
-import { isSelect, isAggrFunc, isFunction, isWindowSpec, isWindowFrameClause, isBinary } from './types.guard.ts';
+import { isSelect, isAggrFunc, isFunction, isWindowSpec, isWindowFrameClause, isBinary, isWindowFrameBetween } from './types.guard.ts';
 
 const parser = new Parser();
 
@@ -81,5 +81,5 @@ test('WindowSpec.window_frame_clause - RANGE INTERVAL n unit PRECEDING', () => {
 test('WindowSpec.window_frame_clause - RANGE BETWEEN INTERVAL ... AND INTERVAL ...', () => {
   const ast = parser.astify('SELECT SUM(x) OVER (ORDER BY o RANGE BETWEEN INTERVAL 1 DAY PRECEDING AND INTERVAL 2 HOUR FOLLOWING) FROM t');
   assertType(isWindowFrameClause, windowSpec(ast).window_frame_clause);
-  assertType(isBinary, windowSpec(ast).window_frame_clause);
+  assertType(isWindowFrameBetween, windowSpec(ast).window_frame_clause);
 });

@@ -107,7 +107,7 @@ describe('AST', () => {
             });
 
             it('should escape reserved keywords', () => {
-                expect(getParsedSql('SELECT col."select" FROM t'))
+                expect(getParsedSql('SELECT col.`select` FROM t'))
                     .to.equal('SELECT `col`.`select` FROM `t`');
             });
 
@@ -160,10 +160,6 @@ describe('AST', () => {
                     'SELECT CAST(col AS CHAR) FROM t',
                     'SELECT CAST(`col` AS CHAR) FROM `t`'
                 ],
-                'null target casts':  [
-                    'SELECT CAST(col) FROM t',
-                    'SELECT CAST(`col`) FROM `t`'
-                ],
                 'string casts':  [
                     'SELECT CAST(\'col\' AS CHAR) FROM t',
                     'SELECT CAST(\'col\' AS CHAR) FROM `t`'
@@ -177,12 +173,12 @@ describe('AST', () => {
                     'SELECT CAST(`col` AS UNSIGNED) FROM `t`'
                 ],
                 'int casts': [
-                    'SELECT CAST(col as int64) FROM t',
-                    'SELECT CAST(`col` AS INT64) FROM `t`'
+                    'SELECT CAST(col as decimal) FROM t',
+                    'SELECT CAST(`col` AS DECIMAL) FROM `t`'
                 ],
                 'int num casts': [
-                    'SELECT CAST(col as int(64)) FROM t',
-                    'SELECT CAST(`col` AS INT(64)) FROM `t`'
+                    'SELECT CAST(col as decimal(64)) FROM t',
+                    'SELECT CAST(`col` AS DECIMAL(64)) FROM `t`'
                 ],
                 'simple decimal casts': [
                     'SELECT CAST(col AS DECIMAL) FROM t',
@@ -223,6 +219,16 @@ describe('AST', () => {
                 it(`should support ${cast}`, () => {
                     expect(getParsedSql(inputQuery)).to.equal(expectedQuery);
                 });
+            });
+
+            it('rejects CAST with no AS target', () => {
+                expect(() => parser.astify('SELECT CAST(col) FROM t')).to.throw();
+            });
+
+            it('keeps cast_x, quoted cast and schema.cast as function names', () => {
+                expect(getParsedSql('SELECT cast_x(col) FROM t')).to.equal('SELECT cast_x(`col`) FROM `t`');
+                expect(getParsedSql('SELECT `cast`(col) FROM t')).to.equal('SELECT `cast`(`col`) FROM `t`');
+                expect(getParsedSql('SELECT zz.cast(col) FROM t')).to.equal('SELECT zz.cast(`col`) FROM `t`');
             });
 
             it('should support pg double colon cast', () => {
@@ -340,8 +346,8 @@ describe('AST', () => {
             });
 
             it('should parse ANSI SQL compliant statements', () => {
-                sql = `SELECT "id", 'foo' AS "type" FROM "table"`;
-                expect(getParsedSql(sql)).to.equal('SELECT "id", \'foo\' AS `type` FROM `table`');
+                sql = 'SELECT `id`, \'foo\' AS `type` FROM `table`';
+                expect(getParsedSql(sql)).to.equal('SELECT `id`, \'foo\' AS `type` FROM `table`');
             });
 
             it('should parse DUAL table', () => {
@@ -500,9 +506,8 @@ describe('AST', () => {
                 });
             });
 
-            it('should support query param values', () => {
-                sql = 'SELECT * FROM t where t.a > :my_param';
-                expect(getParsedSql(sql)).to.equal('SELECT * FROM `t` WHERE `t`.`a` > :my_param');
+            it('should reject named query param values', () => {
+                expect(() => getParsedSql('SELECT * FROM t where t.a > :my_param')).to.throw();
             });
 
             ['BETWEEN', 'NOT BETWEEN'].forEach((operator) => {
@@ -546,7 +551,7 @@ describe('AST', () => {
             });
 
             it('should support row value constructors', () => {
-                expect(getParsedSql(`SELECT * FROM "user" WHERE (firstname, lastname) = ('John', 'Doe')`))
+                expect(getParsedSql(`SELECT * FROM \`user\` WHERE (firstname, lastname) = ('John', 'Doe')`))
                     .to.equal(`SELECT * FROM \`user\` WHERE (\`firstname\`, \`lastname\`) = ('John', 'Doe')`);
             });
         });
@@ -745,9 +750,8 @@ describe('AST', () => {
             expect(getParsedSql(sql)).to.equal('SELECT NULL');
         });
 
-        it('should support params values', () => {
-            sql = 'SELECT :var_dname FROM dual';
-            expect(getParsedSql(sql)).to.equal('SELECT :var_dname FROM DUAL');
+        it('should reject named params values', () => {
+            expect(() => getParsedSql('SELECT :var_dname FROM dual')).to.throw();
         });
 
         it('should support without prefix', () => {
@@ -814,10 +818,20 @@ describe('AST', () => {
 
     describe('placeholder', () => {
         let ast;
+        // MySQL has no :name parameters, so the param AST is built by hand.
+        const withParam = (name, column) => {
+            const ast = parser.astify('SELECT col FROM t WHERE col = 1');
+            ast.where = {
+                type: 'binary_expr',
+                operator: '=',
+                left: { collate: null, type: 'column_ref', table: null, column },
+                right: { type: 'param', value: name }
+            };
+            return ast;
+        };
 
         it('should replace single parameter', () => {
-            ast = parser.astify('SELECT col FROM t WHERE id = :id');
-            ast = util.replaceParams(ast, { id: 1 });
+            ast = util.replaceParams(withParam('id', 'id'), { id: 1 });
 
             expect(ast.where).to.eql({
                 type: 'binary_expr',
@@ -828,7 +842,18 @@ describe('AST', () => {
         });
 
         it('should replace multiple parameters', () => {
-            ast = parser.astify('SELECT col FROM t WHERE id = :id AND "type" = :type');
+            ast = withParam('id', 'id');
+            ast.where = {
+                type: 'binary_expr',
+                operator: 'AND',
+                left: ast.where,
+                right: {
+                    type: 'binary_expr',
+                    operator: '=',
+                    left: { type: 'double_quote_string', value: 'type' },
+                    right: { type: 'param', value: 'type' }
+                }
+            };
             ast = util.replaceParams(ast, { id: 1, type: 'foobar' });
 
             expect(ast.where).to.eql({
@@ -850,8 +875,7 @@ describe('AST', () => {
         });
 
         it('should set parameter with string', () => {
-            ast = parser.astify('SELECT col1 FROM t WHERE col2 = :name');
-            ast = util.replaceParams(ast, { name: 'John Doe' });
+            ast = util.replaceParams(withParam('name', 'col2'), { name: 'John Doe' });
 
             expect(ast.where).to.eql({
                 type: 'binary_expr',
@@ -862,8 +886,7 @@ describe('AST', () => {
         });
 
         it('should set parameter with boolean value', () => {
-            ast = parser.astify('SELECT col1 FROM t WHERE isMain = :main');
-            ast = util.replaceParams(ast, { main: true });
+            ast = util.replaceParams(withParam('main', 'isMain'), { main: true });
 
             expect(ast.where).to.eql({
                 type: 'binary_expr',
@@ -874,8 +897,7 @@ describe('AST', () => {
         });
 
         it('should set parameter with null value', () => {
-            ast = parser.astify('SELECT col1 FROM t WHERE col2 = :param');
-            ast = util.replaceParams(ast, { param: null });
+            ast = util.replaceParams(withParam('param', 'col2'), { param: null });
 
             expect(ast.where).to.eql({
                 type: 'binary_expr',
@@ -886,8 +908,7 @@ describe('AST', () => {
         });
 
         it('should set parameter with array as value', () => {
-            ast = parser.astify('SELECT col1 FROM t WHERE id = :ids');
-            ast = util.replaceParams(ast, { ids: [1, 3, 5, 7] });
+            ast = util.replaceParams(withParam('ids', 'id'), { ids: [1, 3, 5, 7] });
 
             expect(ast.where).to.eql({
                 type: 'binary_expr',
@@ -906,7 +927,7 @@ describe('AST', () => {
         });
 
         it('should throw an exception if no value for parameter is available', () => {
-            ast = parser.astify('SELECT col FROM t WHERE id = :id');
+            ast = withParam('id', 'id');
 
             expect(() => {
                 util.replaceParams(ast, { foo: 'bar' });
@@ -914,7 +935,7 @@ describe('AST', () => {
         });
 
         it('should return new AST object', () => {
-            ast = parser.astify('SELECT col FROM t WHERE id = :id');
+            ast = withParam('id', 'id');
             const resolvedParamAST = util.replaceParams(ast, { id: 1 });
 
             expect(ast).to.not.eql(resolvedParamAST);

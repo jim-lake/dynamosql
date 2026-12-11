@@ -49,7 +49,8 @@ function indexHintToSQL(hint) {
   const { action, type, for: forClause, indexes } = hint
   const clauses = [action, type]
   if (forClause) clauses.push('FOR', forClause)
-  clauses.push(`(${indexes.map(name => identifierToSql(name)).join(', ')})`)
+  const quoted = indexes.map(name => `\`${name.replace(/`/g, '``')}\``)
+  clauses.push(`(${quoted.join(', ')})`)
   return clauses.join(' ')
 }
 
@@ -135,7 +136,7 @@ function jsonTableToSQL(jsonTable) {
 
 function tableToSQL(tableInfo) {
   if (toUpper(tableInfo.type) === 'UNNEST') return unnestToSQL(tableInfo)
-  const { table, db, as, column_aliases: columnAliases, expr, operator, prefix: prefixStr, schema, server, suffix, tablesample, temporal_table, table_hint, index_hints: indexHints, surround = {} } = tableInfo
+  const { table, db, as, column_aliases: columnAliases, expr, operator, prefix: prefixStr, schema, server, suffix, tablesample, temporal_table, table_hint, index_hints: indexHints, partition, surround = {} } = tableInfo
   const serverName = identifierToSql(server, false, surround.server)
   const database = identifierToSql(db, false, surround.db)
   const schemaStr = identifierToSql(schema, false, surround.schema)
@@ -167,6 +168,7 @@ function tableToSQL(tableInfo) {
   tableName = [toUpper(prefixStr), tableName, toUpper(suffix)].filter(hasVal).join(' ')
   const str = [serverName, database, schemaStr, tableName].filter(hasVal).join('.')
   const result = [str]
+  if (partition) result.push(`PARTITION (${partition.map(name => identifierToSql(name)).join(', ')})`)
   if (tablesample) {
     const tableSampleSQL = ['TABLESAMPLE', exprToSQL(tablesample.expr), literalToSQL(tablesample.repeatable)].filter(hasVal).join(' ')
     result.push(tableSampleSQL)
@@ -179,6 +181,16 @@ function tableToSQL(tableInfo) {
 }
 
 /**
+ * A from-list item that holds other tables: an array, a parenthesized join
+ * group (`joins` key), or an ODBC `{ OJ ... }` escape (`odbc_outer_join` flag).
+ * @param {Object|Array} from
+ * @return {boolean}
+ */
+function isTableGroup(from) {
+  return Array.isArray(from) || Object.hasOwnProperty.call(from, 'joins') || from.odbc_outer_join === true
+}
+
+/**
  * @param {Array} tables
  * @return {string}
  */
@@ -187,6 +199,7 @@ function tablesToSQL(tables) {
   if (!Array.isArray(tables)) {
     const { expr, parentheses, joins } = tables
     const sql = tablesToSQL(expr)
+    if (tables.odbc_outer_join) return `{ OJ ${sql} }`
     if (parentheses) {
       const leftParentheses = []
       const rightParentheses = []
@@ -204,12 +217,12 @@ function tablesToSQL(tables) {
   const baseTable = tables[0]
   const clauses = []
   if (baseTable.type === 'dual') return 'DUAL'
-  clauses.push(tableToSQL(baseTable))
+  clauses.push(isTableGroup(baseTable) ? tablesToSQL(baseTable) : tableToSQL(baseTable))
   for (let i = 1; i < tables.length; ++i) {
     const joinExpr = tables[i]
     const { on, using, join } = joinExpr
     const str = []
-    const isTables = Array.isArray(joinExpr) || Object.hasOwnProperty.call(joinExpr, 'joins')
+    const isTables = isTableGroup(joinExpr)
     str.push(join ? ` ${toUpper(join)}` : ',')
     str.push(isTables ? tablesToSQL(joinExpr) : tableToSQL(joinExpr))
     str.push(commonOptionConnector('ON', exprToSQL, on))

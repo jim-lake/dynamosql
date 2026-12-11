@@ -52,18 +52,35 @@ export interface TableColumnAst {
   collate?: CollateExpr | null;
   loc?: LocationRange;
 }
+/** One `USE | IGNORE | FORCE INDEX | KEY` hint after a table reference. */
+export interface IndexHint {
+  action: "USE" | "IGNORE" | "FORCE";
+  type: "INDEX" | "KEY";
+  /** Scope from `FOR JOIN`, `FOR ORDER BY` or `FOR GROUP BY`. `null` when no FOR clause is present. */
+  for: "JOIN" | "ORDER BY" | "GROUP BY" | null;
+  /** Index names in source order. Empty for `USE INDEX ()`. */
+  indexes: string[];
+}
 export interface BaseFrom {
   db: string | null;
   table: string;
   as: string | null;
   schema?: string;
   addition?: boolean;
+  /** `true` when the table name is wrapped in parentheses, such as `FROM (a)`. Absent otherwise. */
+  parentheses?: true;
+  /** Index hints after the table reference. Absent when there are none. */
+  index_hints?: IndexHint[];
+  /** Partition names from `PARTITION (p0, p1)`, in source order. Absent when there is no partition clause. */
+  partition?: string[];
   loc?: LocationRange;
 }
 export interface Join extends BaseFrom {
   join: "INNER JOIN" | "LEFT JOIN" | "RIGHT JOIN" | "CROSS JOIN" | "STRAIGHT_JOIN" | "NATURAL JOIN" | "NATURAL LEFT JOIN" | "NATURAL RIGHT JOIN";
-  using?: string[];
-  on?: Binary | null;
+  /** `USING (col, ...)` column names. Each item keeps the quote style of the source. */
+  using?: { type: "default" | "backticks_quote_string"; value: string }[];
+  /** `ON` condition. `ON TRUE` gives a bool literal, `ON EXISTS (...)` gives a Function. */
+  on?: Binary | Function | { type: "bool"; value: boolean } | null;
 }
 export interface Values {
   type: "values";
@@ -79,15 +96,64 @@ export interface TableExpr {
     parentheses: boolean;
   } | Values | JsonTable;
   as: string | null;
+  /** `LATERAL` keyword before a derived table, kept in the case the source used (`LATERAL`, `lateral`, `Lateral`). Absent otherwise. */
   prefix?: string;
   /** Derived table column list, `AS d(x, y)`. Only set when an alias is present. */
   column_aliases?: string[];
+  /** Join keyword when the derived table is joined, such as `JOIN LATERAL (...) l ON ...`. Absent for a plain `FROM (...) AS d`. */
+  join?: Join["join"];
+  /** `ON` condition of a joined derived table. */
+  on?: Join["on"];
+  /** `USING (col, ...)` on a joined derived table. */
+  using?: Join["using"];
+}
+/**
+ * A parenthesized group of joins, such as `(b JOIN c ON ...)`, that appears
+ * in a `from` array. `expr` holds the tables inside the group, in source order.
+ * The outer join keyword and its ON or USING clause belong to the group itself.
+ */
+export interface JoinGroup {
+  /** Tables inside the parentheses. Nested groups appear as JoinGroup items. */
+  expr: From[];
+  parentheses: { length: number };
+  /** Always empty for a group parsed from a `from` array. */
+  joins: From[];
+  /** Join keyword on the group. Absent when the group is the first item in `from`. */
+  join?: Join["join"];
+  on?: Join["on"];
+  using?: Join["using"];
+}
+/**
+ * The leftmost parenthesized group, `(a JOIN b ON ...) JOIN c ON ...`. The
+ * parser stores this as a bare object in `Select.from`, not as an array.
+ * Tables joined after the group go in `joins`, in source order.
+ */
+export interface LeftmostJoinGroup {
+  expr: From[];
+  parentheses: { length: number };
+  /** Joins after the group. A parenthesized right-side group is a JoinGroup. */
+  joins: (Join | JoinGroup)[];
+}
+/**
+ * An ODBC outer join escape, `{ OJ a LEFT JOIN b ON ... }`. `expr` holds the
+ * tables inside the braces, in source order. Nested escapes appear as
+ * OdbcOuterJoinGroup items. The outer join keyword and its ON or USING clause
+ * belong to the escape itself, as they do for JoinGroup.
+ */
+export interface OdbcOuterJoinGroup {
+  expr: From[];
+  /** Always `true`. Marks the group as an ODBC escape, not a parenthesized group. */
+  odbc_outer_join: true;
+  /** Join keyword on the escape. Absent when the escape is the first item in `from`. */
+  join?: Join["join"];
+  on?: Join["on"];
+  using?: Join["using"];
 }
 export interface Dual {
   type: "dual";
   loc?: LocationRange;
 }
-export type From = BaseFrom | Join | TableExpr | Dual;
+export type From = BaseFrom | Join | TableExpr | Dual | JoinGroup | OdbcOuterJoinGroup;
 export interface LimitValue {
   type: string;
   value: number;
@@ -124,9 +190,7 @@ export interface ValueExpr {
     | "natural_string"
     | "date"
     | "time"
-    | "datetime"
     | "timestamp"
-    | "param"
     | "star"
     | "origin"
     | "default";
@@ -179,8 +243,18 @@ export interface ColumnRefItem {
   loc?: LocationRange;
   collate?: CollateExpr | null;
   order_by?: SortDirection | null;
+  /** Index key prefix length as written, e.g. `"(10)"` in `INDEX (col(10))`. */
+  suffix?: string;
 }
 export type ColumnRef = ColumnRefItem;
+
+/**
+ * One part of an index, primary key or unique key column list.
+ * A column part is a `ColumnRefItem`, optionally with a `suffix` prefix length.
+ * A functional part is the expression itself, with `parentheses: true` because MySQL
+ * requires its own parentheses (`INDEX ((a + b))`; a bare `INDEX (a + b)` is rejected).
+ */
+export type IndexKeyPart = ColumnRefItem | (ExpressionValue & { order_by?: SortDirection | null });
 export interface SetList {
   column: string;
   value: ExpressionValue | ExtractFunc;
@@ -216,16 +290,41 @@ export interface Case {
   >;
   collate?: CollateExpr | null;
 }
+/** One CAST(... AS type) target. Only the forms MySQL 8.4 accepts are emitted. */
+export type CastTarget =
+  | {
+      /**
+       * A CHAR with a charset clause. When a length is given, the grammar joins it into the text,
+       * so `CHAR(10) CHARACTER SET x` yields "CHAR(10)". The text is not a closed union because the
+       * length is a number. Specs assert the exact value.
+       */
+      dataType: "CHAR" | string;
+      suffix: CastCharsetSuffix[];
+      /** Set when the target ends with ARRAY (a multi-valued index cast). Absent otherwise. */
+      array_suffix?: true;
+    }
+  | {
+      dataType: "BINARY" | "NCHAR" | "DATETIME" | "TIME" | "DECIMAL" | "FLOAT" | "DEC" | "FLOAT4" | "FLOAT8" | "REAL" | "DOUBLE" | "CHAR" | "DATE" | "YEAR" | "JSON" | "SIGNED" | "UNSIGNED" | "POINT" | "LINESTRING" | "POLYGON" | "MULTIPOINT" | "MULTILINESTRING" | "MULTIPOLYGON" | "GEOMETRYCOLLECTION";
+      length?: number;
+      scale?: number | null;
+      parentheses?: true;
+      suffix?: CastCharsetSuffix[] | null;
+      /** Set when the target ends with ARRAY (a multi-valued index cast). Absent otherwise. */
+      array_suffix?: true;
+    };
+
+/** Charset clause on a CAST target: an origin keyword, then the charset name or ASCII/UNICODE/BINARY. */
+export type CastCharsetSuffix =
+  | { type: "origin"; value: "CHARACTER SET" | "CHARSET" | "ASCII" | "UNICODE" | "BINARY" }
+  | { type: "default"; value: string };
+
 export interface Cast {
   type: "cast";
   escape?: LikeEscape;
   keyword: "cast";
   expr: ExpressionValue;
   symbol: "as";
-  target: {
-    dataType: MysqlType | "SIGNED" | "UNSIGNED" | "SIGNED INTEGER" | "UNSIGNED INTEGER";
-    quoted?: string;
-  }[];
+  target: CastTarget[];
   collate?: CollateExpr | null;
 }
 export interface AggrFunc {
@@ -256,8 +355,8 @@ export interface Function {
   type: "function";
   escape?: LikeEscape;
   name: FunctionName;
-  args?: ExprList | null;
-  over?: { type: 'window'; as_window_specification: AsWindowSpec } | OnUpdateCurrentTimestamp | null;
+  args?: ExprList | DateIntervalArgs | null;
+  over?: { type: 'window'; as_window_specification: AsWindowSpec } | null;
   collate?: CollateExpr | null;
   /** POSITION: the keyword between the two arguments, `' IN '`. SUBSTRING FROM/FOR: `[FROM, FOR]` origin nodes. */
   separator?: string | OriginValue[];
@@ -323,9 +422,8 @@ export interface Interval {
   suffix?: OriginValue;
 }
 
-export type Param = { type: "param"; value: string; loc?: LocationRange; escape?: LikeEscape };
-
-export type Var = { type: "var"; name: string; members: string[]; prefix: string; loc?: LocationRange; escape?: LikeEscape };
+/** prefix is "@" for a user variable, "@@" for a system variable, or null for a bare SET name. MySQL has no $ variables. */
+export type Var = { type: "var"; name: string; members: string[]; prefix: "@" | "@@" | null; loc?: LocationRange; escape?: LikeEscape };
 
 export type Assign = {
   type: "assign";
@@ -339,8 +437,9 @@ export type Binary = {
   type: "binary_expr";
   escape?: LikeEscape;
   operator: string;
-  left: ExpressionValue | ExprList | ExtractFunc;
-  right: ExpressionValue | ExprList | ExtractFunc;
+  /** A bare Interval is produced only as an operand of binary + or -. */
+  left: ExpressionValue | ExprList | ExtractFunc | Interval;
+  right: ExpressionValue | ExprList | ExtractFunc | Interval;
   loc?: LocationRange;
   parentheses?: boolean;
 };
@@ -349,7 +448,8 @@ export type Unary = {
   type: "unary_expr";
   escape?: LikeEscape;
   operator: string;
-  expr: ExpressionValue;
+  /** A bare Interval is produced only under a unary operator that leads a `+` chain (`-INTERVAL 1 DAY + NOW()`). */
+  expr: ExpressionValue | Interval;
   loc?: LocationRange;
   parentheses?: boolean;
 };
@@ -367,7 +467,6 @@ export interface ExtractFunc {
 
 export type ExpressionValue =
   | ColumnRef
-  | Param
   | Var
   | Function
   | Case
@@ -376,7 +475,6 @@ export type ExpressionValue =
   | Binary
   | Unary
   | Cast
-  | Interval
   | TableColumnAst;
 
 export type ExprList = {
@@ -385,6 +483,13 @@ export type ExprList = {
   loc?: LocationRange;
   parentheses?: boolean;
   separator?: string;
+};
+
+/** Arguments of DATE_ADD, DATE_SUB, ADDDATE and SUBDATE when the second argument is INTERVAL expr unit. */
+export type DateIntervalArgs = {
+  type: "expr_list";
+  value: [ExpressionValue, Interval];
+  loc?: LocationRange;
 };
 
 export type PartitionBy = Column[];
@@ -398,7 +503,16 @@ export type WindowSpec = {
 
 export type WindowFrameBound = OriginValue | { type: "number"; value: string } | Interval;
 
-export type WindowFrameClause = Binary | { type: "rows" | "range"; expr: WindowFrameBound };
+/** ROWS/RANGE BETWEEN start AND end. The bounds may be Interval nodes. */
+export type WindowFrameBetween = {
+  type: "binary_expr";
+  operator: "BETWEEN";
+  left: OriginValue;
+  right: { type: "expr_list"; value: WindowFrameBound[]; loc?: LocationRange };
+  loc?: LocationRange;
+};
+
+export type WindowFrameClause = WindowFrameBetween | Binary | { type: "rows" | "range"; expr: WindowFrameBound };
 
 export type AsWindowSpec = string | { window_specification: WindowSpec; parentheses: boolean };
 
@@ -416,7 +530,7 @@ export type WindowExpr = {
 export interface Select {
   with: With[] | null;
   type: "select";
-  options: ("SQL_CALC_FOUND_ROWS" | "SQL_CACHE" | "SQL_NO_CACHE" | "SQL_SMALL_RESULT" | "SQL_BIG_RESULT" | "SQL_BUFFER_RESULT")[] | null;
+  options: ("SQL_CALC_FOUND_ROWS" | "SQL_NO_CACHE" | "SQL_SMALL_RESULT" | "SQL_BIG_RESULT" | "SQL_BUFFER_RESULT")[] | null;
   distinct: "DISTINCT" | null;
   columns: Column[];
   into: {
@@ -425,7 +539,7 @@ export interface Select {
     expr?: Var[] | StringValue;
     position: 'column' | 'from' | 'end' | null;
   };
-  from: From[] | TableExpr | { expr: From[], parentheses: { length: number }, joins: From[] } | null;
+  from: From[] | TableExpr | LeftmostJoinGroup | null;
   where: Binary | Unary | Function | FulltextSearch | ColumnRef | null;
   groupby: { columns: ExpressionValue[] | null, modifiers: (OriginValue | null)[] } | null;
   having: Binary | null;
@@ -434,6 +548,8 @@ export interface Select {
   window: WindowExpr | null;
   _orderby?: OrderBy[] | null;
   _limit?: Limit | null;
+  /** Locking clause that follows a set operation or a parenthesized query expression. */
+  _locking_read?: string | null;
   parentheses_symbol?: boolean;
   _parentheses?: boolean;
   loc?: LocationRange;
@@ -452,7 +568,9 @@ export interface Insert_Replace {
   } | Select;
   set?: SetList[];
   partition: string[] | null;
-  prefix: "" | "ignore" | "into" | "ignore into";
+  /** Modifiers between the verb and the table. REPLACE allows only `low_priority`/`delayed` and `into`. INSERT allows the `ignore` forms too. */
+  prefix: "" | "ignore" | "into" | "ignore into" | "low_priority into" | "delayed into" | "low_priority" | "delayed";
+  /** Always null for REPLACE. */
   on_duplicate_update: {
     keyword: "on duplicate key update",
     /** `AS alias [(col, ...)]` row alias before ON DUPLICATE KEY UPDATE. `columns` is null when no column list is given. */
@@ -478,6 +596,8 @@ export interface Delete {
   type: "delete";
   /** Lowercased DML modifiers such as "low_priority", "quick" (MySQL 8.4 DELETE). */
   priority?: string[];
+  /** Always null. The parser reads QUICK as a priority modifier, so it lands in `priority`. */
+  quick?: null;
   ignore?: "ignore" | null;
   table: (From & { addition?: boolean })[] | null;
   from: Array<From | Dual>;
@@ -491,6 +611,7 @@ export interface Delete {
 
 export interface Alter {
   type: "alter";
+  keyword: "table";
   table: Array<{ db: string | null; table: string }>;
   expr: AlterExpr[];
   loc?: LocationRange;
@@ -518,8 +639,7 @@ export type AlterExpr =
   | AlterDropKey
   | AlterAddConstraint
   | AlterDropConstraint
-  | AlterEnableConstraint
-  | AlterDisableConstraint
+  | AlterEnforcedConstraint
   | AlterAddPartition
   | AlterIndexVisibility
   | AlterDropPartition
@@ -583,7 +703,7 @@ export type AlterRenameColumn = {
   action: 'rename';
   keyword: 'column';
   old_column: ColumnRef;
-  prefix: 'to' | 'as';
+  prefix: 'to';
   column: ColumnRef;
 };
 
@@ -593,9 +713,9 @@ export type AlterAddIndex = {
   action: 'add';
   keyword: "index" | "key" | "fulltext" | "spatial" | "fulltext key" | "spatial key" | "fulltext index" | "spatial index";
   index: string;
-  definition: ColumnRef[];
+  definition: IndexKeyPart[];
   index_type?: IndexType | null;
-  index_options: IndexOption[] | null;
+  index_options: (IndexOption | FulltextSpatialIndexOption)[] | null;
 };
 
 export type AlterDropIndex = {
@@ -629,19 +749,14 @@ export type AlterDropConstraint = {
   constraint: string;
 };
 
-export type AlterEnableConstraint = {
+/** MySQL 8.4 ALTER {CHECK | CONSTRAINT} name [NOT] ENFORCED. */
+export type AlterEnforcedConstraint = {
   type: 'alter';
   resource: 'constraint';
-  action: 'with';
-  keyword: 'check check';
+  action: 'alter';
+  keyword: 'check' | 'constraint';
   constraint: string;
-};
-
-export type AlterDisableConstraint = {
-  type: 'alter';
-  resource: 'constraint';
-  action: 'nocheck';
-  constraint: string;
+  enforced: 'enforced' | 'not enforced';
 };
 
 export type AlterAddPartition = {
@@ -691,6 +806,21 @@ export type AlterLock = {
   lock: string;
 };
 
+/** A charset or collation value in ALTER TABLE: a bare name, or a quoted name (`'x'`, `"x"`, `` `x` ``). */
+export type AlterCharsetValue =
+  | DefaultValue
+  | { type: "single_quote_string" | "double_quote_string" | "backticks_quote_string"; value: string };
+
+/** ALTER TABLE t CONVERT TO {CHARACTER SET | CHARSET} x [COLLATE y]. `charset` is a plain name, or DEFAULT. */
+export type AlterConvertCharset = {
+  type: 'alter';
+  action: 'convert';
+  resource: 'charset';
+  keyword: 'charset';
+  charset: string;
+  collate?: string;
+};
+
 export type AlterTableOption = 
   | { type: 'alter'; resource: 'engine'; keyword: 'engine'; symbol: '=' | null; engine: string }
   | { type: 'alter'; resource: 'auto_increment'; keyword: 'auto_increment'; symbol: '=' | null; auto_increment: number }
@@ -709,12 +839,13 @@ export type AlterTableOption =
   | { type: 'alter'; resource: 'engine_attribute'; keyword: 'engine_attribute'; symbol: '=' | null; engine_attribute: string }
   | { type: 'alter'; resource: 'secondary_engine_attribute'; keyword: 'secondary_engine_attribute'; symbol: '=' | null; secondary_engine_attribute: string }
   | { type: 'alter'; resource: 'row_format'; keyword: 'row_format'; symbol: '=' | null; row_format: string }
-  | { type: 'alter'; resource: 'charset'; keyword: 'charset'; symbol: '=' | null; charset: DefaultValue }
-  | { type: 'alter'; resource: 'character set'; keyword: 'character set'; symbol: '=' | null; 'character set': DefaultValue }
-  | { type: 'alter'; resource: 'default charset'; keyword: 'default charset'; symbol: '=' | null; 'default charset': DefaultValue }
-  | { type: 'alter'; resource: 'default character set'; keyword: 'default character set'; symbol: '=' | null; 'default character set': DefaultValue }
-  | { type: 'alter'; resource: 'collate'; keyword: 'collate'; symbol: '=' | null; collate: DefaultValue }
-  | { type: 'alter'; resource: 'default collate'; keyword: 'default collate'; symbol: '=' | null; 'default collate': DefaultValue };
+  | { type: 'alter'; resource: 'charset'; keyword: 'charset'; symbol: '=' | null; charset: AlterCharsetValue }
+  | { type: 'alter'; resource: 'character set'; keyword: 'character set'; symbol: '=' | null; 'character set': AlterCharsetValue }
+  | { type: 'alter'; resource: 'default charset'; keyword: 'default charset'; symbol: '=' | null; 'default charset': AlterCharsetValue }
+  | { type: 'alter'; resource: 'default character set'; keyword: 'default character set'; symbol: '=' | null; 'default character set': AlterCharsetValue }
+  | { type: 'alter'; resource: 'collate'; keyword: 'collate'; symbol: '=' | null; collate: AlterCharsetValue }
+  | { type: 'alter'; resource: 'default collate'; keyword: 'default collate'; symbol: '=' | null; 'default collate': AlterCharsetValue }
+  | AlterConvertCharset;
 
 export interface Use {
   type: "use";
@@ -754,8 +885,7 @@ export type MysqlType =
   | "JSON"
   | "ENUM" | "SET"
   | "GEOMETRY" | "POINT" | "LINESTRING" | "POLYGON"
-  | "MULTIPOINT" | "MULTILINESTRING" | "MULTIPOLYGON" | "GEOMETRYCOLLECTION"
-  | "VECTOR";
+  | "MULTIPOINT" | "MULTILINESTRING" | "MULTIPOLYGON" | "GEOMETRYCOLLECTION";
 
 export type ConvertDataType = {
   type: "datatype";
@@ -801,6 +931,8 @@ export type ColumnConstraint = {
 export type ColumnDefinitionOptList = {
   nullable?: ColumnConstraint["nullable"];
   default_val?: ColumnConstraint["default_val"];
+  /** Column-level ON UPDATE, valid only in a column definition. */
+  on_update?: OnUpdateCurrentTimestamp;
   auto_increment?: "auto_increment";
   unique?: "unique" | "unique key";
   primary_key?: "key" | "primary key";
@@ -809,7 +941,7 @@ export type ColumnDefinitionOptList = {
   column_format?: { type: string; value: string };
   storage?: { type: string; value: string };
   reference_definition?: ReferenceDefinition;
-  character_set?: { type: "CHARACTER SET"; value: DefaultValue; symbol: "=" | null };
+  character_set?: { type: "CHARACTER SET"; value: DefaultValue; symbol: null };
   check?: {
     constraint_type: 'check';
     keyword: 'constraint' | null;
@@ -836,7 +968,13 @@ export type ReferenceDefinition = {
 
 export type OnReference = {
   type: 'on update' | 'on delete';
-  value: OriginValue | Function;
+  value: ReferenceOptionValue;
+};
+
+/** FK action, lowercased. The grammar accepts only these five values. */
+export type ReferenceOptionValue = {
+  type: 'origin';
+  value: 'cascade' | 'restrict' | 'set null' | 'no action' | 'set default';
 };
 
 export type CreateColumnDefinition = {
@@ -858,25 +996,42 @@ export type IndexOption = {
   keyword: "using";
   type: "btree" | "hash";
 } | {
-  type: "with parser";
-  expr: string;
-} | {
   type: "visible" | "invisible";
   expr: string;
 } | KeywordComment;
 
 export type CreateIndexDefinition = {
   index: string | null;
-  definition: ColumnRef[];
+  definition: IndexKeyPart[];
   keyword: "index" | "key";
   index_type: IndexType | null;
   resource: "index";
-  index_options: IndexOption[] | null;
+  index_options: (IndexOption | FulltextSpatialIndexOption)[] | null;
 };
+
+/**
+ * Index options allowed on FULLTEXT and SPATIAL definitions. MySQL 8.4 rejects
+ * USING (index_type) on these, so the `using` member of IndexOption is excluded.
+ */
+export type FulltextSpatialIndexOption =
+  | {
+      type: "key_block_size";
+      symbol?: "=" | null;
+      expr: NumberValue;
+    }
+  | {
+      type: "with parser";
+      expr: string;
+    }
+  | {
+      type: "visible" | "invisible";
+      expr: string;
+    }
+  | KeywordComment;
 
 export type CreateFulltextSpatialIndexDefinition = {
   index?: string | null;
-  definition: ColumnRef[];
+  definition: IndexKeyPart[];
   keyword?:
     | "fulltext"
     | "spatial"
@@ -884,7 +1039,7 @@ export type CreateFulltextSpatialIndexDefinition = {
     | "spatial key"
     | "fulltext index"
     | "spatial index";
-  index_options?: IndexOption[] | null;
+  index_options?: FulltextSpatialIndexOption[] | null;
   resource: "index";
 };
 
@@ -892,7 +1047,7 @@ export type ConstraintName = { keyword: "constraint"; constraint: string };
 
 export type CreateConstraintPrimary = {
   constraint?: ConstraintName["constraint"] | null;
-  definition: ColumnRef[];
+  definition: IndexKeyPart[];
   constraint_type: "primary key";
   keyword?: ConstraintName["keyword"] | null;
   index_type?: IndexType | null;
@@ -902,7 +1057,7 @@ export type CreateConstraintPrimary = {
 
 export type CreateConstraintUnique = {
   constraint?: ConstraintName["constraint"] | null;
-  definition: ColumnRef[];
+  definition: IndexKeyPart[];
   constraint_type: "unique key" | "unique" | "unique index";
   keyword?: ConstraintName["keyword"] | null;
   index_type?: IndexType | null;
@@ -995,9 +1150,9 @@ export interface CreateIndex {
   index: string;
   on_kw?: "on" | null;
   table?: { db: string | null; table: string }[] | { db: string | null, table: string };
-  index_columns?: (ColumnRefItem | (Function & { order_by?: SortDirection | null }))[] | null;
+  index_columns?: IndexKeyPart[] | null;
   index_type?: "unique" | "fulltext" | "spatial" | null;
-  index_options?: IndexOption[] | null;
+  index_options?: (IndexOption | FulltextSpatialIndexOption)[] | null;
   algorithm_option?: {
     type: "alter";
     keyword: "algorithm";
@@ -1037,7 +1192,7 @@ export interface CreateTrigger {
   time: string;
   events: TriggerEvent[];
   table: { db: string | null; table: string };
-  for_each: { keyword: string; args: string };
+  for_each: { keyword: "for each"; args: "row" };
   order: {
     keyword: 'FOLLOWS' | 'PRECEDES';
     trigger: string;
@@ -1046,6 +1201,39 @@ export interface CreateTrigger {
   if_not_exists: string | null;
   loc?: LocationRange;
 }
+
+/** ALTER USER ... (MySQL 8.4). Same tail as CreateUser, with REPLACE and RETAIN CURRENT PASSWORD on the BY clause. */
+export interface AlterUser {
+  type: "alter";
+  keyword: "user";
+  if_exists?: "if exists" | null;
+  user: AlterUserAuthOption[];
+  default_role?: CreateUser["default_role"];
+  require?: RequireOption | null;
+  resource_options?: ResourceOption | null;
+  password_options?: PasswordOption[] | null;
+  lock_option?: { type: "origin"; value: "lock" | "unlock"; prefix: "account" } | null;
+  comment?: KeywordComment | null;
+  attribute?: StringValue & { prefix?: string } | null;
+  loc?: LocationRange;
+}
+
+export type AlterUserAuthOption = {
+  user: {
+    name: StringValue;
+    host: StringValue;
+  };
+  auth_option?: AlterUserAuth | null;
+};
+
+export type AlterUserAuth = {
+  keyword: string;
+  auth_plugin?: string | null;
+  value: (StringValue | OriginValue) & { prefix?: string };
+  /** The old password from `BY 'new' REPLACE 'old'`. */
+  replace?: StringValue | null;
+  retain_current_password?: { type: "origin"; value: "retain current password" } | null;
+};
 
 export interface CreateUser {
   type: "create";
@@ -1087,9 +1275,23 @@ export type UserAuthOption = {
   } | null;
 };
 
+/** A CIPHER, ISSUER or SUBJECT string inside a REQUIRE list. */
+export type RequireTlsString = StringValue & { prefix: 'cipher' | 'issuer' | 'subject' };
+
+/**
+ * A left-nested chain of RequireTlsString items joined by AND. AND is optional in the
+ * source SQL; the parser always emits operator "AND".
+ */
+export type RequireTlsList =
+  | RequireTlsString
+  | { type: 'binary_expr'; operator: 'AND'; left: RequireTlsList; right: RequireTlsString; parentheses?: boolean };
+
+/** REQUIRE NONE, REQUIRE SSL or REQUIRE X509. These stand alone and cannot be combined. */
+export type RequireTlsOrigin = { type: 'origin'; value: 'NONE' | 'SSL' | 'X509' };
+
 export type RequireOption = {
   keyword: 'require';
-  value: ((StringValue | OriginValue) & { prefix?: string }) | Binary;
+  value: RequireTlsOrigin | RequireTlsList;
 };
 
 export type ResourceOption = {
@@ -1103,7 +1305,8 @@ export type ResourceOption = {
 
 export type PasswordOption = {
   keyword: 'password expire' | 'password history' | 'password reuse interval' | 'password reuse' | 'password require current' | 'failed_login_attempts' | 'password_lock_time';
-  value: OriginValue | NumberValue | Interval;
+  /** null for the bare `PASSWORD EXPIRE` form, which has no interval, DEFAULT or NEVER. */
+  value: OriginValue | NumberValue | Interval | null;
 };
 
 export type TableOption =
@@ -1124,8 +1327,13 @@ export type TableOption =
   | { keyword: 'engine_attribute'; symbol?: '=' | null; value: string }
   | { keyword: 'secondary_engine_attribute'; symbol?: '=' | null; value: string }
   | { keyword: 'row_format'; symbol?: '=' | null; value: string }
-  | { keyword: 'charset' | 'character set' | 'default charset' | 'default character set'; symbol?: '=' | null; value: DefaultValue }
-  | { keyword: 'collate' | 'default collate'; symbol?: '=' | null; value: DefaultValue };
+  | { keyword: 'charset' | 'character set' | 'default charset' | 'default character set'; symbol?: '=' | null; value: TableCharsetValue }
+  | { keyword: 'collate' | 'default collate'; symbol?: '=' | null; value: TableCharsetValue };
+
+/** A charset or collation value in CREATE TABLE options: a bare name (DEFAULT or a name), or a quoted name. */
+export type TableCharsetValue =
+  | DefaultValue
+  | { type: "single_quote_string" | "double_quote_string" | "backticks_quote_string"; value: string };
 
 export interface DropTable {
   type: "drop";
@@ -1178,7 +1386,7 @@ export type Drop = DropTable | DropDatabase | DropView | DropIndex | DropTrigger
 
 export interface ShowLogs {
   type: "show";
-  keyword: "binary" | "master";
+  keyword: "binary";
   suffix: "logs";
   loc?: LocationRange;
 }
@@ -1215,7 +1423,7 @@ export interface ShowVariables {
 
 export interface ShowSimple {
   type: "show";
-  keyword: "triggers" | "status" | "processlist" | "profiles";
+  keyword: "triggers" | "status" | "processlist" | "profiles" | "replicas";
   loc?: LocationRange;
 }
 
@@ -1248,8 +1456,10 @@ export interface ShowBinlogEvents {
   type: "show";
   keyword: "binlog";
   suffix: "events";
-  in: { op: "IN" | "NOT IN"; right: ExpressionValue } | null;
-  from: From[] | null;
+  /** `IN 'log_name'`. MySQL 8.4 has no `NOT IN` form. */
+  in: { op: "IN"; right: ExpressionValue } | null;
+  /** `FROM pos`, a literal log position. */
+  from: NumberValue | { type: "bigint"; value: string } | null;
   limit: Limit | null;
   loc?: LocationRange;
 }
@@ -1397,6 +1607,20 @@ export interface SetNames {
   loc?: LocationRange;
 }
 
+/** `SET PASSWORD [FOR user] = 'x' [REPLACE 'y'] [RETAIN CURRENT PASSWORD]` or `SET PASSWORD [FOR user] TO RANDOM`. */
+export interface SetPassword {
+  type: "set";
+  keyword: "password";
+  user: { name: StringValue | OriginValue; host: StringValue | null } | null;
+  value: SetPasswordValue;
+  retain_current_password: { type: "origin"; value: "retain current password" } | null;
+  loc?: LocationRange;
+}
+
+export type SetPasswordValue =
+  | { type: "by"; value: StringValue; replace: StringValue | null }
+  | { type: "random"; value: null; replace: null };
+
 export interface Lock {
   type: "lock";
   keyword: "tables";
@@ -1419,6 +1643,15 @@ export interface Unlock {
   loc?: LocationRange;
 }
 
+/**
+ * A GRANT target. `name` is a quoted user or role name, or an origin value for
+ * the unquoted CURRENT_USER (no host) and CURRENT_USER() forms.
+ */
+export interface GrantUser {
+  name: StringValue | { type: "origin"; value: "current_user" | "current_user()" };
+  host: StringValue | null;
+}
+
 export interface Grant {
   type: "grant";
   keyword: "priv" | "proxy" | "role";
@@ -1432,15 +1665,9 @@ export interface Grant {
       prefix: string | null;
       name: string;
     }>;
-  } | {
-    name: StringValue;
-    host: StringValue | null;
-  };
+  } | GrantUser;
   to_from: "TO" | "FROM";
-  user_or_roles: Array<{
-    name: StringValue;
-    host: StringValue | null;
-  }>;
+  user_or_roles: GrantUser[];
   with?: OriginValue | null;
   loc?: LocationRange;
 }
@@ -1491,7 +1718,8 @@ export interface Rename {
 export interface Transaction {
   type: "transaction";
   expr: {
-    // START TRANSACTION, or the BEGIN / BEGIN WORK aliases (BEGIN has no keyword, BEGIN WORK has "WORK")
+    // START TRANSACTION (action "start", keyword "TRANSACTION"), or BEGIN / BEGIN WORK (action "begin").
+    // BEGIN has no keyword or modes. BEGIN WORK has keyword "WORK". MySQL rejects BEGIN TRANSACTION and BEGIN with a mode.
     action: OriginValue;
     keyword?: "TRANSACTION" | "WORK" | null;
     modes?: OriginValue[] | null;
@@ -1508,6 +1736,7 @@ export type AST =
   | Update
   | Delete
   | Alter
+  | AlterUser
   | Create
   | Drop
   | Show
@@ -1516,6 +1745,7 @@ export type AST =
   | Call
   | SetStatement
   | SetNames
+  | SetPassword
   | Lock
   | Unlock
   | Grant

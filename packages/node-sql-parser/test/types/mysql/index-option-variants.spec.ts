@@ -1,3 +1,4 @@
+import assert from 'node:assert';
 import { test } from 'node:test';
 import { assertType } from './assert-type';
 import { Parser } from './parser-loader.mjs';
@@ -26,7 +27,7 @@ test('IndexOption - USING HASH variant', () => {
 test('IndexOption - WITH PARSER variant (FULLTEXT only)', () => {
   const ast = parser.astify('CREATE FULLTEXT INDEX idx1 ON articles (content) WITH PARSER ngram');
   assertType(isCreateIndex, ast);
-  assertType(isIndexOption, ast.index_options[0]);
+  assert.strictEqual(ast.index_options[0].type, 'with parser');
 });
 
 test('IndexOption - VISIBLE variant', () => {

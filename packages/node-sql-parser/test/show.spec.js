@@ -10,10 +10,8 @@ describe('SHOW COMMAND', () => {
   }
 
   it('should parse show logs', () => {
-    ['BINARY', 'MASTER'].forEach(type => {
-      const sql = `SHOW ${type} LOGS`
-      expect(getParsedSql(sql)).to.be.equal(sql)
-    })
+    const sql = 'SHOW BINARY LOGS'
+    expect(getParsedSql(sql)).to.be.equal(sql)
   })
 
   it('should parse binlog events', () => {
@@ -21,12 +19,12 @@ describe('SHOW COMMAND', () => {
     expect(getParsedSql(prefix)).to.be.equal(prefix)
     let sql = `${prefix} in 'abc'`
     expect(getParsedSql(sql)).to.be.equal(`${prefix} IN 'abc'`)
-    sql = `${prefix} in 'abc' from def`
-    expect(getParsedSql(sql)).to.be.equal(`${prefix} IN 'abc' FROM \`def\``)
-    sql = `${prefix} in 'abc' from def limit 0,10`
-    expect(getParsedSql(sql)).to.be.equal(`${prefix} IN 'abc' FROM \`def\` LIMIT 0, 10`)
-    sql = `${prefix} from def limit 0,10`
-    expect(getParsedSql(sql)).to.be.equal(`${prefix} FROM \`def\` LIMIT 0, 10`)
+    sql = `${prefix} in 'abc' from 4`
+    expect(getParsedSql(sql)).to.be.equal(`${prefix} IN 'abc' FROM 4`)
+    sql = `${prefix} in 'abc' from 4 limit 0,10`
+    expect(getParsedSql(sql)).to.be.equal(`${prefix} IN 'abc' FROM 4 LIMIT 0, 10`)
+    sql = `${prefix} from 4 limit 0,10`
+    expect(getParsedSql(sql)).to.be.equal(`${prefix} FROM 4 LIMIT 0, 10`)
   });
 
   ['CHARACTER SET', 'COLLATION'].forEach(type => {

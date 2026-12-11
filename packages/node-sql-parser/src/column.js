@@ -111,11 +111,17 @@ function generatedExpressionToSQL(generated) {
   return result.filter(hasVal).join(' ')
 }
 
+function onUpdateToSQL(onUpdate) {
+  const { keyword, parentheses, expr } = onUpdate
+  const args = parentheses ? `(${expr ? exprToSQL(expr) : ''})` : ''
+  return `ON UPDATE ${toUpper(keyword)}${args}`
+}
+
 function columnOption(definition) {
   const columnOpt = []
   const {
     nullable, character_set: characterSet, check, comment, constraint, collate, storage, using,
-    default_val: defaultOpt, generated,
+    default_val: defaultOpt, generated, on_update: onUpdate,
     auto_increment: autoIncrement,
     unique: uniqueKey,
     primary_key: primaryKey,
@@ -135,6 +141,7 @@ function columnOption(definition) {
   columnOpt.push(constraintDefinitionToSQL(check))
   columnOpt.push(generatedExpressionToSQL(generated))
   if (generated) columnOpt.push(nullSQL)
+  if (onUpdate) columnOpt.push(onUpdateToSQL(onUpdate))
   columnOpt.push(autoIncrementToSQL(autoIncrement), toUpper(primaryKey), toUpper(uniqueKey), literalToSQL(generateByDefault), commentToSQL(comment), toUpper(visibility))
   columnOpt.push(...commonTypeValue(characterSet))
   if (database.toLowerCase() !== 'sqlite') columnOpt.push(exprToSQL(collate))
@@ -146,7 +153,12 @@ function columnOption(definition) {
 }
 
 function columnOrderToSQL(columnOrder) {
-  const { order_by, column, collate, nulls, opclass } = columnOrder
+  const { order_by, column, collate, nulls, opclass, suffix } = columnOrder
+  // MySQL index key prefix, e.g. `col(10)`, is printed with no space before the parenthesis.
+  if (typeof column === 'string' && typeof suffix === 'string') {
+    const prefixed = [`${identifierToSql(column)}${suffix}`, toUpper(order_by)]
+    return prefixed.filter(hasVal).join(' ')
+  }
   const columnExpr = typeof column === 'string' ? { type: 'column_ref', table: columnOrder.table, column } : ({ ...columnOrder, order_by: null })
   columnExpr.collate = null
   const result = [

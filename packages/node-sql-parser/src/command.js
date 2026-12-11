@@ -98,6 +98,26 @@ function useToSQL(stmt) {
   return `${action} ${database}`
 }
 
+function grantUserOrRoleToSQL(stmt) {
+  const { name, host } = stmt
+  const result = [literalToSQL(name)]
+  if (host) result.push('@', literalToSQL(host))
+  return result.join('')
+}
+
+function setPasswordToSQL(stmt) {
+  const { type, user, value, retain_current_password: retain } = stmt
+  const sql = [toUpper(type), 'PASSWORD']
+  if (user) sql.push('FOR', grantUserOrRoleToSQL(user))
+  if (value.type === 'random') sql.push('TO RANDOM')
+  else {
+    sql.push('=', literalToSQL(value.value))
+    if (value.replace) sql.push('REPLACE', literalToSQL(value.replace))
+  }
+  if (retain) sql.push(toUpper(retain.value))
+  return sql.join(' ')
+}
+
 function setVarToSQL(stmt) {
   const { type, expr, keyword, charset, collate, modes, scope } = stmt
   const action = toUpper(type)
@@ -108,6 +128,7 @@ function setVarToSQL(stmt) {
   if (keyword === 'transaction') {
     return [action, scope && toUpper(scope), 'TRANSACTION', modes.map(literalToSQL).join(', ')].filter(hasVal).join(' ')
   }
+  if (keyword === 'password') return setPasswordToSQL(stmt)
   const setItems = expr.map(exprToSQL).join(', ')
   return [action, toUpper(keyword), setItems].filter(hasVal).join(' ')
 }
@@ -234,13 +255,6 @@ function ifToSQL(stmt) {
   if (elseExpr) result.push('ELSE', `${astToSQL(elseExpr.ast || elseExpr)}${semicolons[1]}`)
   result.push(literalToSQL(suffix))
   return result.filter(hasVal).join(' ')
-}
-
-function grantUserOrRoleToSQL(stmt) {
-  const { name, host } = stmt
-  const result = [literalToSQL(name)]
-  if (host) result.push('@', literalToSQL(host))
-  return result.join('')
 }
 
 function grantAndRevokeToSQL(stmt) {

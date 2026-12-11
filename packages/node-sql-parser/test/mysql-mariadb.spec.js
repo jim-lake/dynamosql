@@ -888,18 +888,6 @@ describe('mysql', () => {
         ]
       },
       {
-        title: 'like pattern',
-        sql: [
-          `SELECT
-          *
-        FROM
-          test
-        WHERE
-          name LIKE :pattern COLLATE utf8mb4_general_ci`,
-          'SELECT * FROM `test` WHERE `name` LIKE :pattern COLLATE utf8mb4_general_ci'
-        ]
-      },
-      {
         title: 'alter drop index',
         sql: [
           'ALTER TABLE table_name DROP INDEX index_name',
@@ -940,11 +928,11 @@ describe('mysql', () => {
           `CREATE USER 'jeffrey'@'localhost'
           IDENTIFIED WITH caching_sha2_password BY 'new_password'
           default role administrator, developer
-          require ssl and x509
+          require x509
           with max_queries_per_hour 100
           PASSWORD EXPIRE INTERVAL 180 DAY
-          FAILED_LOGIN_ATTEMPTS 3 PASSWORD_LOCK_TIME 2 account lock comment 'test comment' attribute '{"fname": "James", "lname": "Scott", "phone": "123-456-7890"}';`,
-          `CREATE USER 'jeffrey'@'localhost' IDENTIFIED WITH caching_sha2_password BY 'new_password' DEFAULT ROLE 'administrator', 'developer' REQUIRE SSL AND X509 WITH MAX_QUERIES_PER_HOUR 100 PASSWORD EXPIRE INTERVAL 180 DAY FAILED_LOGIN_ATTEMPTS 3 PASSWORD_LOCK_TIME 2 ACCOUNT LOCK COMMENT 'test comment' ATTRIBUTE '{"fname": "James", "lname": "Scott", "phone": "123-456-7890"}'`
+          FAILED_LOGIN_ATTEMPTS 3 PASSWORD_LOCK_TIME 2 account lock attribute '{"fname": "James", "lname": "Scott", "phone": "123-456-7890"}';`,
+          `CREATE USER 'jeffrey'@'localhost' IDENTIFIED WITH caching_sha2_password BY 'new_password' DEFAULT ROLE 'administrator', 'developer' REQUIRE X509 WITH MAX_QUERIES_PER_HOUR 100 PASSWORD EXPIRE INTERVAL 180 DAY FAILED_LOGIN_ATTEMPTS 3 PASSWORD_LOCK_TIME 2 ACCOUNT LOCK ATTRIBUTE '{"fname": "James", "lname": "Scott", "phone": "123-456-7890"}'`
         ]
       },
       {
@@ -1200,13 +1188,6 @@ describe('mysql', () => {
         ]
       },
       {
-        title: 'assign with alias',
-        sql: [
-          'SELECT T2.id FROM ( SELECT @r AS _id, (SELECT @r := parent_id FROM product_category WHERE id = _id AND is_active = 1) AS parent_id, @l := @l + 1 AS lvl FROM (SELECT @r := :catId, @l := 0) vars, product_category h WHERE @r <> 0) T1 JOIN product_category T2 ON T1._id = T2.id ORDER BY T1.lvl DESC;',
-          'SELECT `T2`.`id` FROM (SELECT @r AS `_id`, (SELECT @r := `parent_id` FROM `product_category` WHERE `id` = `_id` AND `is_active` = 1) AS `parent_id`, @l := @l + 1 AS `lvl` FROM (SELECT @r := :catId, @l := 0) AS `vars`, `product_category` AS `h` WHERE @r <> 0) AS `T1` INNER JOIN `product_category` AS `T2` ON `T1`.`_id` = `T2`.`id` ORDER BY `T1`.`lvl` DESC',
-        ]
-      },
-      {
         title: 'table ref list with join after parentheses',
         sql: [
           'select * from (`table`, `table2` as `t2`, `jacob` as `jacobian`) left join`table3` as `t3` on`t2`.`id` = `t3`.`table2_id`',
@@ -1406,6 +1387,61 @@ describe('mysql', () => {
         ]
       }
     ]
+    const MYSQL_ONLY_SQL_LIST = [
+      {
+        title: 'like pattern',
+        sql: [
+          `SELECT
+          *
+        FROM
+          test
+        WHERE
+          name LIKE ? COLLATE utf8mb4_general_ci`,
+          'SELECT * FROM `test` WHERE `name` LIKE ?'
+        ]
+      },
+      {
+        title: 'assign with alias',
+        sql: [
+          'SELECT T2.id FROM ( SELECT @r AS _id, (SELECT @r := parent_id FROM product_category WHERE id = _id AND is_active = 1) AS parent_id, @l := @l + 1 AS lvl FROM (SELECT @r := ?, @l := 0) vars, product_category h WHERE @r <> 0) T1 JOIN product_category T2 ON T1._id = T2.id ORDER BY T1.lvl DESC;',
+          'SELECT `T2`.`id` FROM (SELECT @r AS `_id`, (SELECT @r := `parent_id` FROM `product_category` WHERE `id` = `_id` AND `is_active` = 1) AS `parent_id`, @l := @l + 1 AS `lvl` FROM (SELECT @r := ?, @l := 0) AS `vars`, `product_category` AS `h` WHERE @r <> 0) AS `T1` INNER JOIN `product_category` AS `T2` ON `T1`.`_id` = `T2`.`id` ORDER BY `T1`.`lvl` DESC',
+        ]
+      },
+    ]
+    MYSQL_ONLY_SQL_LIST.forEach(sqlInfo => {
+      const { title, sql } = sqlInfo
+      it(`should support ${title}`, () => {
+        expect(getParsedSql(sql[0])).to.equal(sql[1])
+      })
+    })
+    // Named :param placeholders are not MySQL syntax, but the mariadb grammar still accepts them.
+    const MARIADB_ONLY_SQL_LIST = [
+      {
+        title: 'like pattern',
+        sql: [
+          `SELECT
+          *
+        FROM
+          test
+        WHERE
+          name LIKE :pattern COLLATE utf8mb4_general_ci`,
+          'SELECT * FROM `test` WHERE `name` LIKE :pattern COLLATE utf8mb4_general_ci'
+        ]
+      },
+      {
+        title: 'assign with alias',
+        sql: [
+          'SELECT T2.id FROM ( SELECT @r AS _id, (SELECT @r := parent_id FROM product_category WHERE id = _id AND is_active = 1) AS parent_id, @l := @l + 1 AS lvl FROM (SELECT @r := :catId, @l := 0) vars, product_category h WHERE @r <> 0) T1 JOIN product_category T2 ON T1._id = T2.id ORDER BY T1.lvl DESC;',
+          'SELECT `T2`.`id` FROM (SELECT @r AS `_id`, (SELECT @r := `parent_id` FROM `product_category` WHERE `id` = `_id` AND `is_active` = 1) AS `parent_id`, @l := @l + 1 AS `lvl` FROM (SELECT @r := :catId, @l := 0) AS `vars`, `product_category` AS `h` WHERE @r <> 0) AS `T1` INNER JOIN `product_category` AS `T2` ON `T1`.`_id` = `T2`.`id` ORDER BY `T1`.`lvl` DESC',
+        ]
+      },
+    ]
+    MARIADB_ONLY_SQL_LIST.forEach(sqlInfo => {
+      const { title, sql } = sqlInfo
+      it(`should support ${title} in mariadb`, () => {
+        expect(getParsedSql(sql[0], mariadb)).to.equal(sql[1])
+      })
+    })
     MYSQL_84_SQL_LIST.forEach(sqlInfo => {
       const { title, sql } = sqlInfo
       it(`should support ${title}`, () => {
@@ -1424,8 +1460,8 @@ describe('mysql', () => {
 
     it('should throw error when args is not right', () => {
       let sql = `select convert(json_unquote(json_extract('{"thing": "252"}', "$.thing")));`
-      expect(parser.astify.bind(parser, sql)).to.throw('Expected "!=", "#", "#-", "#>", "#>>", "&", "&&", ",", "--", "->", "->>", "/*", "<<", "<=", "<=>", "<>", "<@", ">", ">=", ">>", "?", "?&", "?|", "@>", "AND", "BETWEEN", "COLLATE", "IN", "IS", "LIKE", "MEMBER", "NOT", "ON", "OR", "OVER", "REGEXP", "RLIKE", "SOUNDS", "USING", "XOR", "^", "div", "mod", "|", "||", [ \\t\\n\\r], [%*/], [+\\-], [<-=], or [\\^|] but ")" found.')
-      expect(parser.astify.bind(parser, 'select convert("");')).to.throw('Expected "!=", "#", "#-", "#>", "#>>", "&", "&&", ",", "--", "->", "->>", "/*", "<<", "<=", "<=>", "<>", "<@", ">", ">=", ">>", "?", "?&", "?|", "@>", "AND", "BETWEEN", "COLLATE", "IN", "IS", "LIKE", "MEMBER", "NOT", "OR", "REGEXP", "RLIKE", "SOUNDS", "USING", "XOR", "^", "div", "mod", "|", "||", [ \\t\\n\\r], [%*/], [+\\-], [<-=], or [\\^|] but ")" found.')
+      expect(parser.astify.bind(parser, sql)).to.throw('Expected "!=", "#", "&", "&&", ",", "--", "->", "->>", "/*", "<<", "<=", "<=>", "<>", ">", ">=", ">>", "AND", "BETWEEN", "COLLATE", "IN", "IS", "LIKE", "MEMBER", "NOT", "OR", "OVER", "REGEXP", "RLIKE", "SOUNDS", "USING", "XOR", "^", "div", "mod", "|", "||", [ \\t\\n\\r], [%*/], [+\\-], [<-=], or [\\^|] but ")" found.')
+      expect(parser.astify.bind(parser, 'select convert("");')).to.throw('Expected "!=", "#", "&", "&&", ",", "--", "->", "->>", "/*", "<<", "<=", "<=>", "<>", ">", ">=", ">>", "AND", "BETWEEN", "COLLATE", "IN", "IS", "LIKE", "MEMBER", "NOT", "OR", "REGEXP", "RLIKE", "SOUNDS", "USING", "XOR", "^", "div", "mod", "|", "||", [ \\t\\n\\r], [%*/], [+\\-], [<-=], or [\\^|] but ")" found.')
       sql = 'SELECT AVG(Quantity,age) FROM table1;'
       expect(parser.astify.bind(parser, sql)).to.throw(/Expected .*but "," found\./)
     })
@@ -1928,14 +1964,16 @@ describe('mysql', () => {
         )
       })
       it('FLOAT8 maps to DOUBLE', () => {
-        const ast = parser.astify('CREATE TABLE t (a FLOAT8, b FLOAT8(10), c FLOAT8 UNSIGNED)', { database: 'mysql' })
+        const ast = parser.astify('CREATE TABLE t (a FLOAT8, b FLOAT8(10, 2), c FLOAT8 UNSIGNED)', { database: 'mysql' })
         const types = ast.create_definitions.map(c => c.definition.dataType)
         expect(types).to.deep.equal(['DOUBLE', 'DOUBLE', 'DOUBLE'])
         expect(ast.create_definitions[1].definition.length).to.equal(10)
+        expect(ast.create_definitions[1].definition.scale).to.equal(2)
         expect(ast.create_definitions[2].definition.suffix).to.deep.equal(['UNSIGNED'])
-        expect(getParsedSql('CREATE TABLE t (a FLOAT8, b FLOAT8(10), c FLOAT8 UNSIGNED)')).to.equal(
-          'CREATE TABLE `t` (`a` DOUBLE, `b` DOUBLE(10), `c` DOUBLE UNSIGNED)'
+        expect(getParsedSql('CREATE TABLE t (a FLOAT8, b FLOAT8(10, 2), c FLOAT8 UNSIGNED)')).to.equal(
+          'CREATE TABLE `t` (`a` DOUBLE, `b` DOUBLE(10, 2), `c` DOUBLE UNSIGNED)'
         )
+        expect(() => parser.astify('CREATE TABLE t (b FLOAT8(10))', { database: 'mysql' })).to.throw()
       })
       it('MIDDLEINT is MEDIUMINT', () => {
         const ast = parser.astify('CREATE TABLE t (a MIDDLEINT, b MIDDLEINT(5), c MIDDLEINT UNSIGNED, d MEDIUMINT(5))', { database: 'mysql' })

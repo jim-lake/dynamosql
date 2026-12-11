@@ -1,5 +1,5 @@
 import { columnDefinitionToSQL, columnRefToSQL, columnsToSQL } from './column'
-import { createDefinitionToSQL } from './create'
+import { createDefinitionToSQL, createUserToSQL } from './create'
 import { indexTypeAndOptionToSQL } from './index-definition'
 import { tablesToSQL, tableToSQL } from './tables'
 import { exprToSQL } from './expr'
@@ -14,6 +14,11 @@ function alterExprPartition(action, expr) {
     default:
       return columnsToSQL(expr)
   }
+}
+// A charset or collation value is a bare name (`default` node, or a plain string from CONVERT),
+// or a quoted name (`'x'`, `"x"`, `` `x` ``), which the grammar returns as a quote node.
+function charsetValueText(value) {
+  return value && typeof value === 'object' ? value.value : value
 }
 function alterExprToSQL(expr) {
   if (!expr) return ''
@@ -49,7 +54,11 @@ function alterExprToSQL(expr) {
       name = expr[resource]
       break
     case 'charset':
-      return ['CONVERT TO CHARACTER SET', identifierToSql(expr.charset)].join(' ')
+      if (action !== 'convert') {
+        name = [symbol, charsetValueText(expr.charset)].filter(val => val !== null).join(' ')
+        break
+      }
+      return ['CONVERT TO CHARACTER SET', expr.charset === 'DEFAULT' ? 'DEFAULT' : identifierToSql(expr.charset), ...(expr.collate ? ['COLLATE', identifierToSql(expr.collate)] : [])].join(' ')
     case 'keys':
       return [toUpper(action), 'KEYS'].join(' ')
     case 'order':
@@ -72,6 +81,10 @@ function alterExprToSQL(expr) {
       name = [symbol, toUpper(expr[resource])].filter(hasVal).join(' ')
       break
     case 'constraint':
+      if (action === 'alter') {
+        // ALTER {CHECK | CONSTRAINT} name [NOT] ENFORCED
+        return ['ALTER', toUpper(keyword), identifierToSql(expr.constraint), toUpper(expr.enforced)].filter(hasVal).join(' ')
+      }
       name = identifierToSql(expr[resource])
       dataType = [createDefinitionToSQL(createDefinition)]
       break
@@ -82,7 +95,7 @@ function alterExprToSQL(expr) {
       name = identifierToSql(expr[resource])
       break
     default:
-      name = [symbol, expr[resource]].filter(val => val !== null).join(' ')
+      name = [symbol, charsetValueText(expr[resource])].filter(val => val !== null).join(' ')
       break
   }
   const alterArray = [
@@ -199,6 +212,8 @@ function alterToSQL(stmt) {
       return alterFunctionToSQL(stmt)
     case 'view':
       return alterViewToSQL(stmt)
+    case 'user':
+      return createUserToSQL(stmt)
   }
 }
 

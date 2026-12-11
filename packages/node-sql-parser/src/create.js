@@ -386,27 +386,36 @@ function createAggregateToSQL(stmt) {
   sql.push(`${functionName}(${argsSQL})`, `(${options.map(aggregateOptionToSQL).join(', ')})`)
   return sql.filter(hasVal).join(' ')
 }
+function retainCurrentPasswordToSQL() {
+  return 'RETAIN CURRENT PASSWORD'
+}
+function userAuthOptionToSQL(auth) {
+  const result = [toUpper(auth.keyword), auth.auth_plugin, literalToSQL(auth.value)]
+  if (auth.replace) result.push('REPLACE', literalToSQL(auth.replace))
+  if (auth.retain_current_password) result.push(retainCurrentPasswordToSQL(auth.retain_current_password))
+  return result.filter(hasVal).join(' ')
+}
 function createUserToSQL(stmt) {
   const {
-    attribute, comment, default_role: defaultRole, if_not_exists: ifNotExists, keyword, lock_option: lockOption,
+    attribute, comment, default_role: defaultRole, if_exists: ifExists, if_not_exists: ifNotExists, keyword, lock_option: lockOption,
     password_options: passwordOptions, require: requireOption, resource_options: resourceOptions, type, user,
   } = stmt
   const userAuthOptions = user.map(userAuthOption => {
     const { user: userInfo, auth_option } = userAuthOption
     const result = [grantUserOrRoleToSQL(userInfo)]
-    if (auth_option) result.push(toUpper(auth_option.keyword), auth_option.auth_plugin, literalToSQL(auth_option.value))
+    if (auth_option) result.push(userAuthOptionToSQL(auth_option))
     return result.filter(hasVal).join(' ')
   }).join(', ')
   const sql = [
     toUpper(type),
     toUpper(keyword),
-    toUpper(ifNotExists),
+    toUpper(ifNotExists || ifExists),
     userAuthOptions,
   ]
   if (defaultRole) sql.push(toUpper(defaultRole.keyword), defaultRole.value.map(grantUserOrRoleToSQL).join(', '))
   sql.push(commonOptionConnector(requireOption && requireOption.keyword, exprToSQL, requireOption && requireOption.value))
   if (resourceOptions) sql.push(toUpper(resourceOptions.keyword), resourceOptions.value.map(resourceOption => exprToSQL(resourceOption)).join(' '))
-  if (passwordOptions) passwordOptions.forEach(passwordOption => sql.push(commonOptionConnector(passwordOption.keyword, exprToSQL, passwordOption.value)))
+  if (passwordOptions) passwordOptions.forEach(passwordOption => sql.push(passwordOption.value ? commonOptionConnector(passwordOption.keyword, exprToSQL, passwordOption.value) : toUpper(passwordOption.keyword)))
   sql.push(literalToSQL(lockOption), commentToSQL(comment), literalToSQL(attribute))
   return sql.filter(hasVal).join(' ')
 }
@@ -460,4 +469,5 @@ function createToSQL(stmt) {
 export {
   createToSQL,
   createDefinitionToSQL,
+  createUserToSQL,
 }

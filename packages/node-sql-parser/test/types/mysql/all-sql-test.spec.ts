@@ -7,7 +7,7 @@ import { Parser } from './parser-loader.mjs';
 import {
   isSelect, isInsert_Replace, isUpdate, isDelete, isCreate, isDrop, isAlter, isTruncate,
   isRename, isGrant, isDesc, isShow, isUse, isSetStatement, isSetNames, isLock, isUnlock, isCall, isLoadData, isExplain,
-  isTransaction
+  isTransaction, isAlterUser, isSetPassword
 } from './types.guard';
 
 const parser = new Parser();
@@ -63,7 +63,11 @@ test('create.sql statements', () => {
   for (const sql of statements) {
     const ast = astify(sql);
     const checkAst = Array.isArray(ast) ? ast[0] : ast;
-    assertType(isCreate, checkAst, `isCreate: ${sql}`);
+    if (checkAst.type === 'alter') {
+      assertType(isAlterUser, checkAst, `isAlterUser: ${sql}`);
+    } else {
+      assertType(isCreate, checkAst, `isCreate: ${sql}`);
+    }
   }
 });
 
@@ -231,7 +235,11 @@ test('set.sql statements', () => {
   const statements = readSqlFile('set.sql');
   for (const sql of statements) {
     const ast = astify(sql);
-    assertType(isSetStatement, ast, `isSetStatement: ${sql}`);
+    if (ast.keyword === 'password') {
+      assertType(isSetPassword, ast, `isSetPassword: ${sql}`);
+    } else {
+      assertType(isSetStatement, ast, `isSetStatement: ${sql}`);
+    }
   }
 });
 

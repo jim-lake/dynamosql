@@ -71,9 +71,8 @@ describe('select', () => {
     expect(parser.sqlify(ast)).to.eql('SELECT `SOME_COLUMN` FROM `TABLE_NAME` WHERE `ID_COLUMN` = 0 FOR UPDATE');
   });
 
-  it('should support for update with wait', () => {
-    const ast = parser.astify('select SOME_COLUMN from TABLE_NAME where ID_COLUMN = 0 for update wait 1234');
-    expect(parser.sqlify(ast)).to.eql('SELECT `SOME_COLUMN` FROM `TABLE_NAME` WHERE `ID_COLUMN` = 0 FOR UPDATE WAIT 1234');
+  it('should reject for update with wait', () => {
+    expect(() => parser.astify('select SOME_COLUMN from TABLE_NAME where ID_COLUMN = 0 for update wait 1234')).to.throw();
   });
 
   it('should support for update with nowait', () => {
@@ -91,19 +90,16 @@ describe('select', () => {
     expect(parser.sqlify(ast)).to.eql('SELECT `SOME_COLUMN` FROM `TABLE_NAME` WHERE `ID_COLUMN` = 0 LOCK IN SHARE MODE');
   });
 
-  it('should support lock in share mode with wait', () => {
-    const ast = parser.astify('select SOME_COLUMN from TABLE_NAME where ID_COLUMN = 0 lock in share mode wait 1234');
-    expect(parser.sqlify(ast)).to.eql('SELECT `SOME_COLUMN` FROM `TABLE_NAME` WHERE `ID_COLUMN` = 0 LOCK IN SHARE MODE WAIT 1234');
+  it('should reject lock in share mode with wait', () => {
+    expect(() => parser.astify('select SOME_COLUMN from TABLE_NAME where ID_COLUMN = 0 lock in share mode wait 1234')).to.throw();
   });
 
-   it('should support lock in share mode witn nowait', () => {
-    const ast = parser.astify('select SOME_COLUMN from TABLE_NAME where ID_COLUMN = 0 lock in share mode nowait');
-    expect(parser.sqlify(ast)).to.eql('SELECT `SOME_COLUMN` FROM `TABLE_NAME` WHERE `ID_COLUMN` = 0 LOCK IN SHARE MODE NOWAIT');
+  it('should reject lock in share mode with nowait', () => {
+    expect(() => parser.astify('select SOME_COLUMN from TABLE_NAME where ID_COLUMN = 0 lock in share mode nowait')).to.throw();
   });
 
-  it('should support lock in share mode with skip locked', () => {
-    const ast = parser.astify('select SOME_COLUMN from TABLE_NAME where ID_COLUMN = 0 lock in share mode skip locked');
-    expect(parser.sqlify(ast)).to.eql('SELECT `SOME_COLUMN` FROM `TABLE_NAME` WHERE `ID_COLUMN` = 0 LOCK IN SHARE MODE SKIP LOCKED');
+  it('should reject lock in share mode with skip locked', () => {
+    expect(() => parser.astify('select SOME_COLUMN from TABLE_NAME where ID_COLUMN = 0 lock in share mode skip locked')).to.throw();
   });
 
   it('should support div as divsion', () => {
@@ -175,11 +171,11 @@ describe('select', () => {
       ]);
     });
     it('should parse json column query expressions', () => {
-      const ast = parser.astify("SELECT item.jsonCol->>'$.test.path' from 'items'");
+      const ast = parser.astify("SELECT item.jsonCol->>'$.test.path' from `items`");
       expect(parser.sqlify(ast)).to.be.equal("SELECT `item`.`jsonCol` ->> '$.test.path' FROM `items`")
     });
     it('should parse json column query expressions with collate', () => {
-      const ast = parser.astify("SELECT item.jsonCol->>'$.test.path' collate utf8mb4_unicode_ci from 'items'");
+      const ast = parser.astify("SELECT item.jsonCol->>'$.test.path' collate utf8mb4_unicode_ci from `items`");
       expect(parser.sqlify(ast)).to.be.equal("SELECT `item`.`jsonCol` ->> '$.test.path' COLLATE utf8mb4_unicode_ci FROM `items`")
     });
 
@@ -406,7 +402,7 @@ describe('select', () => {
     });
 
     it('should parse tables from other databases (ANSI identifier)', () => {
-      const ast = parser.astify('SELECT * FROM "u"."t"');
+      const ast = parser.astify('SELECT * FROM `u`.`t`');
       expect(ast.from).to.eql([{ db: 'u', table: 't', as: null }]);
     });
 
@@ -582,14 +578,14 @@ describe('select', () => {
     it('should parse or statement with parentheses', () => {
       expect(getParsedSql(`select * from tableName where (a = 1 or b = 2) and c=3;`)).to.equal("SELECT * FROM `tableName` WHERE (`a` = 1 OR `b` = 2) AND `c` = 3")
       expect(getParsedSql(`select * from tableName where (a = 1) or b = 2 and c=3;`)).to.equal("SELECT * FROM `tableName` WHERE (`a` = 1) OR `b` = 2 AND `c` = 3")
-      expect(getParsedSql(`select * from tableName where (name LIKE "dummy" and sku = "dummy") or b = 2 and c=3;`)).to.equal('SELECT * FROM `tableName` WHERE (`name` LIKE "dummy" AND `sku` = "dummy") OR `b` = 2 AND `c` = 3')
+      expect(getParsedSql(`select * from tableName where (name LIKE 'dummy' and sku = 'dummy') or b = 2 and c=3;`)).to.equal("SELECT * FROM `tableName` WHERE (`name` LIKE 'dummy' AND `sku` = 'dummy') OR `b` = 2 AND `c` = 3")
       expect(getParsedSql(`select * from tableName where (a = 1 and b = 2) or c=3;`)).to.equal("SELECT * FROM `tableName` WHERE (`a` = 1 AND `b` = 2) OR `c` = 3")
       expect(getParsedSql(`select * from tableName where a = 1 or (b = 2) and c=3;`)).to.equal("SELECT * FROM `tableName` WHERE `a` = 1 OR (`b` = 2) AND `c` = 3")
       expect(getParsedSql(`select * from tableName where a = 1 or (b = 2 and d=4) and c=3;`)).to.equal("SELECT * FROM `tableName` WHERE `a` = 1 OR (`b` = 2 AND `d` = 4) AND `c` = 3")
       expect(getParsedSql(`SELECT * FROM messages WHERE (year = 2012 AND month >= 9) OR (year = 2021 AND month <= 4) OR (year > 2012 AND year < 2021);`)).to.equal("SELECT * FROM `messages` WHERE (`year` = 2012 AND `month` >= 9) OR (`year` = 2021 AND `month` <= 4) OR (`year` > 2012 AND `year` < 2021)")
       expect(getParsedSql(`SELECT max('Y')
-      FROM "TABLE_1" as ST INNER JOIN
-      (SELECT * FROM "TABLE_2" AS JT_1
+      FROM \`TABLE_1\` as ST INNER JOIN
+      (SELECT * FROM \`TABLE_2\` AS JT_1
         WHERE JT_1.dcc_user_y_n='N' and JT_1.wax_user_y_n='N'
       )
       ON ST.senderId=JT_1.customerId
@@ -597,15 +593,8 @@ describe('select', () => {
 
     })
 
-    it('should parse parameters', () => {
-      const ast = parser.astify('SELECT * FROM t where t.a > :my_param');
-
-      expect(ast.where).to.eql({
-        type: 'binary_expr',
-        operator: '>',
-        left: { collate: null, type: 'column_ref', table: 't', column: 'a' },
-        right: { type: 'param', value: 'my_param' }
-      });
+    it('should reject named parameters', () => {
+      expect(() => parser.astify('SELECT * FROM t where t.a > :my_param')).to.throw();
     });
 
     it('should parse multiple conditions', () => {
@@ -747,9 +736,9 @@ describe('select', () => {
     it('should support left and convert fun', () => {
       expect(getParsedSql(`select * from test where LEFT(column,2)="ts";`))
         .to.equal('SELECT * FROM `test` WHERE LEFT(`column`, 2) = "ts"')
-      expect(getParsedSql(`select * from test where CONVERT(column, DATE)="test";`))
+      expect(getParsedSql(`select * from test where CONVERT(\`column\`, DATE)="test";`))
         .to.equal('SELECT * FROM `test` WHERE CONVERT(`column`, DATE) = "test"')
-      expect(getParsedSql(`select * from test where CONVERT(column using utf8)="test";`))
+      expect(getParsedSql(`select * from test where CONVERT(\`column\` using utf8)="test";`))
         .to.equal('SELECT * FROM `test` WHERE CONVERT(`column` USING UTF8) = "test"')
       expect(getParsedSql(`SELECT CONVERT('test', CHAR CHARACTER SET utf8mb4);`))
         .to.equal("SELECT CONVERT('test', CHAR CHARACTER SET utf8mb4)")
@@ -817,8 +806,8 @@ describe('select', () => {
     it('should support convert additive expr', () => {
       expect(getParsedSql(`select TYPE,taxpayer_Type,CONVERT(tax_Amount, DECIMAL(12,2)) AS tax_amount,CAST(tax_currency AS DECIMAL(12,2))  tax_currency from rs_order_tax where billno="{{billno}}" and Business_Type="order";`))
         .to.equal('SELECT `TYPE`, `taxpayer_Type`, CONVERT(`tax_Amount`, DECIMAL(12, 2)) AS `tax_amount`, CAST(`tax_currency` AS DECIMAL(12, 2)) AS `tax_currency` FROM `rs_order_tax` WHERE `billno` = "{{billno}}" AND `Business_Type` = "order"')
-      expect(getParsedSql(`SELECT CONVERT('test', INT(11) unsigned);`))
-        .to.equal("SELECT CONVERT('test', INT(11) UNSIGNED)")
+      expect(getParsedSql(`SELECT CONVERT('test', UNSIGNED);`))
+        .to.equal("SELECT CONVERT('test', UNSIGNED)")
     })
 
     it('should support if', () => {
@@ -1016,8 +1005,10 @@ describe('select', () => {
     });
 
     it('should parse SQL_CACHE/SQL_NO_CACHE', () => {
+      // SQL_CACHE is not a select option in MySQL 8.4. It is an identifier here.
       const ast = parser.astify('SELECT SQL_CACHE col FROM t');
-      expect(ast.options).to.eql(['SQL_CACHE']);
+      expect(ast.options).to.equal(null);
+      expect(() => parser.astify('SELECT SQL_CACHE * FROM t')).to.throw();
 
       const otherAst = parser.astify('SELECT SQL_NO_CACHE col FROM t');
       expect(otherAst.options).to.eql(['SQL_NO_CACHE']);
@@ -1077,7 +1068,7 @@ describe('select', () => {
 
   describe('row value constructor', () => {
     it('should parse simple values', () => {
-      const ast = parser.astify(`SELECT * FROM "user" WHERE (firstname, lastname) = ('John', 'Doe')`);
+      const ast = parser.astify(`SELECT * FROM \`user\` WHERE (firstname, lastname) = ('John', 'Doe')`);
 
       expect(ast.where).to.eql({
         type: 'binary_expr',

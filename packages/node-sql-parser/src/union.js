@@ -3,7 +3,7 @@ import { analyzeToSQL, attachToSQL } from './analyze'
 import { createToSQL } from './create'
 import { commentOnToSQL } from './comment'
 import { explainToSQL } from './explain'
-import { selectToSQL } from './select'
+import { selectToSQL, lockingReadToSQL } from './select'
 import { deleteToSQL } from './delete'
 import { updateToSQL } from './update'
 import { insertToSQL, valuesToSQL } from './insert'
@@ -79,7 +79,7 @@ const typeToSQLFn = {
 function unionToSQL(stmt) {
   if (!stmt) return ''
   const fun = typeToSQLFn[stmt.type]
-  const { _parentheses, _orderby, _limit } = stmt
+  const { _parentheses, _orderby, _limit, _locking_read: lockingRead } = stmt
   const res = [_parentheses && '(', '('.repeat(stmt._open_parens || 0) + fun(stmt)]
   while (stmt._next) {
     const nextFun = typeToSQLFn[stmt._next.type]
@@ -89,7 +89,7 @@ function unionToSQL(stmt) {
     stmt = stmt._next
   }
   res[res.length - 1] += ')'.repeat(stmt._close_parens || 0)
-  res.push(_parentheses && ')', orderOrPartitionByToSQL(_orderby, 'order by'), limitToSQL(_limit))
+  res.push(_parentheses && ')', orderOrPartitionByToSQL(_orderby, 'order by'), limitToSQL(_limit), lockingReadToSQL(lockingRead))
   return res.filter(hasVal).join(' ')
 }
 

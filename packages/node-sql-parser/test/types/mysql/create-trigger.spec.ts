@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import assert from 'node:assert';
 import { assertType } from './assert-type';
 import { Parser } from './parser-loader.mjs';
 import { isCreate, isCreateTrigger, isBinary } from './types.guard.ts';
@@ -48,10 +49,17 @@ test('CreateTrigger - for_each property', () => {
   assertType(isCreateTrigger, ast);
 });
 
-test('CreateTrigger - for_each with STATEMENT', () => {
-  const ast = parser.astify('CREATE TRIGGER my_trigger BEFORE INSERT ON users FOR EACH STATEMENT SET x = 1');
+test('CreateTrigger - for_each value is "for each" / "row"', () => {
+  const ast = parser.astify('CREATE TRIGGER my_trigger BEFORE INSERT ON users FOR EACH ROW SET x = 1');
   assertType(isCreate, ast);
   assertType(isCreateTrigger, ast);
+  assert.strictEqual(ast.for_each.keyword, 'for each');
+  assert.strictEqual(ast.for_each.args, 'row');
+});
+
+test('CreateTrigger - FOR EACH STATEMENT and FOR ROW are rejected', () => {
+  assert.throws(() => parser.astify('CREATE TRIGGER my_trigger BEFORE INSERT ON users FOR EACH STATEMENT SET x = 1'));
+  assert.throws(() => parser.astify('CREATE TRIGGER my_trigger BEFORE INSERT ON users FOR ROW SET x = 1'));
 });
 
 test('CreateTrigger - execute property', () => {
