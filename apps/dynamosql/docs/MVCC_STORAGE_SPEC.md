@@ -288,7 +288,7 @@ User attributes are lowercase; system attributes are uppercase. `column_name` is
 
 DynamoDB rejects an empty S or B partition key. A primary key whose partition-key value would be empty is illegal: reject the write. This applies to a direct string or binary PK holding `''` and to a `DB_ROW_KEY` that would be empty.
 
-The partition key uses the hash key encoding from [MVCC_HASH_INDEX.md](MVCC_HASH_INDEX.md#primary-partition-key). PRIMARY uses its single column's storage name when the hash key equals the column's stored value. All other declared primary keys use `DB_ROW_KEY`, which holds the hash key, and the column attributes hold the original SQL values. Without a declared PK, `DB_ROW_ID` (native N) is generated and excluded from user columns. The two never coexist in one table.
+The partition key uses the hash key encoding from [MVCC_HASH_INDEX.md](MVCC_HASH_INDEX.md#primary-partition-key). PRIMARY uses its single column's storage name when its definition selects a direct key. All other declared primary keys use `DB_ROW_KEY`, which holds the hash key, and the column attributes hold the original SQL values. Without a declared PK, `DB_ROW_ID` (native N) is generated and excluded from user columns. The two never coexist in one table.
 
 Live rows contain every user column. Tombstones contain only key attributes and DELETED. PK updates tombstone the old key and write the new row. Coalesce repeated writes; failed statements never enter the transaction overlay.
 
@@ -326,7 +326,7 @@ Every ordered sort key ends with the eight-byte TX_ID and a four-byte ordinal un
 
 | Key         | Type | Value                                                                                                         |
 | ----------- | ---- | ------------------------------------------------------------------------------------------------------------- |
-| `INDEX_KEY` | S/B  | Partition key; derived hash key of the indexed values, or the indexed column's own attribute for a direct key |
+| HASH partition key | N/S/B | Indexed column’s own attribute for a direct key, or `INDEX_KEY` for a derived key |
 | `TX_ID`     | N    | Sort key; creating transaction                                                                                |
 
 [MVCC_HASH_INDEX.md](MVCC_HASH_INDEX.md) defines the key. A direct key uses the indexed column's `dynamodb_name` as the partition key and stores the value once. Character values use `canonicalString`, and every collation is NO PAD. A hash index supports only equality lookups. A row whose hash index key would be an empty S or B is not saved in that index. Lookups, unique checks and other uses of the index may not work correctly for such rows.
@@ -337,7 +337,7 @@ Every ordered sort key ends with the eight-byte TX_ID and a four-byte ordinal un
 | --------- | ------------------------------------------- |
 | Integer   | Exact N                                     |
 | BIT       | Exact N                                     |
-| DECIMAL   | Exact N; scale from schema                  |
+| DECIMAL   | SQL value in N for precision 1–15, scaled integer in B for precision 16–65 |
 | FLOAT     | N preserving binary32 value                 |
 | DOUBLE    | N in range; otherwise ordered binary64 in B |
 | Character | Raw S                                       |
@@ -345,24 +345,47 @@ Every ordered sort key ends with the eight-byte TX_ID and a four-byte ordinal un
 | Binary    | Raw B                                       |
 | BLOB      | Raw B                                       |
 | JSON      | Zstd-compressed UTF-8 JSON in B             |
-| DATE      | N calendar epoch milliseconds at midnight   |
-| DATETIME  | N UTC calendar epoch milliseconds           |
-| TIMESTAMP | N UTC epoch milliseconds                    |
-| TIME      | N signed duration milliseconds              |
-| YEAR      | N calendar January 1 epoch milliseconds     |
+| DATE      | N signed days since 1970-01-01              |
+| DATETIME  | N signed UTC calendar epoch microseconds    |
+| TIMESTAMP | N signed Unix epoch microseconds            |
+| TIME      | N signed duration microseconds              |
+| YEAR      | N calendar year (0 for SQL year zero)       |
 | SQL NULL  | Native NULL                                 |
+
+For integer columns the row stores the exact SQL integer in N. BOOL and BOOLEAN are aliases for TINYINT(1), including values such as −1 and 2. At the encoder boundary BIGINT and SERIAL use `bigint`; the smaller integer types use integral `number`. BIT(M) uses `number` through 53 bits and `bigint` above 53 bits. Marshal bigint directly as decimal digits for DynamoDB N and preserve those digits in transaction payloads and retries.
+
+For DECIMAL(p,s), apply SQL coercion to the declared precision and scale before creating the encoder input or lookup value.
+
+- **Precision 1–15.** Supply the SQL value as a finite JS `number` and store that value as DynamoDB N. For SQL 1.50 the input and direct key are `1.5`. The schema supplies the scale of two when reading the value back. Normalize either zero to positive zero. At these precisions every distinct value on the declared decimal grid rounds to a distinct binary64 value, including fractions such as 0.10. Serialize the N value with a decimal spelling that round-trips at the column scale. Binary index components use eight bytes.
+- **Precision 16–65.** Supply the signed `bigint` coefficient `n = x * 10^s`, formed from the exact decimal input. SQL 1.50 supplies `150n` at scale two. Require `abs(n) <= 10^p - 1` and store B containing `n` in signed little-endian two's complement. Use the smallest whole byte count `w` with `10^p - 1 < 2^(8*w - 1)` for every value of that definition. Decode with the schema scale. Binary equality uses these canonical bytes. Evaluate range predicates on decoded coefficients or use the ordered index.
 
 Store character and TEXT values as their SQL column values without adding collation padding. Preserve user-visible trailing spaces in row and index payload attributes. Key derivation never trims or pads.
 
-Apply SQL coercion, defaults, range checks, and precision before storage. Preserve exact numbers and fractional milliseconds. Reject unrepresentable values except for the DOUBLE fallback below. DATETIME is always stored in UTC: interpret its SQL calendar fields as UTC, never the server's local timezone. DATE/YEAR also use proleptic Gregorian fields as UTC; TIMESTAMP applies session timezone only at SQL input/output. TIME permits hours>23, with maximum magnitude 3020399000 ms. Temporal precision is `10^(3-fsp)` milliseconds.
+Apply SQL coercion, defaults, range checks and precision before storage. Reject unrepresentable values except for the DOUBLE fallback below. Store temporal counts as exact integer N attributes. The index encoder takes the same integer values for DATE, DATETIME, TIMESTAMP, TIME and YEAR. The binary widths below apply to index components. DynamoDB stores the row values as N.
+
+| Type | Encoder input | Unit and domain |
+| --- | --- | --- |
+| DATE | integral `number`, signed 32-bit | Proleptic Gregorian calendar days from 1970-01-01 (day 0). The preceding date is day −1. |
+| DATETIME | signed 64-bit `bigint` | Whole microseconds from 1970-01-01 00:00:00, interpreting calendar fields in UTC independently of the session time zone. |
+| TIMESTAMP | signed 64-bit `bigint` | Whole Unix epoch microseconds. Apply session timezone conversion at SQL input and output. |
+| TIME | integral `number`, signed duration | Whole microseconds in the inclusive range ±3,020,399,000,000. Every value is exact in a JS number. The index component uses eight bytes. |
+| YEAR | integral `number`, signed 32-bit | The resolved calendar year, 1901 through 2155 inclusive, or 0 for SQL `0000`. Store and index the year itself. |
+
+For DATETIME, TIMESTAMP and TIME, the SQL precision step is `10^(6-fsp)` microseconds. Enforce the MySQL range of the declared type. Marshal and unmarshal 64-bit counts and transaction payloads with exact integer arithmetic. Converting epoch microseconds through a JS number can merge adjacent values.
+
+For SQL modes permitting zero or non-calendar values, use these reserved codes. Let `c = year*10000 + month*100 + day`, `D = 86400000000` microseconds per day, and `t` be the whole microseconds since midnight.
+
+- DATE reserves `-2147483648 + c` for permitted dates without an epoch day. The all-zero date uses `-2147483648`.
+- DATETIME reserves `Z + c*D + t` for permitted non-calendar dates, where `Z = -9000000000000000000`. All-zero DATETIME and SQL zero TIMESTAMP use `Z`. Use epoch counts for ordinary values so each SQL value has one representation.
+- TIME zero and YEAR zero both use the integer 0.
+
+Decode the DATE and DATETIME sentinel fields for SQL ordering. For example, a permitted `2024-02-00` sorts between `2024-01-31` and `2024-02-01`. [Ordered value bytes](MVCC_ORDERED_INDEX.md#value-bytes)
 
 DOUBLE uses B if and only if its finite binary64 value is outside the [native N range](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.NamingRulesDataTypes.html). This includes nonzero underflow and overflow magnitudes; zero uses N. In-range values must use N with a decimal representation preserving binary64. NaN and infinities are invalid.
 
 The B value is exactly the eight order-preserving IEEE binary64 bytes from [index value encoding](MVCC_ORDERED_INDEX.md#value-bytes), without a tuple marker or terminator. Writers select N/B for each value; readers inspect the returned DynamoDB attribute type for every value, never infer it for the whole column. To decode B: if its high bit is 0, complement all bits; otherwise flip the high bit. Interpret the restored bits as IEEE binary64.
 
 PartiQL predicates must cover both native types: use numeric bounds for N and encoded binary bounds for B. Handle out-of-N-range bounds without constructing invalid N parameters. Binary bounds are passed as B parameters; mixed N/B values must not be compared as one native numeric type. Resolve MVCC visibility before mutable-value filtering.
-
-All-zero DATE/DATETIME/TIMESTAMP/YEAR use `Z=-9000000000000000`. MySQL-permitted non-calendar DATE/DATETIME use `Z+(year*10000+month*100+day)*86400000+time_ms`; DATE time is zero. Ordinary dates use epoch milliseconds. TIME zero is 0. SQL comparisons must handle both date representations.
 
 SQL JSON column, decoded:
 

@@ -20,6 +20,8 @@ The data-table partition key uses the [hash key encoding](MVCC_HASH_INDEX.md#pri
 
 Let I be the concatenation of the framed values of the declared index columns in index order. Every secondary index uses `INDEX_PARTITION = "ALL"` and `INDEX_TX_ID = I || U64(TX_ID) || U32(change_ordinal)`.
 
+The BTREE encoder takes `(values, txId, changeOrdinal)` and returns the complete `INDEX_TX_ID` as a Buffer. The caller supplies the ordinal as an integer from 0 through 0xffffffff. For example, starting with `let changeId = 0`, two calls to `encode([5], 42, changeId++)` produce distinct physical keys for two rows in the same transaction and index.
+
 Within each index, the logical identity for conflict checks, coalescing, visibility, and vacuum is I for a unique entry with all components non-NULL. For a nonunique entry or an entry with any NULL component, the identity is the pair (I, target PK). The target PK is not in the sort key. Read it from the item's PK attributes, which the item stores as row data.
 
 Coalesce writes to one final mapping or tombstone per logical identity per transaction. A unique non-NULL value reassigned in the same transaction has one final mapping. SQL uniqueness includes snapshot visibility and own writes, with final validation at head publication.
@@ -35,6 +37,7 @@ DynamoDB bounds key sizes, and keys are never truncated or hashed to fit, so the
 | Secondary sort key (`INDEX_TX_ID`) | 1024          | The framed index tuple I plus the 12-byte suffix |
 
 - A definition is rejected if the maximum encoded length of any key it produces can exceed its limit. The check runs on `CREATE TABLE`, `CREATE INDEX`, and `ALTER TABLE` statements that add or change an ordered index or a column used by one. Rejection is a definition error, not a write-time error.
+- For BTREE, `getMaxIndexBytes(spec)` reports the maximum physical key size, including the four ordinal bytes written by the encoder. It equals the sum of the maximum column-frame lengths plus 12.
 - Sum the maximum framed lengths from the column definitions. Fixed-width components include their marker. For variable binary columns, charge the marker, two bytes per possible input byte and the two-byte terminator. For a character column of declared width n, charge its collation's M(n). Both ASCII collations cost n + 1 bytes, so a single-column ASCII index admits a declared width of up to 1,011 characters. [Worst-case frame sizes](../../../packages/mvcc-index-encode/STRING_ENCODING.md#worst-case-frame-size)
 - Every secondary index reserves eight bytes for TX_ID and four for the ordinal. Reject the definition if the maximum framed length of its declared index columns exceeds 1012 bytes, regardless of uniqueness or nullability.
 - A column type with no finite maximum encoded length, such as an unbounded TEXT or BLOB without a declared bound, cannot appear in a key and is rejected.
@@ -57,27 +60,30 @@ For a variable binary payload, escape each `00` as `00 ff`. An ASCII character f
 
 | Type             | Encoding                                                                                |
 | ---------------- | --------------------------------------------------------------------------------------- |
-| Signed integer   | `U64(x + 2^63)`                                                                         |
-| Unsigned integer | `U64(x)`                                                                                |
-| BIT              | `U64(x)`                                                                                |
-| DECIMAL(p,s)     | Let `n=x*10^s`, `M=10^p-1`; encode `U_w(n+M)`, with smallest w satisfying `256^w > 2*M` |
+| Signed integer   | `U_w(x + 2^(8*w - 1))` |
+| Unsigned integer | `U_w(x)` |
+| BIT(M)           | `U_w(x)`, unsigned, with `w = ceil(M/8)` |
+| DECIMAL(p,s), p ≤ 15 | Ordered IEEE binary64 of the unscaled SQL number, as for DOUBLE (8 bytes) |
+| DECIMAL(p,s), p ≥ 16 | Write `U_w(n + M)` for the supplied coefficient `n` and `M = 10^p - 1`. Use the smallest `w` with `256^w > 2*M`. |
 | FLOAT            | Ordered IEEE binary32, 4 bytes                                                          |
 | DOUBLE           | Ordered IEEE binary64, 8 bytes                                                          |
 | Binary           | Escaped stored bytes                                                                    |
 | BLOB             | Escaped stored bytes                                                                    |
 | Character        | Complete `weightString` frame                                                           |
 | TEXT             | Same as Character                                                                       |
-| DATE             | `U64((year*10000 + month*100 + day)*86400000000)`                                       |
-| DATETIME         | DATE integer plus time-of-day microseconds, encoded U64                                 |
-| TIMESTAMP        | `U64(epoch_microseconds+1)`; SQL zero timestamp uses `U64(0)`                           |
-| TIME             | `U64(duration_microseconds + 2^63)`                                                     |
-| YEAR             | `U_2(year)`; SQL zero year uses 0                                                       |
+| DATE             | `U_4(c)`, where `c = year*10000 + month*100 + day` |
+| DATETIME         | `U64(c*86400000000 + microseconds_since_midnight)` |
+| TIMESTAMP        | `U64(stored_microseconds + 2^63)`, including the SQL zero sentinel |
+| TIME             | `U64(duration_microseconds + 2^63)` |
+| YEAR             | `U_4(year)`; the admitted int32 years are nonnegative, including SQL year zero |
 
-Escape and terminate variable binary payloads exactly once, using tuple framing. Integer/decimal arithmetic is exact. DECIMAL uses the same bias for signed and unsigned declarations; no binary floating-point conversion. Width and scale never depend on the current value. An unsigned DECIMAL only ever occupies the upper half of the biased range, so its bytes are not comparable to a signed DECIMAL of the same `(p,s)`; re-encode per the index column's own type before constructing any byte range, as with the N-versus-B DOUBLE and mixed-numeric cases.
+Choose integer payload width from the column definition. TINYINT (including BOOL and BOOLEAN), SMALLINT, MEDIUMINT, INT/INTEGER and BIGINT/SERIAL use 1, 2, 3, 4 and 8 bytes respectively. SERIAL is unsigned BIGINT. The sizing function adds the component marker to this width. A non-NULL signed TINYINT contributes two bytes in total and preserves all 256 SQL values. [Integer and DECIMAL inputs](MVCC_STORAGE_SPEC.md#column-values)
+
+Escape and terminate variable binary payloads exactly once, using tuple framing. For a wide DECIMAL use exact integer arithmetic and the same bias for signed and unsigned declarations. Select the width from the declared precision. Re-encode query bounds using the index definition. For a small DECIMAL apply the DOUBLE transform below to the finite, zero-normalized input.
 
 For FLOAT/DOUBLE, apply SQL precision and normalize either zero to positive zero. Interpret IEEE bits as unsigned: complement every bit for negative values; otherwise flip the sign bit. Write the result big-endian. NaN and infinities are invalid. Out-of-N-range DOUBLE row values store these same eight value bytes without the component marker. Index encoding is identical for N-backed and B-backed DOUBLEs; reuse a B-backed value's ordered bytes without transforming them again.
 
-Temporal key encodings use SQL values, not the stored epoch/sentinel representation. Decode non-calendar date sentinels before encoding calendar fields. Preserve microseconds exactly. DATETIME fields are UTC. DATE/DATETIME compare calendar fields, including permitted zero components; TIMESTAMP compares UTC instants; TIME compares signed durations. The calendar integer fits U64 through year 9999.
+For DATE and DATETIME, recover the UTC calendar fields from the epoch count or reserved code and encode their calendar order. Split negative epoch microseconds using floor division so the time of day is always nonnegative. The DATETIME calendar rank fits a signed int64 through year 9999. TIMESTAMP and TIME use the signed input count biased into unsigned order. Write each value big-endian after the non-NULL marker. [Temporal inputs and reserved codes](MVCC_STORAGE_SPEC.md#column-values)
 
 JSON, spatial, ENUM, SET, prefix, expression, and descending key encodings are unspecified; reject such index definitions until their encodings are specified.
 
@@ -111,21 +117,34 @@ MySQL treats `ascii_bin` and `ascii_general_ci` as PAD SPACE. Ordered indexes do
 | `ascii_bin` `a` followed by NUL component           | `630201`                                     |
 | `ascii_general_ci` `a` or `A` component             | `4301`                                       |
 | Binary `61 00` component                            | `016100ff0000`                               |
+| Signed BOOL -1 component | `017f` |
+| Signed TINYINT 2 component | `0182` |
+| Signed SMALLINT 0 component | `018000` |
+| Signed MEDIUMINT -1 component | `017fffff` |
+| Signed INT 1 component | `0180000001` |
+| BIT(9) 256 component | `010100` |
 | Signed BIGINT -1 component                          | `017fffffffffffffff`                         |
 | Signed BIGINT 0 component                           | `018000000000000000`                         |
 | Signed BIGINT 1 component                           | `018000000000000001`                         |
 | Unsigned BIGINT 1 component                         | `010000000000000001`                         |
-| DECIMAL(4,2) -1.00 component                        | `0126ab`                                     |
-| DECIMAL(4,2) 0.00 component                         | `01270f`                                     |
-| DECIMAL(4,2) 1.00 component                         | `012773`                                     |
+| DECIMAL(4,2) -1.00 component                        | `01400fffffffffffff`                                     |
+| DECIMAL(4,2) 0.00 component                         | `018000000000000000`                                     |
+| DECIMAL(4,2) 1.00 component                         | `01bff0000000000000`                                     |
+| DECIMAL(16,2) 1.50 component, input 150n | `012386f26fc10095` |
 | DOUBLE -1 component                                 | `01400fffffffffffff`                         |
 | DOUBLE 0 component                                  | `018000000000000000`                         |
 | DOUBLE 1 component                                  | `01bff0000000000000`                         |
 | FLOAT -1 component                                  | `01407fffff`                                 |
 | FLOAT 0 component                                   | `0180000000`                                 |
 | FLOAT 1 component                                   | `01bf800000`                                 |
+| DATE 2000-01-01 component | `0101312d65` |
+| DATETIME 9999-12-31 23:59:59.999999 component | `0177e4c13b1ac7ffff` |
+| TIME -00:00:01.5 component | `017fffffffffe91ca0` |
+| TIMESTAMP 1970-01-01 00:00:01.000001 UTC component | `0180000000000f4241` |
+| YEAR 2024 component | `01000007e8` |
+| YEAR 0000 component | `0100000000` |
 | TX_ID 42, change ordinal 1 suffix                   | `000000000000002a00000001`                   |
-| Unique unsigned key 5, TX_ID 42, ordinal 0          | `010000000000000005000000000000002a00000000` |
-| Nonunique unsigned key 5, TX_ID 42, ordinal 0       | `010000000000000005000000000000002a00000000` |
+| Unique unsigned BIGINT key 5, TX_ID 42, ordinal 0          | `010000000000000005000000000000002a00000000` |
+| Nonunique unsigned BIGINT key 5, TX_ID 42, ordinal 0       | `010000000000000005000000000000002a00000000` |
 | Same nonunique key, second row, ordinal 1, TX_ID 42 | `010000000000000005000000000000002a00000001` |
 | Unique NULL key, TX_ID 42, ordinal 0                | `00000000000000002a00000000`                 |
