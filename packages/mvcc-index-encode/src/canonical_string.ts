@@ -232,20 +232,40 @@ function ucaCanonical(value: string, depth: Depth): string {
   return parts.join('');
 }
 
+function identity(value: string): string {
+  return value;
+}
+
+function toUpperCaseValue(value: string): string {
+  return value.toUpperCase();
+}
+
+const canonicalByDepth: Readonly<Record<Depth, (value: string) => string>> = {
+  1: (value) => ucaCanonical(value, 1),
+  2: (value) => ucaCanonical(value, 2),
+  3: (value) => ucaCanonical(value, 3),
+};
+
+export function selectCanonicalString(
+  collation: CollationName
+): (value: string) => string {
+  switch (collation) {
+    case 'ascii_bin':
+    case 'utf8mb4_0900_bin':
+      return identity;
+    case 'ascii_general_ci':
+      return toUpperCaseValue;
+    default: {
+      const depth = depthOf(collation);
+      if (depth === undefined) throw new Error('unsupported');
+      return canonicalByDepth[depth];
+    }
+  }
+}
+
 export function canonicalString(
   value: string,
   collation: CollationName
 ): string {
-  switch (collation) {
-    case 'ascii_bin':
-    case 'utf8mb4_0900_bin':
-      return value;
-    case 'ascii_general_ci':
-      return value.toUpperCase();
-    default: {
-      const depth = depthOf(collation);
-      if (depth === undefined) throw new Error('unsupported');
-      return ucaCanonical(value, depth);
-    }
-  }
+  return selectCanonicalString(collation)(value);
 }

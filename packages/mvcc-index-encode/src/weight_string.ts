@@ -18,18 +18,30 @@ export function weightString(
   value: string,
   collation: CollationName
 ): Uint8Array {
+  return selectWeightString(collation)(value);
+}
+
+export function selectWeightString(
+  collation: CollationName
+): (value: string) => Uint8Array {
   switch (collation) {
     case 'utf8mb4_0900_bin':
-      return binaryKey(value);
+      return binaryKey;
     case 'ascii_bin':
-      return asciiKey(value, false);
+      return (value) => asciiKey(value, false);
     case 'ascii_general_ci':
-      return asciiKey(value, true);
+      return (value) => asciiKey(value, true);
     case 'utf8mb4_0900_ai_ci':
     case 'utf8mb4_0900_as_ci':
     case 'utf8mb4_0900_as_cs': {
-      const length = fillScratch(value, collation);
-      return scratch.slice(0, length);
+      const info = getCollation(collation);
+      if (info.kind !== 'multi-level') {
+        throw new Error('scalar-code collations do not use weight tables');
+      }
+      return (value) => {
+        const length = fillCompact(value, info);
+        return scratch.slice(0, length);
+      };
     }
     default:
       throw new Error('unsupported');
@@ -46,14 +58,6 @@ function ensure(size: number): void {
     grown.set(scratch);
     scratch = grown;
   }
-}
-
-function fillScratch(value: string, collation: CollationName): number {
-  const info = getCollation(collation);
-  if (info.kind !== 'multi-level') {
-    throw new Error('scalar-code collations do not use weight tables');
-  }
-  return fillCompact(value, info);
 }
 
 function decodeString(value: string): number {
