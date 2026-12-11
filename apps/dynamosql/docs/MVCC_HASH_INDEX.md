@@ -16,23 +16,23 @@ Character values are normalized with `canonicalString` from `@dynamosql/mvcc-ind
 
 Each component has one byte form that depends only on its value and its column definition. `LE_w(x)` is little-endian in exactly w bytes, two's complement for signed values.
 
-| Type                                      | Normalized bytes                                                         | Width    |
-| ----------------------------------------- | ------------------------------------------------------------------------ | -------- |
-| TINYINT, SMALLINT, MEDIUMINT, INT, BIGINT | `LE_w(x)` with w of 1, 2, 3, 4 or 8 by declared type, signed or unsigned | Fixed    |
-| BIT(M)                                    | `LE_w(x)` unsigned, `w = ceil(M/8)`                                      | Fixed    |
-| FLOAT                                     | IEEE binary32, little-endian                                             | Fixed    |
-| DOUBLE                                    | IEEE binary64, little-endian                                             | Fixed    |
-| DECIMAL(p,s)                              | Binary64 LE or signed LE coefficient by precision, see [DECIMAL](#decimal)                | Fixed    |
-| DATE | Signed epoch-day count or reserved date code, LE_4 | Fixed |
-| DATETIME, TIMESTAMP | Signed microsecond count or reserved code, LE_8 | Fixed |
-| TIME | Signed duration in whole microseconds, LE_8 | Fixed |
-| YEAR | Signed 32-bit calendar year, `LE_4(year)`, including zero | Fixed |
-| Character, TEXT                           | UTF-8 bytes of `canonicalString(value, collation)`                       | Variable |
-| Binary, BLOB                              | Stored bytes                                                             | Variable |
+| Type                                      | Normalized bytes                                                           | Width    |
+| ----------------------------------------- | -------------------------------------------------------------------------- | -------- |
+| TINYINT, SMALLINT, MEDIUMINT, INT, BIGINT | `LE_w(x)` with w of 1, 2, 3, 4 or 8 by declared type, signed or unsigned   | Fixed    |
+| BIT(M)                                    | `LE_w(x)` unsigned, `w = ceil(M/8)`                                        | Fixed    |
+| FLOAT                                     | IEEE binary32, little-endian                                               | Fixed    |
+| DOUBLE                                    | IEEE binary64, little-endian                                               | Fixed    |
+| DECIMAL(p,s)                              | Binary64 LE or signed LE coefficient by precision, see [DECIMAL](#decimal) | Fixed    |
+| DATE                                      | Signed epoch-day count, LE_4                                               | Fixed    |
+| DATETIME, TIMESTAMP                       | Signed epoch microsecond count, LE_8                                       | Fixed    |
+| TIME                                      | Signed duration in whole microseconds, LE_8                                | Fixed    |
+| YEAR                                      | Signed 32-bit calendar year, `LE_4(year)`, 1901 through 2155 inclusive     | Fixed    |
+| Character, TEXT                           | UTF-8 bytes of `canonicalString(value, collation)`                         | Variable |
+| Binary, BLOB                              | Stored bytes                                                               | Variable |
 
 - Integer width never depends on the value.
 - For FLOAT and DOUBLE, apply SQL precision and normalize either zero to positive zero. NaN and infinities are invalid. A DOUBLE has the same bytes whether its column value is stored as N or B.
-- Encode the exact integer counts for DATE, DATETIME, TIMESTAMP, TIME and YEAR, including reserved date codes. Their units and input domains are specified in [column values](MVCC_STORAGE_SPEC.md#column-values).
+- Encode only exact integer counts within the temporal type's storage domain. [Column values](MVCC_STORAGE_SPEC.md#column-values)
 - Every collation is NO PAD, so trailing spaces are part of the value. Reject unsupported collations.
 - JSON, spatial, ENUM and SET columns cannot appear in a hash index. Reject such definitions.
 
@@ -44,15 +44,15 @@ At precision 1–15, the direct key is the unscaled SQL number. For a digest, fe
 
 Choose the representation once from the declared index columns. Writes and lookups use it for every row in the same physical generation. `getMaxIndexBytes(spec)` reports the maximum HASH output size in the last column.
 
-| Index definition | Encoder result and partition-key type | Maximum bytes |
-| --- | --- | --- |
-| Composite, or any column permits NULL | SHA-256 Buffer (B) | 32 |
-| One NOT NULL integer, BIT, FLOAT or DOUBLE | Exact integer or precision-adjusted float as N. BIGINT, SERIAL and BIT(54–64) return `bigint`. Smaller integers (including BOOL/BOOLEAN), BIT(1–53) and floats return `number`. | Effective numeric width below |
-| One NOT NULL DECIMAL(p,s), p ≤ 15 | SQL value as a `number` (N) | 8 |
-| One NOT NULL DECIMAL(p,s), p ≥ 16 | Fixed-width coefficient as a Buffer (B) | Declared coefficient width `w` |
-| One NOT NULL character or TEXT column with maximum canonical UTF-8 length strictly below 32 bytes | `canonicalString(value, collation)` (S) | `getCanonicalBytes(collation, length)` |
-| One NOT NULL binary or BLOB column with declared maximum at most 2048 bytes | Stored bytes (B) | Declared byte length |
-| Every other supported definition, including temporal columns | SHA-256 Buffer (B) | 32 |
+| Index definition                                                                                  | Encoder result and partition-key type                                                                                                                                           | Maximum bytes                          |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Composite, or any column permits NULL                                                             | SHA-256 Buffer (B)                                                                                                                                                              | 32                                     |
+| One NOT NULL integer, BIT, FLOAT or DOUBLE                                                        | Exact integer or precision-adjusted float as N. BIGINT, SERIAL and BIT(54–64) return `bigint`. Smaller integers (including BOOL/BOOLEAN), BIT(1–53) and floats return `number`. | Effective numeric width below          |
+| One NOT NULL DECIMAL(p,s), p ≤ 15                                                                 | SQL value as a `number` (N)                                                                                                                                                     | 8                                      |
+| One NOT NULL DECIMAL(p,s), p ≥ 16                                                                 | Fixed-width coefficient as a Buffer (B)                                                                                                                                         | Declared coefficient width `w`         |
+| One NOT NULL character or TEXT column with maximum canonical UTF-8 length strictly below 32 bytes | `canonicalString(value, collation)` (S)                                                                                                                                         | `getCanonicalBytes(collation, length)` |
+| One NOT NULL binary or BLOB column with declared maximum at most 2048 bytes                       | Stored bytes (B)                                                                                                                                                                | Declared byte length                   |
+| Every other supported definition, including temporal columns                                      | SHA-256 Buffer (B)                                                                                                                                                              | 32                                     |
 
 For direct numeric keys, count the SQL width in bytes. TINYINT and BOOL/BOOLEAN use 1, SMALLINT uses 2, MEDIUMINT uses 3, INT and FLOAT use 4, and BIGINT and DOUBLE use 8. BIT(M) uses `ceil(M/8)`. Aliases use their resolved SQL type. Return the integer in its declared JS representation even when its current value is small. Marshal a bigint N key exactly across writes, lookups and retries. Persisting an N key also requires that its value fits the native N range. The DOUBLE row-value fallback to B only applies where the key definition permits that stored value. [Column values](MVCC_STORAGE_SPEC.md#column-values)
 
@@ -90,12 +90,12 @@ The hashed key is `SHA-256` of the concatenated component frames in index order,
 
 A HASH encoder with any nullable column takes `(values, encodedPrimaryKey)` on every call. A nonnullable HASH encoder takes only `(values)`. When at least one index component is NULL, append the already-encoded data-table partition key once after the last index frame and before finalizing SHA-256. For an all-non-NULL tuple the digest covers only the index frames.
 
-| Encoded primary key | Final bytes fed to SHA-256 |
-| --- | --- |
-| Buffer | Its bytes verbatim, including any zero bytes |
-| String | Its UTF-8 bytes verbatim |
+| Encoded primary key                  | Final bytes fed to SHA-256                                                                                                               |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Buffer                               | Its bytes verbatim, including any zero bytes                                                                                             |
+| String                               | Its UTF-8 bytes verbatim                                                                                                                 |
 | Bigint, including a generated row ID | Eight little-endian bytes of the integer modulo 2^64. The PK definition fixes signedness and permits the full signed or unsigned domain. |
-| Number | Eight-byte IEEE binary64, little-endian, with either zero encoded as positive zero |
+| Number                               | Eight-byte IEEE binary64, little-endian, with either zero encoded as positive zero                                                       |
 
 The framed index columns determine the start of the suffix. Its end is the end of the hash input, and the PRIMARY definition fixes its representation for the generation. This gives the suffix an unambiguous boundary without a length or type tag. Keep the lengths on variable-width **index components**. For example, the lengths distinguish `('ab', 'c')` from `('a', 'bc')`, whose unframed byte sequences are identical.
 
@@ -105,31 +105,29 @@ The hash index table's partition key is the indexed column's own attribute for a
 
 ## Byte fixtures
 
-| Input | Key |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| NOT NULL INT 1, single column | N `1` |
-| NOT NULL DECIMAL(5,2) 1.50, single column | N `1.5` |
-| NOT NULL DECIMAL(16,2) 1.50, single column | B `96000000000000` (coefficient 150n in seven bytes) |
-| BIGINT -1 normalized bytes | `ffffffffffffffff` |
-| DATE 2000-01-01 normalized bytes | `cd2a0000`, 10957 |
-| DATETIME 9999-12-31 23:59:59.999999 normalized bytes | `ff5f73cc0c448403`, 253402300799999999 |
-| TIMESTAMP 1970-01-01 00:00:01.000001 UTC normalized bytes | `41420f0000000000`, 1000001 |
-| TIME -00:00:01.5 normalized bytes | `a01ce9ffffffffff`, -1500000 |
-| YEAR 2024 normalized bytes | `e8070000`, int32 2024 |
-| YEAR 0000 normalized bytes | `00000000`, int32 0 |
-| Zero DATE normalized bytes | `00000080`, -2147483648 |
-| DECIMAL(5,2) 1.50 normalized bytes | `000000000000f83f`, binary64 1.5 |
-| DECIMAL(65,0) 2^53 normalized bytes | `00000000000020000000000000000000000000000000000000000000` |
-| NOT NULL DOUBLE 1, single column | N `1` |
-| NOT NULL DOUBLE -1, single column | N `-1` |
-| NOT NULL DOUBLE -0, single column | N `0` |
-| `utf8mb4_0900_bin` `abc` in NOT NULL VARCHAR(4) | S `abc`, direct |
-| `ascii_bin` 17 `a` in NOT NULL VARCHAR(17) | S `aaaaaaaaaaaaaaaaa`, direct |
-| `ascii_general_ci` 17 `a` in NOT NULL VARCHAR(17) | S `AAAAAAAAAAAAAAAAA`, canonical |
-| (`ab`, `c`), composite NOT NULL VARCHARs | B `SHA-256(02000000 6162 01000000 63)` = `60014a36d7b05b0730e42a8b96faa1ffb4bd28469aea4000191179f01561ddb7` |
-| (`a`, `bc`), composite NOT NULL VARCHARs | B `SHA-256(01000000 61 02000000 6263)` = `47ea6f805c5b663e33012cd34184e1398ad81a0dcea50071346f05d26692e843` |
-| (INT 1, INT 2), composite NOT NULL | B `SHA-256(01000000 02000000)` = `34fb5c825de7ca4aea6e712f19d439c1da0c92c37b423936c5f618545ca4fa1f` |
-| Nullable INT 1, single column | B `SHA-256(01 01000000)` = `b3844634762d8e075473fc1cd774d0f251c6512e27e67e43e7b9ae69efff56f3` |
-| Nullable INT NULL, encoded number PK 10 | B `SHA-256(00 0000000000002440)` = `5ea33b52c70829dfc2f432df7c3bd4f8505f9fe2d90c2f072ba32228c0515f26` |
-| Nullable INT NULL, unsigned BIGINT PK 2^64−1 | B `SHA-256(00 ffffffffffffffff)` = `9def0fa72f2e47121f76669bb34e840056e33b7cb205287c2e7b765bf6ff0a07` |
-| Nullable VARCHAR `ab`, single column | B `SHA-256(01 02000000 6162)` = `50689cfad79bcb0617484629f2d4ea14e2547e22aef83bebda6bdf51e7b963d8` |
+| Input                                                     | Key                                                                                                         |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| NOT NULL INT 1, single column                             | N `1`                                                                                                       |
+| NOT NULL DECIMAL(5,2) 1.50, single column                 | N `1.5`                                                                                                     |
+| NOT NULL DECIMAL(16,2) 1.50, single column                | B `96000000000000` (coefficient 150n in seven bytes)                                                        |
+| BIGINT -1 normalized bytes                                | `ffffffffffffffff`                                                                                          |
+| DATE 2000-01-01 normalized bytes                          | `cd2a0000`, 10957                                                                                           |
+| DATETIME 9999-12-31 23:59:59.999999 normalized bytes      | `ff5f73cc0c448403`, 253402300799999999                                                                      |
+| TIMESTAMP 1970-01-01 00:00:01.000001 UTC normalized bytes | `41420f0000000000`, 1000001                                                                                 |
+| TIME -00:00:01.5 normalized bytes                         | `a01ce9ffffffffff`, -1500000                                                                                |
+| YEAR 2024 normalized bytes                                | `e8070000`, int32 2024                                                                                      |
+| DECIMAL(5,2) 1.50 normalized bytes                        | `000000000000f83f`, binary64 1.5                                                                            |
+| DECIMAL(65,0) 2^53 normalized bytes                       | `00000000000020000000000000000000000000000000000000000000`                                                  |
+| NOT NULL DOUBLE 1, single column                          | N `1`                                                                                                       |
+| NOT NULL DOUBLE -1, single column                         | N `-1`                                                                                                      |
+| NOT NULL DOUBLE -0, single column                         | N `0`                                                                                                       |
+| `utf8mb4_0900_bin` `abc` in NOT NULL VARCHAR(4)           | S `abc`, direct                                                                                             |
+| `ascii_bin` 17 `a` in NOT NULL VARCHAR(17)                | S `aaaaaaaaaaaaaaaaa`, direct                                                                               |
+| `ascii_general_ci` 17 `a` in NOT NULL VARCHAR(17)         | S `AAAAAAAAAAAAAAAAA`, canonical                                                                            |
+| (`ab`, `c`), composite NOT NULL VARCHARs                  | B `SHA-256(02000000 6162 01000000 63)` = `60014a36d7b05b0730e42a8b96faa1ffb4bd28469aea4000191179f01561ddb7` |
+| (`a`, `bc`), composite NOT NULL VARCHARs                  | B `SHA-256(01000000 61 02000000 6263)` = `47ea6f805c5b663e33012cd34184e1398ad81a0dcea50071346f05d26692e843` |
+| (INT 1, INT 2), composite NOT NULL                        | B `SHA-256(01000000 02000000)` = `34fb5c825de7ca4aea6e712f19d439c1da0c92c37b423936c5f618545ca4fa1f`         |
+| Nullable INT 1, single column                             | B `SHA-256(01 01000000)` = `b3844634762d8e075473fc1cd774d0f251c6512e27e67e43e7b9ae69efff56f3`               |
+| Nullable INT NULL, encoded number PK 10                   | B `SHA-256(00 0000000000002440)` = `5ea33b52c70829dfc2f432df7c3bd4f8505f9fe2d90c2f072ba32228c0515f26`       |
+| Nullable INT NULL, unsigned BIGINT PK 2^64−1              | B `SHA-256(00 ffffffffffffffff)` = `9def0fa72f2e47121f76669bb34e840056e33b7cb205287c2e7b765bf6ff0a07`       |
+| Nullable VARCHAR `ab`, single column                      | B `SHA-256(01 02000000 6162)` = `50689cfad79bcb0617484629f2d4ea14e2547e22aef83bebda6bdf51e7b963d8`          |

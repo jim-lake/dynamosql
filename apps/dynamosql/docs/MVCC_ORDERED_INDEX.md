@@ -58,24 +58,24 @@ For a variable binary payload, escape each `00` as `00 ff`. An ASCII character f
 
 ## Value bytes
 
-| Type             | Encoding                                                                                |
-| ---------------- | --------------------------------------------------------------------------------------- |
-| Signed integer   | `U_w(x + 2^(8*w - 1))` |
-| Unsigned integer | `U_w(x)` |
-| BIT(M)           | `U_w(x)`, unsigned, with `w = ceil(M/8)` |
-| DECIMAL(p,s), p ≤ 15 | Ordered IEEE binary64 of the unscaled SQL number, as for DOUBLE (8 bytes) |
+| Type                 | Encoding                                                                                                         |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Signed integer       | `U_w(x + 2^(8*w - 1))`                                                                                           |
+| Unsigned integer     | `U_w(x)`                                                                                                         |
+| BIT(M)               | `U_w(x)`, unsigned, with `w = ceil(M/8)`                                                                         |
+| DECIMAL(p,s), p ≤ 15 | Ordered IEEE binary64 of the unscaled SQL number, as for DOUBLE (8 bytes)                                        |
 | DECIMAL(p,s), p ≥ 16 | Write `U_w(n + M)` for the supplied coefficient `n` and `M = 10^p - 1`. Use the smallest `w` with `256^w > 2*M`. |
-| FLOAT            | Ordered IEEE binary32, 4 bytes                                                          |
-| DOUBLE           | Ordered IEEE binary64, 8 bytes                                                          |
-| Binary           | Escaped stored bytes                                                                    |
-| BLOB             | Escaped stored bytes                                                                    |
-| Character        | Complete `weightString` frame                                                           |
-| TEXT             | Same as Character                                                                       |
-| DATE             | `U_4(c)`, where `c = year*10000 + month*100 + day` |
-| DATETIME         | `U64(c*86400000000 + microseconds_since_midnight)` |
-| TIMESTAMP        | `U64(stored_microseconds + 2^63)`, including the SQL zero sentinel |
-| TIME             | `U64(duration_microseconds + 2^63)` |
-| YEAR             | `U_4(year)`; the admitted int32 years are nonnegative, including SQL year zero |
+| FLOAT                | Ordered IEEE binary32, 4 bytes                                                                                   |
+| DOUBLE               | Ordered IEEE binary64, 8 bytes                                                                                   |
+| Binary               | Escaped stored bytes                                                                                             |
+| BLOB                 | Escaped stored bytes                                                                                             |
+| Character            | Complete `weightString` frame                                                                                    |
+| TEXT                 | Same as Character                                                                                                |
+| DATE                 | `U_4(c)`, where `c = year*10000 + month*100 + day`                                                               |
+| DATETIME             | `U64(c*86400000000 + microseconds_since_midnight)`                                                               |
+| TIMESTAMP            | `U64(stored_microseconds + 2^63)`                                                                                |
+| TIME                 | `U64(duration_microseconds + 2^63)`                                                                              |
+| YEAR                 | `U_4(year)` for years 1901 through 2155 inclusive                                                                |
 
 Choose integer payload width from the column definition. TINYINT (including BOOL and BOOLEAN), SMALLINT, MEDIUMINT, INT/INTEGER and BIGINT/SERIAL use 1, 2, 3, 4 and 8 bytes respectively. SERIAL is unsigned BIGINT. The sizing function adds the component marker to this width. A non-NULL signed TINYINT contributes two bytes in total and preserves all 256 SQL values. [Integer and DECIMAL inputs](MVCC_STORAGE_SPEC.md#column-values)
 
@@ -83,7 +83,7 @@ Escape and terminate variable binary payloads exactly once, using tuple framing.
 
 For FLOAT/DOUBLE, apply SQL precision and normalize either zero to positive zero. Interpret IEEE bits as unsigned: complement every bit for negative values; otherwise flip the sign bit. Write the result big-endian. NaN and infinities are invalid. Out-of-N-range DOUBLE row values store these same eight value bytes without the component marker. Index encoding is identical for N-backed and B-backed DOUBLEs; reuse a B-backed value's ordered bytes without transforming them again.
 
-For DATE and DATETIME, recover the UTC calendar fields from the epoch count or reserved code and encode their calendar order. Split negative epoch microseconds using floor division so the time of day is always nonnegative. The DATETIME calendar rank fits a signed int64 through year 9999. TIMESTAMP and TIME use the signed input count biased into unsigned order. Write each value big-endian after the non-NULL marker. [Temporal inputs and reserved codes](MVCC_STORAGE_SPEC.md#column-values)
+For DATE and DATETIME, recover the UTC calendar fields from the validated epoch count and encode their calendar order. Split negative epoch microseconds using floor division so the time of day is always nonnegative. The DATETIME calendar rank fits a signed int64 through year 9999. TIMESTAMP and TIME use the signed input count biased into unsigned order. Write each value big-endian after the non-NULL marker. [Temporal input domains](MVCC_STORAGE_SPEC.md#column-values)
 
 JSON, spatial, ENUM, SET, prefix, expression, and descending key encodings are unspecified; reject such index definitions until their encodings are specified.
 
@@ -105,46 +105,45 @@ MySQL treats `ascii_bin` and `ascii_general_ci` as PAD SPACE. Ordered indexes do
 
 ## Byte fixtures
 
-| Input                                               | Hex                                          |
-| --------------------------------------------------- | -------------------------------------------- |
-| NULL component                                      | `00`                                         |
-| Empty binary component                              | `010000`                                     |
-| Binary `00 ff` component                            | `0100ffff0000`                               |
-| Binary `61` component                               | `01610000`                                   |
-| `ascii_bin` empty string component                  | `01`                                         |
-| `ascii_bin` NUL component                           | `0201`                                       |
-| `ascii_bin` `a` component                           | `6301`                                       |
-| `ascii_bin` `a` followed by NUL component           | `630201`                                     |
-| `ascii_general_ci` `a` or `A` component             | `4301`                                       |
-| Binary `61 00` component                            | `016100ff0000`                               |
-| Signed BOOL -1 component | `017f` |
-| Signed TINYINT 2 component | `0182` |
-| Signed SMALLINT 0 component | `018000` |
-| Signed MEDIUMINT -1 component | `017fffff` |
-| Signed INT 1 component | `0180000001` |
-| BIT(9) 256 component | `010100` |
-| Signed BIGINT -1 component                          | `017fffffffffffffff`                         |
-| Signed BIGINT 0 component                           | `018000000000000000`                         |
-| Signed BIGINT 1 component                           | `018000000000000001`                         |
-| Unsigned BIGINT 1 component                         | `010000000000000001`                         |
-| DECIMAL(4,2) -1.00 component                        | `01400fffffffffffff`                                     |
-| DECIMAL(4,2) 0.00 component                         | `018000000000000000`                                     |
-| DECIMAL(4,2) 1.00 component                         | `01bff0000000000000`                                     |
-| DECIMAL(16,2) 1.50 component, input 150n | `012386f26fc10095` |
-| DOUBLE -1 component                                 | `01400fffffffffffff`                         |
-| DOUBLE 0 component                                  | `018000000000000000`                         |
-| DOUBLE 1 component                                  | `01bff0000000000000`                         |
-| FLOAT -1 component                                  | `01407fffff`                                 |
-| FLOAT 0 component                                   | `0180000000`                                 |
-| FLOAT 1 component                                   | `01bf800000`                                 |
-| DATE 2000-01-01 component | `0101312d65` |
-| DATETIME 9999-12-31 23:59:59.999999 component | `0177e4c13b1ac7ffff` |
-| TIME -00:00:01.5 component | `017fffffffffe91ca0` |
-| TIMESTAMP 1970-01-01 00:00:01.000001 UTC component | `0180000000000f4241` |
-| YEAR 2024 component | `01000007e8` |
-| YEAR 0000 component | `0100000000` |
-| TX_ID 42, change ordinal 1 suffix                   | `000000000000002a00000001`                   |
-| Unique unsigned BIGINT key 5, TX_ID 42, ordinal 0          | `010000000000000005000000000000002a00000000` |
-| Nonunique unsigned BIGINT key 5, TX_ID 42, ordinal 0       | `010000000000000005000000000000002a00000000` |
-| Same nonunique key, second row, ordinal 1, TX_ID 42 | `010000000000000005000000000000002a00000001` |
-| Unique NULL key, TX_ID 42, ordinal 0                | `00000000000000002a00000000`                 |
+| Input                                                | Hex                                          |
+| ---------------------------------------------------- | -------------------------------------------- |
+| NULL component                                       | `00`                                         |
+| Empty binary component                               | `010000`                                     |
+| Binary `00 ff` component                             | `0100ffff0000`                               |
+| Binary `61` component                                | `01610000`                                   |
+| `ascii_bin` empty string component                   | `01`                                         |
+| `ascii_bin` NUL component                            | `0201`                                       |
+| `ascii_bin` `a` component                            | `6301`                                       |
+| `ascii_bin` `a` followed by NUL component            | `630201`                                     |
+| `ascii_general_ci` `a` or `A` component              | `4301`                                       |
+| Binary `61 00` component                             | `016100ff0000`                               |
+| Signed BOOL -1 component                             | `017f`                                       |
+| Signed TINYINT 2 component                           | `0182`                                       |
+| Signed SMALLINT 0 component                          | `018000`                                     |
+| Signed MEDIUMINT -1 component                        | `017fffff`                                   |
+| Signed INT 1 component                               | `0180000001`                                 |
+| BIT(9) 256 component                                 | `010100`                                     |
+| Signed BIGINT -1 component                           | `017fffffffffffffff`                         |
+| Signed BIGINT 0 component                            | `018000000000000000`                         |
+| Signed BIGINT 1 component                            | `018000000000000001`                         |
+| Unsigned BIGINT 1 component                          | `010000000000000001`                         |
+| DECIMAL(4,2) -1.00 component                         | `01400fffffffffffff`                         |
+| DECIMAL(4,2) 0.00 component                          | `018000000000000000`                         |
+| DECIMAL(4,2) 1.00 component                          | `01bff0000000000000`                         |
+| DECIMAL(16,2) 1.50 component, input 150n             | `012386f26fc10095`                           |
+| DOUBLE -1 component                                  | `01400fffffffffffff`                         |
+| DOUBLE 0 component                                   | `018000000000000000`                         |
+| DOUBLE 1 component                                   | `01bff0000000000000`                         |
+| FLOAT -1 component                                   | `01407fffff`                                 |
+| FLOAT 0 component                                    | `0180000000`                                 |
+| FLOAT 1 component                                    | `01bf800000`                                 |
+| DATE 2000-01-01 component                            | `0101312d65`                                 |
+| DATETIME 9999-12-31 23:59:59.999999 component        | `0177e4c13b1ac7ffff`                         |
+| TIME -00:00:01.5 component                           | `017fffffffffe91ca0`                         |
+| TIMESTAMP 1970-01-01 00:00:01.000001 UTC component   | `0180000000000f4241`                         |
+| YEAR 2024 component                                  | `01000007e8`                                 |
+| TX_ID 42, change ordinal 1 suffix                    | `000000000000002a00000001`                   |
+| Unique unsigned BIGINT key 5, TX_ID 42, ordinal 0    | `010000000000000005000000000000002a00000000` |
+| Nonunique unsigned BIGINT key 5, TX_ID 42, ordinal 0 | `010000000000000005000000000000002a00000000` |
+| Same nonunique key, second row, ordinal 1, TX_ID 42  | `010000000000000005000000000000002a00000001` |
+| Unique NULL key, TX_ID 42, ordinal 0                 | `00000000000000002a00000000`                 |
