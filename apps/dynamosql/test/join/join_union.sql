@@ -1,0 +1,12 @@
+CREATE DATABASE IF NOT EXISTS mem_join_forms;
+USE mem_join_forms;
+CREATE TEMPORARY TABLE ta (id INT, x INT, k CHAR(1));
+CREATE TEMPORARY TABLE tb (id INT, y INT, k CHAR(1));
+CREATE TEMPORARY TABLE tc (id INT, z INT, k CHAR(1));
+CREATE TEMPORARY TABLE tu (id INT, v INT);
+INSERT INTO ta (id, x, k) VALUES (1, 10, 'a'), (2, 20, 'b'), (4, 40, 'z');
+INSERT INTO tb (id, y, k) VALUES (2, 200, 'b'), (3, 300, 'c'), (5, 500, 'q');
+INSERT INTO tc (id, z, k) VALUES (2, 2000, 'b'), (3, 3000, 'x'), (6, 6000, 'w');
+INSERT INTO tu (id, v) VALUES (2, 7), (9, 9);
+SELECT id FROM ta RIGHT JOIN tb USING (id) UNION SELECT id FROM tc RIGHT JOIN tu USING (id) ORDER BY id;
+SELECT d.id FROM (SELECT id FROM ta) AS d RIGHT JOIN (SELECT id FROM tb) AS s ON d.id = s.id UNION ALL SELECT s.id FROM (SELECT id FROM tc) AS d RIGHT JOIN (SELECT id FROM tu) AS s ON d.id = s.id ORDER BY id;

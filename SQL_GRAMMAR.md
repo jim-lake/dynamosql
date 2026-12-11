@@ -73,8 +73,9 @@ Source: MySQL 8.4 Reference Manual, chapter 15 (SQL statements), chapter 11 (lan
 | Index hint `IGNORE INDEX`, `IGNORE KEY`                                        |    ❌     |                                                                 |
 | Index hint `FORCE INDEX`, `FORCE KEY`                                          |    ❌     |                                                                 |
 | Several index hints on one table                                               |    ❌     |                                                                 |
-| Parenthesized table reference group `( table_references )`                     |    ❌     | |
-| ODBC escape `{ OJ table_reference join_type ... }`                             |    ❌     |                                                                 |
+| Parenthesized table reference group `( table_references )`, leftmost or as an `INNER`/`CROSS JOIN` operand |    ✅     | `join/join_group.sql` |
+| Parenthesized table reference group as a `LEFT`/`RIGHT` join operand                     |    ❌     | |
+| ODBC escape `{ OJ table_reference join_type ... }`                             |    ✅     | `join/join_odbc_oj.sql` |
 
 ### Joins
 
@@ -87,19 +88,19 @@ Source: MySQL 8.4 Reference Manual, chapter 15 (SQL statements), chapter 11 (lan
 | `INNER JOIN ... USING (...)`                                   |    ✅     | `join/join_using.sql`                                          |
 | `LEFT [OUTER] JOIN ... ON`                                     |    ✅     | `join/join.sql`                                                |
 | `LEFT [OUTER] JOIN ... USING (...)`                            |    ✅     | `join/join_using.sql`                                          |
-| `RIGHT [OUTER] JOIN ... ON`                                    |    ❌     | |
-| `RIGHT [OUTER] JOIN ... USING (...)`                           |    ❌     |                                                                |
-| `CROSS JOIN ... ON` or `... USING` (with `CROSS JOIN` keyword) |    ❌     | |
-| `NATURAL [INNER] JOIN`                                         |    ✅     | `join/join_using.sql`                                          |
-| `NATURAL LEFT [OUTER] JOIN`                                    |    ✅     | `join/join_using.sql`                                          |
-| `NATURAL RIGHT [OUTER] JOIN`                                   |    ❌     |                                                                |
-| `STRAIGHT_JOIN` between tables                                 |    ❌     |                                                                |
+| `RIGHT [OUTER] JOIN ... ON`                                    |    ✅     | `join/join_right.sql`, `join/join_right_raw.sql` |
+| `RIGHT [OUTER] JOIN ... USING (...)`                           |    ✅     | `join/join_right.sql`, `join/join_right_raw.sql` |
+| `CROSS JOIN ... ON` or `... USING` (with `CROSS JOIN` keyword) |    ✅     | `join/join_cross_straight.sql` |
+| `NATURAL [INNER] JOIN`                                         |    ✅     | `join/join_natural.sql`                                        |
+| `NATURAL LEFT [OUTER] JOIN`                                    |    ✅     | `join/join_natural.sql`                                        |
+| `NATURAL RIGHT [OUTER] JOIN`                                   |    ✅     | `join/join_natural.sql`, `join/join_right.sql`, `join/join_right_raw.sql` |
+| `STRAIGHT_JOIN` between tables                                 |    ✅     | `join/join_cross_straight.sql`                                 |
 | Join ON with several conditions                                |    ✅     | `join/edge_cases.sql`                                          |
 | Join ON with an expression (`CAST`)                            |    ✅     | `join/edge_cases.sql`                                          |
 | Join of three or more tables                                   |    ✅     | `join/join_using.sql`                                          |
 | Self join with aliases                                         |    ✅     | `join/join_using.sql`                                          |
 | Join with a derived table                                      |    ✅     | `select/derived_table.sql`                                     |
-| Join ON with a subquery                                        |    ❌     |                                                                |
+| Join ON with a subquery                                        |    ✅     | `join/join_on_subquery.sql`, `join/join_on_subquery_error.sql` |
 | Join with a `LATERAL` derived table (any join type)            |    ✅     | `join/lateral.sql`, with qualified outer references. |
 
 ### Derived tables and LATERAL

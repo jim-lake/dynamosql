@@ -1,0 +1,12 @@
+CREATE DATABASE IF NOT EXISTS mem_join_on_subq_err;
+USE mem_join_on_subq_err;
+CREATE TEMPORARY TABLE a (id INT PRIMARY KEY, x INT);
+CREATE TEMPORARY TABLE b (id INT PRIMARY KEY, y INT);
+CREATE TEMPORARY TABLE c (id INT PRIMARY KEY, z INT);
+INSERT INTO a (id, x) VALUES (1, 10), (2, 20);
+INSERT INTO b (id, y) VALUES (1, 100), (2, 200);
+INSERT INTO c (id, z) VALUES (1, 1000), (2, 2000);
+SELECT a.id, b.id AS bid FROM a JOIN b ON a.id = (SELECT id FROM c) ORDER BY a.id, b.id;
+SELECT a.id, b.id AS bid FROM a LEFT JOIN b ON b.id = (SELECT id FROM c) ORDER BY a.id, b.id;
+SELECT a.id, b.id AS bid FROM a RIGHT JOIN b ON a.id = (SELECT id FROM c WHERE id > 1 OR id < 3) ORDER BY a.id, b.id;
+SELECT a.id, b.id AS bid FROM a JOIN b ON a.id = (SELECT id, z FROM c WHERE id = 1) ORDER BY a.id, b.id;

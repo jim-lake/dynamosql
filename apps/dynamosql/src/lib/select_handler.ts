@@ -62,6 +62,53 @@ import type {
   Select,
 } from 'node-sql-parser/build/mysql';
 
+const INNER_JOIN_KEYWORDS = ['INNER JOIN', 'CROSS JOIN'];
+
+function _flattenFromList(from: From[]): From[] {
+  return from.flatMap((item, index): From[] => {
+    if (
+      !('expr' in item) ||
+      !('parentheses' in item || 'odbc_outer_join' in item)
+    ) {
+      return [item];
+    }
+    const group = item;
+    if (!Array.isArray(group.expr)) {
+      return [item];
+    }
+    const joins = 'joins' in group ? group.joins : [];
+    const inner = _flattenFromList([...group.expr, ...joins]);
+    if (index === 0) {
+      return inner;
+    }
+    const isInner = !group.join || INNER_JOIN_KEYWORDS.includes(group.join);
+    const isPlain = inner.every(
+      (member) =>
+        !('using' in member && member.using) &&
+        (!('join' in member) ||
+          !member.join ||
+          INNER_JOIN_KEYWORDS.includes(member.join))
+    );
+    if (!isInner || !isPlain || group.using) {
+      throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+    }
+    const tail = inner.at(-1);
+    if (!group.on || !tail) {
+      return inner;
+    }
+    const tailOn = 'on' in tail ? tail.on : undefined;
+    const on = tailOn
+      ? {
+          type: 'binary_expr' as const,
+          operator: 'AND',
+          left: tailOn,
+          right: group.on,
+        }
+      : group.on;
+    return [...inner.slice(0, -1), { ...tail, on }];
+  });
+}
+
 function _isSelect(ast: AST): ast is Select {
   return ast.type === 'select';
 }
@@ -268,6 +315,11 @@ export async function iterQuery(
   ) {
     ast.from = null;
   }
+  if (ast.type === 'select' && Array.isArray(ast.from)) {
+    ast.from = _flattenFromList(ast.from);
+  } else if (ast.type === 'select' && ast.from && 'joins' in ast.from) {
+    ast.from = _flattenFromList([...ast.from.expr, ...ast.from.joins]);
+  }
   const subqueryValues: SubqueryValues = new Map();
   await collectScalarSubqueries(ast.where, params, subqueryValues);
   if (ast.type === 'select') {
@@ -275,6 +327,13 @@ export async function iterQuery(
     if (Array.isArray(ast.columns)) {
       for (const column of ast.columns) {
         await collectScalarSubqueries(column.expr, params, subqueryValues);
+      }
+    }
+    if (Array.isArray(ast.from)) {
+      for (const item of ast.from) {
+        if ('on' in item) {
+          await collectScalarSubqueries(item.on, params, subqueryValues);
+        }
       }
     }
   }
@@ -383,15 +442,31 @@ async function _evaluateReturn(
           (!tableInfo.is_open || col.mysqlType !== undefined)
       )
     );
+    const fromList = ast.type === 'update' ? ast.table : ast.from;
+    const fromItems: From[] = Array.isArray(fromList) ? fromList : [];
+    const commonFroms = fromItems.filter(
+      (item) =>
+        'using' in item &&
+        Array.isArray(item.using) &&
+        item.using.some((using) => using.value.toLowerCase() === name_lc)
+    );
+    let owner = owners[0]?.[0];
     if (owners.length > 1) {
-      throw new SQLError({
-        code: 'ER_NON_UNIQ_ERROR',
-        sqlMessage: `Column '${name}' in field list is ambiguous`,
-      });
+      if (commonFroms.length === 0) {
+        throw new SQLError({
+          code: 'ER_NON_UNIQ_ERROR',
+          sqlMessage: `Column '${name}' in field list is ambiguous`,
+        });
+      }
+      owner =
+        commonFroms
+          .filter(
+            (item) => 'join' in item && String(item.join).includes('RIGHT')
+          )
+          .at(-1) ?? fromItems.find((item) => owners.some(([f]) => f === item));
     }
-    const owner = owners[0];
     if (owner) {
-      columnRefMap.set(ref, { from: owner[0] });
+      columnRefMap.set(ref, { from: owner });
     } else if (isGroupAlias) {
       continue;
     } else if (
@@ -399,10 +474,9 @@ async function _evaluateReturn(
     ) {
       throw new SQLError({ err: 'column_not_found', args: [name] });
     } else {
-      const fromList = ast.type === 'update' ? ast.table : ast.from;
-      const openFrom = Array.isArray(fromList)
-        ? fromList.find((item) => tableInfoMap.get(item)?.is_open)
-        : undefined;
+      const openFrom = fromItems.find(
+        (item) => tableInfoMap.get(item)?.is_open
+      );
       columnRefMap.set(ref, { from: openFrom });
     }
   }

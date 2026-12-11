@@ -120,19 +120,28 @@ async function _runInsert(
       }
     }
     list = [obj];
-  } else if (
-    ast.columns &&
-    ast.columns.length > 0 &&
-    ast.values &&
-    ast.values.type === 'select'
-  ) {
+  } else if (ast.values && ast.values.type === 'select') {
     const opts = { ast: ast.values, session, signal, dynamodb };
     const { rows, queryColumns, state } =
       await SelectHandler.internalQuery(opts);
     const defs = columnDefs(queryColumns, state);
+    const names =
+      ast.columns ??
+      (
+        await engine.getTableInfo({
+          dynamodb,
+          database: params.database,
+          table: table ?? '',
+          session,
+          signal,
+        })
+      ).column_list.map((col) => col.name);
+    if (names.length !== defs.length) {
+      throw new SQLError({ err: 'ER_WRONG_VALUE_COUNT_ON_ROW', args: [1] });
+    }
     list = rows.map((row) => {
       const obj: CellRow = {};
-      ast.columns?.forEach((name: string, i: number) => {
+      names.forEach((name: string, i: number) => {
         const def = defs[i];
         if (def && i < row.length) {
           obj[name] = row[i] ?? null;
@@ -290,7 +299,7 @@ async function _runInsert(
 }
 function _checkAst(ast: InsertReplaceExtended) {
   if (ast.values?.type === 'select') {
-    if (ast.columns?.length !== ast.values.columns.length) {
+    if (ast.columns && ast.columns.length !== ast.values.columns.length) {
       throw new SQLError({ err: 'ER_WRONG_VALUE_COUNT_ON_ROW', args: [1] });
     }
   }

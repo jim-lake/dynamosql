@@ -17,6 +17,50 @@ describe('Join', function () {
     nestTables: true,
     verify_field_types: true,
   });
+  runTests('join_right.sql', path.join(__dirname, 'join_right.sql'), {
+    session: { resultObjects: true },
+    nestTables: true,
+    verify_field_types: true,
+  });
+  runTests(
+    'join_right_raw.sql',
+    path.join(__dirname, 'join_right_raw.sql'),
+    { timeout: 60000, session: { resultObjects: true }, nestTables: true },
+    true
+  );
+  runTests(
+    'join_cross_straight.sql',
+    path.join(__dirname, 'join_cross_straight.sql'),
+    {
+      session: { resultObjects: true },
+      nestTables: true,
+      verify_field_types: true,
+    }
+  );
+  runTests('join_natural.sql', path.join(__dirname, 'join_natural.sql'), {
+    session: { resultObjects: true },
+    nestTables: true,
+    verify_field_types: true,
+  });
+  runTests('join_union.sql', path.join(__dirname, 'join_union.sql'), {
+    session: { resultObjects: true },
+    verify_field_types: true,
+  });
+  runTests('join_forms.sql', path.join(__dirname, 'join_forms.sql'), {
+    session: { resultObjects: true },
+    nestTables: true,
+    verify_field_types: true,
+  });
+  runTests('join_group.sql', path.join(__dirname, 'join_group.sql'), {
+    session: { resultObjects: true },
+    nestTables: true,
+    verify_field_types: true,
+  });
+  runTests('join_odbc_oj.sql', path.join(__dirname, 'join_odbc_oj.sql'), {
+    session: { resultObjects: true },
+    nestTables: true,
+    verify_field_types: true,
+  });
   runTests(
     'column_resolution.sql',
     path.join(__dirname, 'column_resolution.sql'),
@@ -29,6 +73,25 @@ describe('Join', function () {
   runTests(
     'column_resolution_error.sql',
     path.join(__dirname, 'column_resolution_error.sql'),
+    {
+      session: { resultObjects: true },
+      nestTables: true,
+      allowedErrors: 'SAME_CODE',
+      verify_field_types: true,
+    }
+  );
+  runTests(
+    'join_on_subquery.sql',
+    path.join(__dirname, 'join_on_subquery.sql'),
+    {
+      session: { resultObjects: true },
+      nestTables: true,
+      verify_field_types: true,
+    }
+  );
+  runTests(
+    'join_on_subquery_error.sql',
+    path.join(__dirname, 'join_on_subquery_error.sql'),
     {
       session: { resultObjects: true },
       nestTables: true,

@@ -52,6 +52,7 @@ async function _getFromTable(
     requestAll,
     columnRefMap,
     subqueryValues,
+    nullableFroms,
   } = params;
   const { table } = from;
   const requestSet = requestSets.get(from) ?? new Set<string>();
@@ -62,11 +63,12 @@ async function _getFromTable(
       ? '*'
       : request_columns.map(escapeIdentifier).join(',');
   let sql = `SELECT ${column_sql} FROM ${escapeIdentifier(table)}`;
-  // Don't push down WHERE clause for LEFT JOIN tables (right side of join)
+  // Don't push down WHERE clause for tables that can be null-padded by an outer join
   // The WHERE clause must be applied after the join
   const is_left_join = from.join ? from.join.indexOf('LEFT') >= 0 : false;
+  const is_nullable = nullableFroms?.has(from) === true;
   const where_result =
-    where && !is_left_join
+    where && !is_left_join && !is_nullable
       ? convertWhere(where, {
           session,
           signal,

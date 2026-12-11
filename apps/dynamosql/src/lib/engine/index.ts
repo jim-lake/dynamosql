@@ -104,6 +104,7 @@ export interface RowListParams {
   columnRefMap: Map<ColumnRef, ColumnRefInfo>;
   subqueryValues?: SubqueryValues;
   orderBy?: Map<From, OrderBySpec>;
+  nullableFroms?: Set<From>;
 }
 export type CellValue = MysqlValue;
 export type CellRow = Record<string, CellValue>;

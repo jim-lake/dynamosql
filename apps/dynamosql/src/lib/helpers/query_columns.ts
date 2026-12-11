@@ -87,8 +87,13 @@ export function expandStarColumns(
               !table && 'using' in from
                 ? from.using?.map((item) => item.value)
                 : [];
-            if (usingColumns?.length) {
-              const left = ret.splice(star_start);
+            const isRightUsing = Boolean(
+              usingColumns?.length &&
+              'join' in from &&
+              from.join?.includes('RIGHT')
+            );
+            const left = usingColumns?.length ? ret.splice(star_start) : [];
+            if (usingColumns?.length && !isRightUsing) {
               const using_cols = left.filter((c) =>
                 usingColumns.includes(c.result.orgName ?? '')
               );
@@ -97,10 +102,14 @@ export function expandStarColumns(
                 ...left.filter((c) => !using_cols.includes(c))
               );
             }
-            info?.columns.forEach((c) => {
-              if (usingColumns?.includes(c.name)) {
-                return;
-              }
+            const cols = info?.columns ?? [];
+            const emitted = isRightUsing
+              ? [
+                  ...cols.filter((c) => usingColumns?.includes(c.name)),
+                  ...cols.filter((c) => !usingColumns?.includes(c.name)),
+                ]
+              : cols.filter((c) => !usingColumns?.includes(c.name));
+            emitted.forEach((c) => {
               const colRef = {
                 type: 'column_ref' as const,
                 db: isBaseFrom(from) && !from.as ? from.db : null,
@@ -115,6 +124,13 @@ export function expandStarColumns(
                 result: _makeResultColumn(c),
               });
             });
+            if (isRightUsing) {
+              ret.push(
+                ...left.filter(
+                  (c) => !usingColumns?.includes(c.result.orgName ?? '')
+                )
+              );
+            }
           }
         }
       } else {

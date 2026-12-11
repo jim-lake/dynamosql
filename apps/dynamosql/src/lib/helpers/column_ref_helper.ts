@@ -362,6 +362,16 @@ function _resolveObject(
         const baseFroms = Array.isArray(astFrom)
           ? astFrom.filter(isBaseFrom)
           : [];
+        const usingRightFroms = Array.isArray(astFrom)
+          ? astFrom.filter(
+              (item) =>
+                'using' in item &&
+                Array.isArray(item.using) &&
+                item.using.some((using) => using.value === obj.column) &&
+                'join' in item &&
+                item.join?.includes('RIGHT')
+            )
+          : [];
         const isUsingName = Array.isArray(astFrom)
           ? astFrom.some(
               (item) =>
@@ -389,7 +399,8 @@ function _resolveObject(
           (isBaseFrom(firstFrom) ||
             isDerivedFrom(firstFrom) ||
             isJsonTableFrom(firstFrom));
-        from = cached ?? (isSource ? firstFrom : undefined);
+        const usingRightFrom = usingRightFroms.at(-1);
+        from = usingRightFrom ?? cached ?? (isSource ? firstFrom : undefined);
       }
     }
     if (from) {

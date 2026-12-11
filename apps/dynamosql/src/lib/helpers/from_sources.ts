@@ -136,6 +136,15 @@ export async function loadFromSources(
     }
   }
 
+  const nullableFroms = new Set<From>();
+  for (const [index, item] of from.entries()) {
+    if ('join' in item && item.join?.includes('RIGHT') === true) {
+      for (const prior of from.slice(0, index)) {
+        nullableFroms.add(prior);
+      }
+    }
+  }
+
   const tasks = groups.map(async (group) => {
     const opts = {
       session,
@@ -148,6 +157,7 @@ export async function loadFromSources(
       columnRefMap,
       subqueryValues,
       orderBy,
+      nullableFroms,
     };
     const result = await group.engine.getRowList(opts);
     for (const order of result.orderMap.values()) {

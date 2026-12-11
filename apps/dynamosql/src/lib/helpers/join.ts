@@ -163,10 +163,12 @@ function _join(
   state: EvaluationState
 ): AsyncIterable<SourceRow[]> {
   const isLeft = 'join' in from && from.join?.includes('LEFT');
+  const isRight = 'join' in from && from.join?.includes('RIGHT');
   const using_cols =
     'using' in from ? from.using?.map((item) => item.value) : undefined;
   let on = 'on' in from ? from.on : undefined;
   const columnRefMap = state.columnRefMap;
+  const matchedChildren = isRight ? new Set<Row>() : null;
   const childIter =
     sourceMap.get(from) ??
     (async function* () {
@@ -246,8 +248,10 @@ function _join(
             outputs.push(row);
             // set sent flag to supress left finalization
             parent.source.set(from, child);
+            matchedChildren?.add(child);
           }
         } else {
+          matchedChildren?.add(child);
           if (parent.source.has(from)) {
             // amplifing parent, need to dup to mutate
             const source = new Map(parent.source);
@@ -309,6 +313,18 @@ function _join(
         }
         // all sent so dont keep track
         parentRows = [];
+      }
+      if (parentDone && childDone && matchedChildren) {
+        for (const child of childRows) {
+          if (!matchedChildren.has(child)) {
+            const source = new Map<From, Row | null>();
+            for (const left of lefts) {
+              source.set(left, null);
+            }
+            source.set(from, child);
+            outputs.push({ source, result: null, group: null });
+          }
+        }
       }
       return outputs.length > 0 ? outputs : undefined;
     }
