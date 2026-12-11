@@ -262,9 +262,6 @@ function dateArithmeticFromArgs(
 ): GetValueResult {
   assertArgCount(expr, 2);
   const [dateExpr, second] = expr.args.value;
-  if (second === undefined) {
-    throw new SQLError({ err: 'ER_PARSE_ERROR' });
-  }
   const interval =
     'type' in second && second.type === 'interval' ? second : null;
   if (!interval && !dayDefault) {
@@ -428,7 +425,8 @@ function weekHandler(
 ): GetValueResult {
   assertArgCount(expr, 1, 2);
   const { timeZone } = state.session;
-  const [dateExpr, modeExpr] = expr.args.value;
+  const [dateExpr] = expr.args.value;
+  const modeExpr = expr.args.value.at(1);
   const operands: Operand[] = [dateOperand(dateExpr, timeZone)];
   if (modeExpr !== undefined) {
     operands.push({
@@ -628,7 +626,8 @@ export const DateCalcFunctions: Record<string, FunctionHandler> = {
   timestamp: (expr, state) => {
     assertArgCount(expr, 1, 2);
     const { timeZone } = state.session;
-    const [dateExpr, timeExpr] = expr.args.value;
+    const [dateExpr] = expr.args.value;
+    const timeExpr = expr.args.value.at(1);
     const decimals = getExprMysqlType(expr, state).scale ?? 0;
     const operands: Operand[] = [dateOperand(dateExpr, timeZone)];
     if (timeExpr !== undefined) {

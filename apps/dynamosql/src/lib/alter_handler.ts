@@ -100,7 +100,12 @@ async function _runAlterTable(
       }
     } else if (def.resource === 'index' && 'action' in def) {
       if (def.action === 'add') {
-        const columns = def.definition.map((sub) => String(sub.column));
+        const columns = def.definition.map((sub) => {
+          if (!('column' in sub)) {
+            throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+          }
+          return String(sub.column);
+        });
         await _addIndex(engine, {
           dynamodb,
           session,

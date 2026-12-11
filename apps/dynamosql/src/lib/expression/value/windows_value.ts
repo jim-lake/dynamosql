@@ -45,7 +45,9 @@ function lagLead(name: 'lag' | 'lead'): WindowFunction {
   return (expr, state) => {
     const call = expr as FunctionExpr;
     assertArgCount(call, 1, 3);
-    const [valueNode, offsetNode, defaultNode] = call.args.value;
+    const [valueNode] = call.args.value;
+    const offsetNode = call.args.value.at(1);
+    const defaultNode = call.args.value.at(2);
     const offset =
       offsetNode === undefined ? 1 : literalInteger(offsetNode, name, 0);
     const readValue = valueReader(valueNode, state);
@@ -81,7 +83,8 @@ function firstOrNth(name: 'first_value' | 'nth_value'): WindowFunction {
     if (!frame) {
       throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
     }
-    const [valueNode, positionNode] = call.args.value;
+    const [valueNode] = call.args.value;
+    const positionNode = call.args.value.at(1);
     const position =
       positionNode === undefined ? 1 : literalInteger(positionNode, name, 1);
     const readValue = valueReader(valueNode, state);

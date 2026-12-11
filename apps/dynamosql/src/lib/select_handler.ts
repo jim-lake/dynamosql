@@ -673,10 +673,10 @@ async function _evaluateReturn(
           (item, index) =>
             (item === nullTestFrom &&
               'join' in item &&
-              item.join.includes('LEFT')) ||
+              item.join?.includes('LEFT') === true) ||
             (index > fromList.indexOf(nullTestFrom) &&
               'join' in item &&
-              item.join.includes('RIGHT'))
+              item.join?.includes('RIGHT') === true)
         );
       const isFoldedNullTest =
         nullTestFrom !== undefined &&

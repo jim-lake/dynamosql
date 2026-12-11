@@ -409,8 +409,9 @@ function _exprNullable(expr: unknown, state: EvaluationState): boolean {
         fromList.some(
           (item, index) =>
             'join' in item &&
-            ((item === from && item.join.includes('LEFT')) ||
-              (index > fromList.indexOf(from) && item.join.includes('RIGHT')))
+            ((item === from && item.join?.includes('LEFT') === true) ||
+              (index > fromList.indexOf(from) &&
+                item.join?.includes('RIGHT') === true))
         );
       return isOuterSide || column?.nullable !== false;
     }

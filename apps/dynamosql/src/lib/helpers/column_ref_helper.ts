@@ -112,10 +112,7 @@ export function resolveReferences(
     if (index === 0 || !('using' in joined) || !joined.using) {
       return;
     }
-    const columns = (joined.using as unknown as { value: string }[]).map(
-      (item) => item.value
-    );
-    joined.using = columns;
+    const columns = joined.using.map((item) => item.value);
     for (const table of from.slice(0, index + 1)) {
       for (const column of columns) {
         requestSets.get(table)?.add(column);
@@ -370,7 +367,7 @@ function _resolveObject(
               (item) =>
                 'using' in item &&
                 Array.isArray(item.using) &&
-                item.using.includes(obj.column ?? '')
+                item.using.some((using) => using.value === obj.column)
             )
           : false;
         const sourceCount = Array.isArray(astFrom)

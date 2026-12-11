@@ -270,7 +270,10 @@ export async function loadFromSources(
     if (columns.length === 0) {
       return;
     }
-    joined.using = columns;
+    joined.using = columns.map((value): NonNullable<Join['using']>[number] => ({
+      type: 'default',
+      value,
+    }));
   });
   from.forEach((item, index) => {
     const joined = item as Join;
@@ -295,7 +298,7 @@ export async function loadFromSources(
     const rightNames = new Set(
       rightInfo?.columns.map((c) => c.name.toLowerCase())
     );
-    for (const column of joined.using) {
+    for (const { value: column } of joined.using) {
       const name_lc = column.toLowerCase();
       if (!leftNames.has(name_lc) || !rightNames.has(name_lc)) {
         throw new SQLError({ err: 'column_not_found', args: [column] });

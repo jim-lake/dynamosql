@@ -20,6 +20,7 @@ import type {
   ConvertDataType,
   ColumnRef,
   From,
+  Interval,
 } from 'node-sql-parser/build/mysql';
 
 export interface ConvertWhereState {
@@ -45,6 +46,7 @@ export function convertWhere(
     | ExtractFunc
     | ExprList
     | ConvertDataType
+    | Interval
     | null
     | undefined,
   state: ConvertWhereState
@@ -72,6 +74,7 @@ export function convertValueExpression(
     | ExtractFunc
     | ExprList
     | ConvertDataType
+    | Interval
     | null
     | undefined,
   state: ConvertWhereState

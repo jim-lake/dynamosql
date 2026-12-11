@@ -102,7 +102,7 @@ async function* _lateralJoin(
   params: FormJoinParams
 ): AsyncIterable<SourceRow[]> {
   const { state, runQuery, session, signal, dynamodb } = params;
-  const isLeft = 'join' in from && from.join.includes('LEFT');
+  const isLeft = 'join' in from && from.join?.includes('LEFT');
   const on = 'on' in from ? from.on : undefined;
   const onFilter = on ? compileAsync(on, state) : null;
   for await (const batch of upstream) {
@@ -162,8 +162,9 @@ function _join(
   sourceMap: Map<From, AsyncIterable<Row[]>>,
   state: EvaluationState
 ): AsyncIterable<SourceRow[]> {
-  const isLeft = 'join' in from && from.join.includes('LEFT');
-  const using_cols = 'using' in from ? from.using : undefined;
+  const isLeft = 'join' in from && from.join?.includes('LEFT');
+  const using_cols =
+    'using' in from ? from.using?.map((item) => item.value) : undefined;
   let on = 'on' in from ? from.on : undefined;
   const columnRefMap = state.columnRefMap;
   const childIter =
@@ -211,7 +212,7 @@ function _join(
             operator: '=',
             left: left_ref,
             right: right_ref,
-          } as unknown as Binary;
+          } satisfies Binary;
         });
         on = conditions.reduce(
           (acc, condition) =>
@@ -220,7 +221,7 @@ function _join(
               operator: 'AND',
               left: acc,
               right: condition,
-            }) as unknown as Binary
+            }) satisfies Binary
         );
       }
 

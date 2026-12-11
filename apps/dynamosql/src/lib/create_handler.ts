@@ -293,7 +293,10 @@ async function _createTable(
       def.constraint_type === 'primary key'
     ) {
       for (const sub of def.definition) {
-        primary_key.push(sub.column);
+        if (!('column' in sub)) {
+          throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+        }
+        primary_key.push(String(sub.column));
       }
       primaryType = _indexType(def.index_options);
     } else if (
@@ -319,7 +322,12 @@ async function _createTable(
       );
       unique_list.push({ name, key_list, type });
     } else if (def.resource === 'index') {
-      const columns = def.definition.map((sub) => String(sub.column));
+      const columns = def.definition.map((sub) => {
+        if (!('column' in sub)) {
+          throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+        }
+        return String(sub.column);
+      });
       const key_list = columns.map((column) => ({
         name: column,
         mysqlType:

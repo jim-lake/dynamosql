@@ -13,10 +13,12 @@ import type { ColumnRefInfo } from './column_ref_helper';
 import type {
   BaseFrom,
   ColumnRef,
+  DateIntervalArgs,
   ExprList,
   ExpressionValue,
   ExtractFunc,
   From,
+  Interval,
   SetList,
 } from 'node-sql-parser/build/mysql';
 
@@ -41,14 +43,32 @@ export function rewriteSetValue(
   return rewriteValue(node, resolve);
 }
 
+function isInterval(node: unknown): node is Interval {
+  return (
+    typeof node === 'object' &&
+    node !== null &&
+    'type' in node &&
+    node.type === 'interval'
+  );
+}
+
 function rewriteOperand(
-  node: ExpressionValue | ExprList | ExtractFunc,
+  node: ExpressionValue | ExprList | ExtractFunc | Interval,
   resolve: ColumnResolver
-): ExpressionValue | ExprList | ExtractFunc {
+): ExpressionValue | ExprList | ExtractFunc | Interval {
+  if (isInterval(node)) {
+    return node;
+  }
   if ('type' in node && node.type === 'expr_list') {
     return rewriteList(node, resolve);
   }
   return rewriteSetValue(node, resolve);
+}
+
+function isDateIntervalArgs(
+  args: ExprList | DateIntervalArgs
+): args is DateIntervalArgs {
+  return isInterval(args.value?.[1]);
 }
 
 function rewriteList(node: ExprList, resolve: ColumnResolver): ExprList {
@@ -96,15 +116,28 @@ function rewriteValue(
     const right = rewriteOperand(node.right, resolve);
     return { ...node, left, right };
   }
-  if (node.type === 'unary_expr' || node.type === 'cast') {
+  if (node.type === 'cast') {
     return { ...node, expr: rewriteValue(node.expr, resolve) };
+  }
+  if (node.type === 'unary_expr') {
+    const expr = isInterval(node.expr)
+      ? node.expr
+      : rewriteValue(node.expr, resolve);
+    return { ...node, expr };
   }
   if (node.type === 'function') {
     if (getFunctionName(node.name).toLowerCase() === 'values') {
       return node;
     }
-    const args = node.args ? rewriteList(node.args, resolve) : node.args;
-    return { ...node, args };
+    const { args } = node;
+    if (args && isDateIntervalArgs(args)) {
+      const [dateExpr, interval] = args.value;
+      return {
+        ...node,
+        args: { ...args, value: [rewriteValue(dateExpr, resolve), interval] },
+      };
+    }
+    return { ...node, args: args ? rewriteList(args, resolve) : args };
   }
   if (node.type === 'case') {
     const expr = node.expr ? rewriteValue(node.expr, resolve) : null;

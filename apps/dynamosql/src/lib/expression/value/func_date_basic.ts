@@ -85,7 +85,7 @@ function compileArgs(
 
 function fspDecimals(expr: FunctionExpr): number {
   assertArgCount(expr, 0, 1);
-  const [arg] = expr.args.value;
+  const arg = expr.args.value.at(0);
   if (arg === undefined) {
     return 0;
   }
@@ -124,7 +124,8 @@ function fromUnixtimeHandler(
   state: CompileState
 ): GetValueResult {
   assertArgCount(expr, 1, 2);
-  const [unixArg, formatArg] = expr.args.value;
+  const [unixArg] = expr.args.value;
+  const formatArg = expr.args.value.at(1);
   const argInfo = getExprMysqlType(unixArg, state);
   const { timeZone } = state.session;
   let decimals = 0;

@@ -16,7 +16,6 @@ import type {
   Select,
   ColumnRef,
   From,
-  Join,
   ExpressionValue,
   ExtractFunc,
   FulltextSearch,
@@ -85,7 +84,9 @@ export function expandStarColumns(
           if ((!table || getSourceName(from) === table) && dbMatches) {
             const info = tableInfoMap.get(from);
             const usingColumns =
-              !table && 'using' in from ? (from as Join).using : [];
+              !table && 'using' in from
+                ? from.using?.map((item) => item.value)
+                : [];
             if (usingColumns?.length) {
               const left = ret.splice(star_start);
               const using_cols = left.filter((c) =>

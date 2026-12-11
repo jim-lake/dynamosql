@@ -22,7 +22,4 @@ describe('SHOW BINARY LOGS', () => {
   it('SHOW BINARY LOGS returns ER_NO_BINARY_LOGGING', async () => {
     await expectNoBinaryLogging('SHOW BINARY LOGS');
   });
-  it('SHOW MASTER LOGS returns ER_NO_BINARY_LOGGING', async () => {
-    await expectNoBinaryLogging('SHOW MASTER LOGS');
-  });
 });

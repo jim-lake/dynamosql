@@ -208,7 +208,7 @@ function nameConstHandler(
 ): GetValueResult {
   assertArgCount(expr, 2);
   const [name, value] = expr.args.value;
-  if (!name || !value || !('type' in name) || !('type' in value)) {
+  if (!('type' in name) || !('type' in value)) {
     throw new SQLError({ err: 'ER_WRONG_ARGUMENTS', args: ['NAME_CONST'] });
   }
   if (name.type === 'null') {

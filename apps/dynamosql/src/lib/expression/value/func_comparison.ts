@@ -33,7 +33,6 @@ import type { CompileState, SyncGetValueResult } from './types';
 import type {
   Binary,
   ConvertDataType,
-  ExprList,
   Unary,
 } from 'node-sql-parser/build/mysql';
 
@@ -255,7 +254,9 @@ function compileComparison(
   );
 }
 
-function rowElements(expr: Binary['left']): ExprList['value'] {
+function rowElements(
+  expr: Binary['left']
+): (Binary['left'] | ConvertDataType)[] | null {
   if (!('type' in expr)) {
     return null;
   }

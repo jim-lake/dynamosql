@@ -210,6 +210,9 @@ export class Query extends EventEmitter {
     const type = ast.type;
     switch (type) {
       case 'alter':
+        if (ast.keyword !== 'table') {
+          throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+        }
         await AlterHandler.query({ ...params, ast });
         return { result: DEFAULT_RESULT, columns: undefined };
       case 'create':
