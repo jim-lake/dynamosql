@@ -22,9 +22,9 @@ export function weightString(
     case 'utf8mb4_0900_bin':
       return binaryKey(value);
     case 'ascii_bin':
-      return Buffer.from(value, 'ascii');
+      return asciiKey(value, false);
     case 'ascii_general_ci':
-      return Buffer.from(value.toUpperCase(), 'ascii');
+      return asciiKey(value, true);
     case 'utf8mb4_0900_ai_ci':
     case 'utf8mb4_0900_as_ci':
     case 'utf8mb4_0900_as_cs': {
@@ -200,6 +200,17 @@ function writeScalarCode(cp: number, out: Buffer, at: number): number {
   out[at + 1] = rest >>> 8;
   out[at + 2] = rest & 0xff;
   return 3;
+}
+
+function asciiKey(value: string, foldCase: boolean): Uint8Array {
+  const out = new Uint8Array(value.length + 1);
+  for (let i = 0; i < value.length; i++) {
+    let code = value.charCodeAt(i);
+    if (foldCase && code >= 0x61 && code <= 0x7a) code -= 0x20;
+    out[i] = SCALAR_BASE + code;
+  }
+  out[value.length] = STRING_END;
+  return out;
 }
 
 function binaryKey(value: string): Uint8Array {

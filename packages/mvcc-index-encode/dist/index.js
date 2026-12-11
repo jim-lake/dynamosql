@@ -614,6 +614,38 @@ function canonicalString(value, collation) {
   }
 }
 
+function getWeightStringBytes(collation, length) {
+  switch (collation) {
+    case "ascii_bin":
+    case "ascii_general_ci":
+      return length + 1;
+    case "utf8mb4_0900_bin":
+      return 3 * length + 1;
+    case "utf8mb4_0900_ai_ci":
+      return Math.ceil((44 * length + 8) / 8);
+    case "utf8mb4_0900_as_ci":
+      return Math.ceil((59 * length + 10) / 8);
+    case "utf8mb4_0900_as_cs":
+      return Math.ceil((76 * length + 11) / 8);
+    default:
+      throw new Error("unsupported");
+  }
+}
+function getCanonicalBytes(collation, length) {
+  switch (collation) {
+    case "ascii_bin":
+    case "ascii_general_ci":
+      return length;
+    case "utf8mb4_0900_bin":
+    case "utf8mb4_0900_ai_ci":
+    case "utf8mb4_0900_as_ci":
+    case "utf8mb4_0900_as_cs":
+      return 4 * length;
+    default:
+      throw new Error("unsupported");
+  }
+}
+
 const secondaryLengths = new Uint8Array(277);
 const secondaryCodes = new Uint16Array(277);
 const secondaryRuns = [
@@ -1350,9 +1382,9 @@ function weightString(value, collation) {
     case "utf8mb4_0900_bin":
       return binaryKey(value);
     case "ascii_bin":
-      return Buffer.from(value, "ascii");
+      return asciiKey(value, false);
     case "ascii_general_ci":
-      return Buffer.from(value.toUpperCase(), "ascii");
+      return asciiKey(value, true);
     case "utf8mb4_0900_ai_ci":
     case "utf8mb4_0900_as_ci":
     case "utf8mb4_0900_as_cs": {
@@ -1506,6 +1538,16 @@ function writeScalarCode(cp, out, at) {
   out[at + 2] = rest & 255;
   return 3;
 }
+function asciiKey(value, foldCase) {
+  const out = new Uint8Array(value.length + 1);
+  for (let i = 0; i < value.length; i++) {
+    let code = value.charCodeAt(i);
+    if (foldCase && code >= 97 && code <= 122) code -= 32;
+    out[i] = SCALAR_BASE + code;
+  }
+  out[value.length] = STRING_END;
+  return out;
+}
 function binaryKey(value) {
   const count = decodeString(value);
   const out = Buffer.allocUnsafe(count * 3 + 1);
@@ -1517,6 +1559,6 @@ function binaryKey(value) {
   return new Uint8Array(out.buffer, out.byteOffset, n + 1);
 }
 
-const STORAGE_VERSION = 1;
+const STORAGE_VERSION = 2;
 
-export { COLLATION_NAMES, STORAGE_VERSION, canonicalString, weightString };
+export { COLLATION_NAMES, STORAGE_VERSION, canonicalString, getCanonicalBytes, getWeightStringBytes, weightString };

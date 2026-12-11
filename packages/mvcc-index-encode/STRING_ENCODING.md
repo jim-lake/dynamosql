@@ -8,14 +8,20 @@ The caller supplies a JavaScript string containing only ASCII characters for the
 
 | Collation          | Returned key                                 |
 | ------------------ | -------------------------------------------- |
-| ascii_bin          | Input ASCII bytes                            |
-| ascii_general_ci   | Uppercase ASCII bytes                        |
+| ascii_bin          | Shifted ASCII weights and an end byte        |
+| ascii_general_ci   | Shifted uppercase weights and an end byte    |
 | utf8mb4_0900_bin   | Ordered scalar codes followed by an end byte |
 | utf8mb4_0900_ai_ci | Primary bit stream                           |
 | utf8mb4_0900_as_ci | Primary and secondary bit streams            |
 | utf8mb4_0900_as_cs | Primary, secondary and tertiary bit streams  |
 
-Each ASCII key contains one byte per input character. The empty string produces an empty key, and a key can be a prefix of another key. The four utf8mb4 collations return self-delimiting frames.
+Each supported collation produces a complete, self-delimiting frame for an ordered index. Concatenate the frames in column order. A NULL component is the single byte `00`, which sorts before every string frame.
+
+## ASCII frame
+
+For `ascii_bin`, the weight `w` is the input ASCII code. For `ascii_general_ci`, first fold `a`–`z` to `A`–`Z` and use the resulting ASCII code. Emit one byte `w + 2` per character and append the end byte `01` once. The empty string encodes as `01`. All 128 ASCII codes are valid input, including NUL, which contributes the payload byte `02`.
+
+Payload bytes range from `02` through `81`, so the end byte sorts below every continuation. Under `ascii_bin`, for example, `a` encodes as `63 01` and `a` followed by NUL encodes as `63 02 01`. Their order is decided at the second byte, regardless of the next column or transaction ID.
 
 ## Equality key
 
@@ -42,6 +48,8 @@ The first nonempty UCA call decodes and caches the table for its strength. When 
 
 | Collation            | Exact M(n) in bytes  | Largest n in 1,012 bytes | M(n) at cutoff | M(n + 1) |
 | -------------------- | -------------------- | -----------------------: | -------------: | -------: |
+| `ascii_bin`          | n + 1                |                    1,011 |          1,012 |    1,013 |
+| `ascii_general_ci`   | n + 1                |                    1,011 |          1,012 |    1,013 |
 | `utf8mb4_0900_bin`   | 3n + 1               |                      337 |          1,012 |    1,015 |
 | `utf8mb4_0900_ai_ci` | ceil((44n + 8) / 8)  |                      183 |          1,008 |    1,013 |
 | `utf8mb4_0900_as_ci` | ceil((59n + 10) / 8) |                      137 |          1,012 |    1,019 |
