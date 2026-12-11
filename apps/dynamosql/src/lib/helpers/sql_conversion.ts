@@ -278,7 +278,10 @@ export function convertTime(params: ConvertTimeParams): SQLTime | null {
       return null;
     } else {
       _assertTimeInRange(time, params.strict);
-      return createSQLTime({ time, decimals: decimals ?? getDecimals(value, 6) });
+      return createSQLTime({
+        time,
+        decimals: decimals ?? getDecimals(value, 6),
+      });
     }
   } else if (typeof value === 'number') {
     const time = _numToTime(value);

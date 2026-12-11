@@ -34,6 +34,7 @@ import { parallelLimit } from './parallel_limit';
 
 import type { KeyValue, ItemRecord, NativeType } from './dynamodb_helper';
 import type {
+  AttributeValue,
   DynamoDBClientConfig,
   DescribeTableCommandOutput,
   KeySchemaElement,
@@ -80,8 +81,12 @@ export interface BatchQLParams {
   list: string[];
   return?: ReturnValuesOnConditionCheckFailure;
 }
+interface BoundStatement {
+  sql: string;
+  bound?: AttributeValue[];
+}
 export interface TransactionQLParams {
-  list: string[];
+  list: (string | BoundStatement)[];
   return?: ReturnValuesOnConditionCheckFailure;
 }
 export interface DeleteItemsParams {
@@ -128,6 +133,7 @@ export interface UpdateItemParams {
   names?: Record<string, string>;
   values: ItemRecord;
   condition?: string;
+  returnValues?: 'ALL_OLD' | 'ALL_NEW';
 }
 export class DynamoDB {
   protected readonly client: DynamoDBClient;
@@ -223,17 +229,24 @@ export class DynamoDB {
   }
 
   async transactionQL(
-    params: string[] | TransactionQLParams
+    params: (string | BoundStatement)[] | TransactionQLParams
   ): Promise<ItemRecord[]> {
     const list = Array.isArray(params) ? params : params.list;
     const returnVal = Array.isArray(params)
       ? 'NONE'
       : (params.return ?? 'NONE');
     const input = {
-      TransactStatements: list.map((sql: string) => ({
-        Statement: namespacePartiQL(sql, this.namespace),
-        ReturnValuesOnConditionCheckFailure: returnVal,
-      })),
+      TransactStatements: list.map((statement) => {
+        const { sql, bound } =
+          typeof statement === 'string'
+            ? { sql: statement, bound: undefined }
+            : statement;
+        return {
+          Statement: namespacePartiQL(sql, this.namespace),
+          Parameters: bound,
+          ReturnValuesOnConditionCheckFailure: returnVal,
+        };
+      }),
     };
     const command = new ExecuteTransactionCommand(input);
     try {
@@ -358,7 +371,7 @@ export class DynamoDB {
           ? params.names
           : undefined,
       ExpressionAttributeValues: params.values,
-      ReturnValues: 'ALL_OLD',
+      ReturnValues: params.returnValues ?? 'ALL_OLD',
     });
     try {
       const result = await this.client.send(command);

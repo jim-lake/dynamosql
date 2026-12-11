@@ -291,8 +291,8 @@ function compileRowComparison(
     const right = rightList[index];
     if (
       !right ||
-      'type' in left && left.type === 'datatype' ||
-      'type' in right && right.type === 'datatype'
+      ('type' in left && left.type === 'datatype') ||
+      ('type' in right && right.type === 'datatype')
     ) {
       throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
     }
@@ -433,7 +433,10 @@ function compileLike(
         ? null
         : likeToRegExp(String(pattern.value), caseInsensitive, escapeChar);
     if (subject.kind === 'static') {
-      return { kind: 'static', value: matchLikeRegex(subject.value, regex, negate) };
+      return {
+        kind: 'static',
+        value: matchLikeRegex(subject.value, regex, negate),
+      };
     }
     const subjectFunc = subject.func;
     return {
@@ -443,7 +446,8 @@ function compileLike(
     };
   }
   const patternFunc = pattern.func;
-  const subjectFunc = subject.kind === 'row' ? subject.func : () => subject.value;
+  const subjectFunc =
+    subject.kind === 'row' ? subject.func : () => subject.value;
   return {
     kind: 'row',
     func: (runState, row) => {
@@ -452,7 +456,11 @@ function compileLike(
       if (subjectValue === null || patternValue === null) {
         return null;
       }
-      const regex = likeToRegExp(String(patternValue), caseInsensitive, escapeChar);
+      const regex = likeToRegExp(
+        String(patternValue),
+        caseInsensitive,
+        escapeChar
+      );
       return regex.test(String(subjectValue)) !== negate ? 1 : 0;
     },
   };
@@ -497,17 +505,22 @@ function compileBetween(
       continue;
     }
     const rank =
-      family === 'json' ? 0
-      : NUMERIC_FAMILIES.has(family) ? 1
-      : TEMPORAL_FAMILIES.has(family) ? 2
-      : 3;
+      family === 'json'
+        ? 0
+        : NUMERIC_FAMILIES.has(family)
+          ? 1
+          : TEMPORAL_FAMILIES.has(family)
+            ? 2
+            : 3;
     if (rank < partnerRank) {
       partner = bound;
       partnerRank = rank;
     }
   }
   const compare: Compare =
-    partner === undefined ? () => null : chooseCompare(expr.left, partner, state);
+    partner === undefined
+      ? () => null
+      : chooseCompare(expr.left, partner, state);
   function between(v: MysqlValue, lo: MysqlValue, hi: MysqlValue): MysqlValue {
     if (v === null) {
       return null;

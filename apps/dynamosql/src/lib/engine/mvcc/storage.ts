@@ -32,6 +32,29 @@ export interface Snapshot {
 }
 
 const bootstrapped = new WeakMap<DynamoDBClient, Set<string>>();
+export const snapshotCache = new WeakMap<
+  DynamoDBClient,
+  Map<string, Snapshot>
+>();
+export const txGuesses = new WeakMap<DynamoDBClient, Map<string, number>>();
+
+export function rememberSnapshot(ctx: MvccContext, snapshot: Snapshot): void {
+  let domains = snapshotCache.get(ctx.dynamodb);
+  if (domains === undefined) {
+    domains = new Map<string, Snapshot>();
+    snapshotCache.set(ctx.dynamodb, domains);
+  }
+  domains.set(ctx.session.transactionDomain, snapshot);
+}
+
+export function rememberTxGuess(ctx: MvccContext, tx: number): void {
+  let guesses = txGuesses.get(ctx.dynamodb);
+  if (guesses === undefined) {
+    guesses = new Map<string, number>();
+    txGuesses.set(ctx.dynamodb, guesses);
+  }
+  guesses.set(ctx.session.transactionDomain, tx + 1);
+}
 
 export async function bootstrap(ctx: MvccContext): Promise<void> {
   let domains = bootstrapped.get(ctx.dynamodb);
@@ -172,7 +195,7 @@ export async function readSnapshot(ctx: MvccContext): Promise<Snapshot> {
     const bytes = readAttr(schema, MVCC_TABLES.schema, 'payload_zstd', 'B');
     catalog = JSON.parse(zstdDecompressSync(bytes).toString('utf8'));
   }
-  return {
+  const snapshot: Snapshot = {
     head: readAttr(state, MVCC_TABLES.state, 'head_tx_id', 'N'),
     highest: readAttr(state, MVCC_TABLES.state, 'highest_committed_tx_id', 'N'),
     floor: readAttr(
@@ -184,6 +207,8 @@ export async function readSnapshot(ctx: MvccContext): Promise<Snapshot> {
     schemaId,
     catalog,
   };
+  rememberSnapshot(ctx, snapshot);
+  return snapshot;
 }
 
 export function encodePayload(value: object): Buffer {

@@ -48,7 +48,6 @@ import type {
   Var,
 } from 'node-sql-parser/build/mysql';
 
-
 async function resolveOperands(
   operands: AsyncOperand[],
   state: EvaluationState,
@@ -154,7 +153,8 @@ function compileNode(expr: unknown, state: CompileState): GetValueResult {
           : convertDateTime({ value: text, decimals, timeZone });
       const trimmed = text.trim();
       const hasTimePart =
-        /[ T]\d/.test(trimmed) || /^\d{12}(\.\d*)?$|^\d{14}(\.\d*)?$/.test(trimmed);
+        /[ T]\d/.test(trimmed) ||
+        /^\d{12}(\.\d*)?$|^\d{14}(\.\d*)?$/.test(trimmed);
       const rejected = expr.type === 'date' ? hasTimePart : !hasTimePart;
       if (value === null || rejected) {
         throw new SQLError({

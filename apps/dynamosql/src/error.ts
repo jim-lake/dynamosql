@@ -80,6 +80,14 @@ const ERROR_MAP: Record<string, ErrorMapEntry> = {
     code: 'ER_FEATURE_UNSUPPORTED',
     sqlMessage: errStr`${0} is only supported in the select list of a SELECT`,
   },
+  ER_TOO_LONG_KEY: {
+    code: 'ER_TOO_LONG_KEY',
+    sqlMessage: errStr`Specified key was too long; max key length is ${0} bytes`,
+  },
+  ER_BLOB_KEY_WITHOUT_LENGTH: {
+    code: 'ER_BLOB_KEY_WITHOUT_LENGTH',
+    sqlMessage: errStr`BLOB/TEXT column '${0}' used in key specification without a key length`,
+  },
   ER_PK_INDEX_TYPE_UNSUPPORTED: {
     code: 'ER_FEATURE_UNSUPPORTED',
     sqlMessage: errStr`Index type of ${0} not supported on this engine. Primary key type not supported.`,

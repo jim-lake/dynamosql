@@ -1,8 +1,10 @@
 import * as ddl from './ddl';
+import * as insert from './insert';
 import { bootstrap } from './storage';
 
 import type {
   AddColumnParams,
+  AffectedResult,
   CommitParams,
   CreateTableParams,
   DeleteIndexParams,
@@ -79,6 +81,9 @@ export async function multipleUpdate(
   throw new Error('unsupported');
 }
 
-export async function insertRowList(_params: InsertParams): Promise<never> {
-  throw new Error('unsupported');
+export async function insertRowList(
+  params: InsertParams
+): Promise<AffectedResult> {
+  await bootstrap(params);
+  return insert.insertRowList(params);
 }

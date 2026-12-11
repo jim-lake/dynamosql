@@ -34,7 +34,9 @@ export class SQLDateTime {
     if (params.fraction !== undefined) {
       this._fraction = params.fraction;
     } else {
-      this._fraction = parseFloat('0.' + (String(params.time).split('.')[1] ?? ''));
+      this._fraction = parseFloat(
+        '0.' + (String(params.time).split('.')[1] ?? '')
+      );
     }
     this._decimals = params.decimals ?? (this._fraction ? 6 : 0);
     this._fraction = roundDecimalText(this._fraction, this._decimals);

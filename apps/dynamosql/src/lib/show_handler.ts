@@ -90,9 +90,7 @@ export async function query(params: HandlerParams<Show>): Promise<ShowResult> {
         orgName: name,
       }),
     ];
-    const list = (
-      await SchemaManager.getTableList({ dynamodb, database })
-    )
+    const list = (await SchemaManager.getTableList({ dynamodb, database }))
       .filter(_likeFilter(ast.expr))
       .sort();
     if (ast.full) {
@@ -356,7 +354,7 @@ export async function query(params: HandlerParams<Show>): Promise<ShowResult> {
       database.toLowerCase() === '_dynamodb' && !temp ? 'RAW' : 'MEMORY';
     const body = lines.join(',\n');
     const commentText = info.comment
-      ? ` COMMENT='${info.comment.replaceAll('\\', '\\\\').replaceAll('\'', "''")}'`
+      ? ` COMMENT='${info.comment.replaceAll('\\', '\\\\').replaceAll("'", "''")}'`
       : '';
     const text = [
       `CREATE ${temp ? 'TEMPORARY ' : ''}TABLE \`${info.table}\` (`,

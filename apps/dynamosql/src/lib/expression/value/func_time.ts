@@ -260,7 +260,10 @@ function secToTimeHandler(
     ([seconds]) => {
       const num = seconds as number;
       const magnitude = Math.abs(num);
-      return createSQLTime({ time: num < 0 ? -magnitude : magnitude, decimals });
+      return createSQLTime({
+        time: num < 0 ? -magnitude : magnitude,
+        decimals,
+      });
     }
   );
 }
@@ -283,10 +286,7 @@ function makeTimeHandler(
         return null;
       }
       const total = Math.abs(hours) * 3600 + minutes * 60 + secs;
-      return createSQLTime({
-        time: hours < 0 ? -total : total,
-        decimals,
-      });
+      return createSQLTime({ time: hours < 0 ? -total : total, decimals });
     }
   );
 }

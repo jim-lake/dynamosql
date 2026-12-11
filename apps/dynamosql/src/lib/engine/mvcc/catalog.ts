@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
-import { COLLATION_NAMES } from '@dynamosql/mvcc-index-encode';
+import {
+  COLLATION_NAMES,
+  getCanonicalBytes,
+  getWeightStringBytes,
+} from '@dynamosql/mvcc-index-encode';
 
 import { COLLATIONS } from '../../../constants/mysql';
 import {
@@ -10,11 +14,7 @@ import {
   TEMPORAL_FAMILIES,
 } from '../../../constants/mysql_type';
 import { SQLError } from '../../../error';
-import {
-  CHARSET_BYTE_MAP,
-  COLLATION_CHARSET_MAP,
-  charsetName,
-} from '../../helpers/charset';
+import { COLLATION_CHARSET_MAP, charsetName } from '../../helpers/charset';
 import { collationName, getCollation } from '../../helpers/collation';
 
 import type { KeyDefinition } from '../../../tools/dynamodb';
@@ -50,8 +50,10 @@ export interface TablePlan {
 const DIRECT_MAX_BYTES = 2048;
 const CANONICAL_MAX_BYTES = 16;
 const DIRECT_MAX_DECIMAL_PRECISION = 38;
+const ORDERED_KEY_MAX_BYTES = 1012;
 
 const TYPE_ALIASES: Record<string, MysqlType> = {
+  CHARACTER: 'CHAR',
   INTEGER: 'INT',
   BOOL: 'TINYINT',
   BOOLEAN: 'TINYINT',
@@ -98,6 +100,21 @@ const CHARACTER_FAMILIES: ReadonlySet<string> = new Set([
   'text',
 ]);
 const BINARY_FAMILIES: ReadonlySet<string> = new Set(['binary']);
+const FIXED_ORDERED_WIDTH: Readonly<Record<string, number>> = {
+  TINYINT: 8,
+  SMALLINT: 8,
+  MEDIUMINT: 8,
+  INT: 8,
+  BIGINT: 8,
+  BIT: 8,
+  DATE: 8,
+  DATETIME: 8,
+  TIMESTAMP: 8,
+  TIME: 8,
+  YEAR: 2,
+  FLOAT: 4,
+  DOUBLE: 8,
+};
 
 function supportedCollation(
   collation: COLLATIONS
@@ -162,14 +179,12 @@ function keyFor(columns: ColumnDef[], derivedName: string): KeyDefinition {
     single.collation !== null &&
     width !== null
   ) {
-    const collation = single.collation;
+    const collation = supportedCollation(getCollation(single.collation));
     const isBin = collation.endsWith('_bin');
-    const bytes =
-      width * CHARSET_BYTE_MAP[COLLATION_CHARSET_MAP[getCollation(collation)]];
-    if (isBin && bytes <= DIRECT_MAX_BYTES) {
+    if (isBin && getCanonicalBytes(collation, width) <= DIRECT_MAX_BYTES) {
       return { name: single.dynamodb_name, type: 'S' };
     }
-    if (!isBin && bytes <= CANONICAL_MAX_BYTES) {
+    if (!isBin && getCanonicalBytes(collation, width) <= CANONICAL_MAX_BYTES) {
       return { name: derivedName, type: 'S' };
     }
   }
@@ -240,6 +255,13 @@ export function buildTable(
     };
   });
   const primaryColumns = resolveColumns(columns, params.primary_key);
+  const jsonPrimary = primaryColumns.find((col) => col.mysql_type === 'JSON');
+  if (jsonPrimary !== undefined) {
+    throw new SQLError({
+      err: 'ER_JSON_USED_AS_KEY',
+      args: [jsonPrimary.column_name],
+    });
+  }
   const dataKey: KeyDefinition =
     primaryColumns.length === 0
       ? { name: 'DB_ROW_ID', type: 'N' }
@@ -264,14 +286,53 @@ export function buildTable(
       columns,
       def.key_list.map((key) => key.name)
     );
-    const json = hash
-      ? indexColumns.find((col) => col.mysql_type === 'JSON')
-      : undefined;
+    const json = indexColumns.find((col) => col.mysql_type === 'JSON');
     if (json !== undefined) {
       throw new SQLError({
         err: 'ER_JSON_USED_AS_KEY',
         args: [json.column_name],
       });
+    }
+    if (!hash) {
+      let orderedBytes = 0;
+      for (const col of indexColumns) {
+        const family = FAMILY_BY_MYSQL_TYPE[col.mysql_type];
+        const fixed = FIXED_ORDERED_WIDTH[col.mysql_type];
+        if (fixed !== undefined) {
+          orderedBytes += 1 + fixed;
+        } else if (col.mysql_type === 'DECIMAL') {
+          const limit =
+            2n *
+            (10n ** BigInt(col.precision ?? DEFAULT_DECIMAL_PRECISION) - 1n);
+          let width = 1;
+          while (256n ** BigInt(width) <= limit) {
+            width++;
+          }
+          orderedBytes += 1 + width;
+        } else if (col.length === null || /TEXT|BLOB/.test(col.mysql_type)) {
+          throw new SQLError({
+            err: 'ER_BLOB_KEY_WITHOUT_LENGTH',
+            args: [col.column_name],
+          });
+        } else if (family !== undefined && BINARY_FAMILIES.has(family)) {
+          orderedBytes += 1 + 2 * col.length + 2;
+        } else if (
+          family !== undefined &&
+          CHARACTER_FAMILIES.has(family) &&
+          col.collation !== null
+        ) {
+          orderedBytes += getWeightStringBytes(
+            supportedCollation(getCollation(col.collation)),
+            col.length
+          );
+        }
+      }
+      if (orderedBytes > ORDERED_KEY_MAX_BYTES) {
+        throw new SQLError({
+          err: 'ER_TOO_LONG_KEY',
+          args: [ORDERED_KEY_MAX_BYTES],
+        });
+      }
     }
     const dynamodbTable = `${params.table}_${def.name}_${indexUuid}`;
     const keys: KeyDefinition[] = hash
