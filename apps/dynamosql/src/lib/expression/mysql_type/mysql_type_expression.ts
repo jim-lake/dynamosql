@@ -403,16 +403,8 @@ function _exprNullable(expr: unknown, state: EvaluationState): boolean {
       const info = from ? state.tableInfoMap?.get(from) : undefined;
       const name = String((expr as ColumnRef).column).toLowerCase();
       const column = info?.columns.find((col) => col.name_lc === name);
-      const fromList = [...(state.tableInfoMap?.keys() ?? [])];
       const isOuterSide =
-        from !== undefined &&
-        fromList.some(
-          (item, index) =>
-            'join' in item &&
-            ((item === from && item.join?.includes('LEFT') === true) ||
-              (index > fromList.indexOf(from) &&
-                item.join?.includes('RIGHT') === true))
-        );
+        from !== undefined && state.nullableFroms?.has(from) === true;
       return isOuterSide || column?.nullable !== false;
     }
     case 'expr_list':

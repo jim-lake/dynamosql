@@ -3,7 +3,7 @@ import { drainBoth } from '@/tools/drain_both';
 import { SQLError } from '../../error';
 import { compileAsync } from '../expression/value';
 
-import { getSourceName } from './ast_helper';
+import { getSourceName, isOuterGroupLeader } from './ast_helper';
 import { bindRefs, bindingsFor } from './lateral';
 import { convertTruthValue } from './sql_conversion';
 
@@ -45,7 +45,28 @@ export async function* formJoin(
   let upstream = _firstRowIter(first, sourceMap);
   const lefts: From[] = [first];
   let previous = first;
-  for (const next of rest) {
+  for (let index = 0; index < rest.length; index++) {
+    const next = rest[index];
+    if (next === undefined) {
+      continue;
+    }
+    if (isOuterGroupLeader(next)) {
+      const { members, join, on } = next.outerGroup;
+      const child = formJoin({ ...params, from: members, where: null });
+      upstream = _groupJoin(
+        upstream,
+        [...lefts],
+        members,
+        child,
+        join,
+        on,
+        state
+      );
+      lefts.push(...members);
+      previous = members.at(-1) ?? previous;
+      index += members.length - 1;
+      continue;
+    }
     const lateral = params.laterals.get(next);
     upstream = lateral
       ? _lateralJoin(upstream, next, lateral, params)
@@ -153,6 +174,98 @@ async function* _lateralJoin(
       yield outputs;
     }
   }
+}
+function _groupJoin(
+  upstream: AsyncIterable<SourceRow[]>,
+  lefts: From[],
+  members: From[],
+  child: AsyncIterable<SourceRow[]>,
+  join: string,
+  on: Binary,
+  state: EvaluationState
+): AsyncIterable<SourceRow[]> {
+  const isLeft = join.includes('LEFT');
+  const isRight = join.includes('RIGHT');
+  const compiled = compileAsync(on, state);
+  if (compiled.kind === 'async') {
+    throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+  }
+  const matchedFragments = isRight ? new Set<SourceRow>() : null;
+  const parentFlags = new Map<SourceRow, boolean>();
+  let parentRows: SourceRow[] = [];
+  const fragmentRows: SourceRow[] = [];
+
+  function matches(parent: SourceRow, fragment: SourceRow): boolean {
+    const source = new Map([...parent.source, ...fragment.source]);
+    const row = { source, result: null, group: null };
+    const value =
+      compiled.kind === 'static'
+        ? compiled.value
+        : compiled.kind === 'row'
+          ? compiled.func(state, row)
+          : null;
+    return convertTruthValue(value) === 1;
+  }
+
+  return drainBoth(
+    upstream,
+    child,
+    (parentBatch, childBatch, parentDone, childDone) => {
+      const outputs: SourceRow[] = [];
+      const pairs: [SourceRow, SourceRow][] = [];
+      if (parentBatch) {
+        for (const parent of parentBatch) {
+          parentRows.push(parent);
+          for (const fragment of fragmentRows) {
+            pairs.push([parent, fragment]);
+          }
+        }
+      }
+      if (childBatch) {
+        for (const fragment of childBatch) {
+          fragmentRows.push(fragment);
+          for (const parent of parentRows) {
+            pairs.push([parent, fragment]);
+          }
+        }
+      }
+      for (const [parent, fragment] of pairs) {
+        if (matches(parent, fragment)) {
+          parentFlags.set(parent, true);
+          matchedFragments?.add(fragment);
+          const source = new Map([...parent.source, ...fragment.source]);
+          outputs.push({ source, result: null, group: null });
+        }
+      }
+      if (childDone && isLeft && parentRows.length > 0) {
+        for (const parent of parentRows) {
+          if (!parentFlags.has(parent)) {
+            const source = new Map(parent.source);
+            for (const member of members) {
+              source.set(member, null);
+            }
+            outputs.push({ source, result: null, group: null });
+          }
+        }
+        parentRows = [];
+      }
+      if (parentDone && childDone && matchedFragments) {
+        for (const fragment of fragmentRows) {
+          if (!matchedFragments.has(fragment)) {
+            const source = new Map<From, Row | null>();
+            for (const left of lefts) {
+              source.set(left, null);
+            }
+            for (const [member, row] of fragment.source) {
+              source.set(member, row);
+            }
+            outputs.push({ source, result: null, group: null });
+          }
+        }
+      }
+      return outputs.length > 0 ? outputs : undefined;
+    }
+  );
 }
 function _join(
   upstream: AsyncIterable<SourceRow[]>,

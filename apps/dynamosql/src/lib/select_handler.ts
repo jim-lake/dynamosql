@@ -14,7 +14,9 @@ import { getExprName } from './expression/name';
 import { compileAsync } from './expression/value';
 import {
   getFunctionName,
+  getNullableFroms,
   isAggregateNode,
+  isOuterGroupLeader,
   isWindowNode,
   walkColumnRefs,
 } from './helpers/ast_helper';
@@ -80,6 +82,12 @@ function _flattenFromList(from: From[]): From[] {
     const inner = _flattenFromList([...group.expr, ...joins]);
     if (index === 0) {
       return inner;
+    }
+    const leader = inner[0];
+    const isOuter = /\b(LEFT|RIGHT)\b/.test(String(group.join));
+    if (isOuter && group.on && !group.using && leader) {
+      const outer = { members: inner, join: String(group.join), on: group.on };
+      return [Object.assign(leader, { outerGroup: outer }), ...inner.slice(1)];
     }
     const isInner = !group.join || INNER_JOIN_KEYWORDS.includes(group.join);
     const isPlain = inner.every(
@@ -334,6 +342,13 @@ export async function iterQuery(
         if ('on' in item) {
           await collectScalarSubqueries(item.on, params, subqueryValues);
         }
+        if (isOuterGroupLeader(item)) {
+          await collectScalarSubqueries(
+            item.outerGroup.on,
+            params,
+            subqueryValues
+          );
+        }
       }
     }
   }
@@ -506,6 +521,7 @@ async function _evaluateReturn(
     subqueryValues,
     signal,
     namedWindows,
+    nullableFroms: Array.isArray(from) ? getNullableFroms(from) : undefined,
   };
   const blockState: EvaluationState = { ...state, aggregates, windows };
   const rowIter =
@@ -743,15 +759,7 @@ async function _evaluateReturn(
         ast.type === 'select' && Array.isArray(ast.from) ? ast.from : [];
       const isOuterSide =
         nullTestFrom !== undefined &&
-        fromList.some(
-          (item, index) =>
-            (item === nullTestFrom &&
-              'join' in item &&
-              item.join?.includes('LEFT') === true) ||
-            (index > fromList.indexOf(nullTestFrom) &&
-              'join' in item &&
-              item.join?.includes('RIGHT') === true)
-        );
+        getNullableFroms(fromList).has(nullTestFrom);
       const isFoldedNullTest =
         nullTestFrom !== undefined &&
         !isOuterSide &&

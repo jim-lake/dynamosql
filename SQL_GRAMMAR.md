@@ -74,7 +74,7 @@ Source: MySQL 8.4 Reference Manual, chapter 15 (SQL statements), chapter 11 (lan
 | Index hint `FORCE INDEX`, `FORCE KEY`                                          |    ❌     |                                                                 |
 | Several index hints on one table                                               |    ❌     |                                                                 |
 | Parenthesized table reference group `( table_references )`, leftmost or as an `INNER`/`CROSS JOIN` operand |    ✅     | `join/join_group.sql` |
-| Parenthesized table reference group as a `LEFT`/`RIGHT` join operand                     |    ❌     | |
+| Parenthesized table reference group as a `LEFT`/`RIGHT` join operand                     |    ✅     | `join/join_group_outer.sql` |
 | ODBC escape `{ OJ table_reference join_type ... }`                             |    ✅     | `join/join_odbc_oj.sql` |
 
 ### Joins

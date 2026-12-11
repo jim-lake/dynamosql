@@ -2,6 +2,7 @@ import { SQLError } from '../../error';
 import { Types } from '../../types';
 
 import {
+  getNullableFroms,
   isAggregateNode,
   isBaseFrom,
   isColumnRef,
@@ -136,14 +137,7 @@ export async function loadFromSources(
     }
   }
 
-  const nullableFroms = new Set<From>();
-  for (const [index, item] of from.entries()) {
-    if ('join' in item && item.join?.includes('RIGHT') === true) {
-      for (const prior of from.slice(0, index)) {
-        nullableFroms.add(prior);
-      }
-    }
-  }
+  const nullableFroms = getNullableFroms(from);
 
   const tasks = groups.map(async (group) => {
     const opts = {

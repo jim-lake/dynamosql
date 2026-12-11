@@ -6,6 +6,7 @@ import {
   isBaseFrom,
   isDerivedFrom,
   isJsonTableFrom,
+  isOuterGroupLeader,
   walkColumnRefs,
 } from './ast_helper';
 
@@ -156,7 +157,10 @@ export function resolveReferences(
       result_map
     );
   }
-  const joinConditions = from?.map((item) => ('on' in item ? item.on : null));
+  const joinConditions = from?.flatMap((item) => [
+    'on' in item ? item.on : null,
+    isOuterGroupLeader(item) ? item.outerGroup.on : null,
+  ]);
   const namedWindows = ast.type === 'select' ? ast.window : undefined;
   [joinConditions, columns, where, namedWindows].forEach((item: unknown) => {
     walkColumnRefs(item, resolveObject);

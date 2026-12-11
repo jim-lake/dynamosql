@@ -14,6 +14,7 @@ import type { MysqlTypeInfo } from './mysql_type';
 import type {
   AggrFunc,
   ColumnRef,
+  From,
   Function as FunctionExpr,
   Select,
 } from 'node-sql-parser/build/mysql';
@@ -23,6 +24,7 @@ export interface EvaluationState {
   row?: SourceRow | SourceRowResult | SourceRowGroup | SourceRowResultGroup;
   columnRefMap?: Map<ColumnRef, ColumnRefInfo>;
   tableInfoMap?: TableInfoMap;
+  nullableFroms?: Set<From>;
   insertRow?: Record<string, MysqlValue>;
   subqueryValues?: SubqueryValues;
   isWrite?: boolean;

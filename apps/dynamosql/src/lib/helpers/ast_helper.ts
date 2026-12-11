@@ -1,5 +1,6 @@
 import type {
   AST,
+  Binary,
   ColumnRef,
   CreateTable,
   FunctionName,
@@ -10,6 +11,35 @@ import type {
   Select,
   TableExpr,
 } from 'node-sql-parser/build/mysql';
+
+export interface OuterGroup {
+  members: From[];
+  join: string;
+  on: Binary;
+}
+export type OuterGroupLeader = From & { outerGroup: OuterGroup };
+
+export function isOuterGroupLeader(from: From): from is OuterGroupLeader {
+  return 'outerGroup' in from;
+}
+
+export function getNullableFroms(fromList: From[]): Set<From> {
+  const nullable = new Set<From>();
+  for (const [index, item] of fromList.entries()) {
+    if ('join' in item && item.join?.includes('LEFT') === true) {
+      nullable.add(item);
+    }
+    if ('join' in item && item.join?.includes('RIGHT') === true) {
+      fromList.slice(0, index).forEach((prior) => nullable.add(prior));
+    }
+    if (isOuterGroupLeader(item)) {
+      const { members, join } = item.outerGroup;
+      const sides = join.includes('LEFT') ? members : fromList.slice(0, index);
+      sides.forEach((side) => nullable.add(side));
+    }
+  }
+  return nullable;
+}
 
 export function isBaseFrom(from: From): from is BaseFrom {
   return 'table' in from && typeof from.table === 'string';

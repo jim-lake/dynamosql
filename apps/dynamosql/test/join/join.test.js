@@ -56,6 +56,15 @@ describe('Join', function () {
     nestTables: true,
     verify_field_types: true,
   });
+  runTests(
+    'join_group_outer.sql',
+    path.join(__dirname, 'join_group_outer.sql'),
+    {
+      session: { resultObjects: true },
+      nestTables: true,
+      verify_field_types: true,
+    }
+  );
   runTests('join_odbc_oj.sql', path.join(__dirname, 'join_odbc_oj.sql'), {
     session: { resultObjects: true },
     nestTables: true,

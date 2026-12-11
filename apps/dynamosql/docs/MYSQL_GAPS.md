@@ -15,3 +15,13 @@ Matching MySQL is not a goal for illegal statements. Parse errors (`ER_PARSE_ERR
 - Query: `SHOW COLLATION;`
 - MySQL 8.4: 286 rows, one per collation (for example `armscii8_bin`, `ascii_bin`, ... `utf8mb4_0900_as_ci`, ... `utf8mb4_bin`).
 - DynamoSQL: 6 rows, because it lists only the collations in `COLLATIONS_LIST`.
+
+## Computed integer column type through a derived table
+
+- Query: `CREATE TEMPORARY TABLE v AS SELECT * FROM (SELECT COALESCE(y, 0) AS c FROM tb) AS d;` where `tb.y` is `INT NOT NULL`, then `SHOW COLUMNS FROM v;`
+- MySQL 8.4: `c` is `bigint`.
+- DynamoSQL: `c` is `int`.
+- Query: `CREATE TEMPORARY TABLE v AS SELECT IFNULL(d.nn, 0) AS c FROM (SELECT NULL AS nn FROM tb) AS d;`, then `SHOW COLUMNS FROM v;`
+- MySQL 8.4: `c` is `bigint`.
+- DynamoSQL: `c` is `int`.
+- A direct `CREATE TEMPORARY TABLE v AS SELECT COALESCE(y, 0) AS c FROM tb;` is `int` on both engines.
