@@ -15,4 +15,3 @@ Matching MySQL is not a goal for illegal statements. Parse errors (`ER_PARSE_ERR
 - Query: `SHOW COLLATION;`
 - MySQL 8.4: 286 rows, one per collation (for example `armscii8_bin`, `ascii_bin`, ... `utf8mb4_0900_as_ci`, ... `utf8mb4_bin`).
 - DynamoSQL: 6 rows, because it lists only the collations in `COLLATIONS_LIST`.
-

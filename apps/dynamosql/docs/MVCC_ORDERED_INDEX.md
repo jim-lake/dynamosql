@@ -35,7 +35,7 @@ DynamoDB bounds key sizes, and keys are never truncated or hashed to fit, so the
 | Secondary sort key (`INDEX_TX_ID`) | 1024          | The framed index tuple I plus the 12-byte suffix |
 
 - A definition is rejected if the maximum encoded length of any key it produces can exceed its limit. The check runs on `CREATE TABLE`, `CREATE INDEX`, and `ALTER TABLE` statements that add or change an ordered index or a column used by one. Rejection is a definition error, not a write-time error.
-- Sum the maximum framed lengths from the column definitions. Fixed-width components include their marker. For variable binary columns, charge the marker, two bytes per possible input byte and the two-byte terminator. For a `utf8mb4` collation column of declared width n characters, charge M(n) from the [worst-case frame size](../../../packages/mvcc-index-encode/STRING_ENCODING.md#worst-case-frame-size) table. For an ASCII collation column, charge the marker, two bytes per character and the two-byte terminator, which is 2n + 3.
+- Sum the maximum framed lengths from the column definitions. Fixed-width components include their marker. For variable binary columns, charge the marker, two bytes per possible input byte and the two-byte terminator. For a character column of declared width n, charge its collation's M(n). Both ASCII collations cost n + 1 bytes, so a single-column ASCII index admits a declared width of up to 1,011 characters. [Worst-case frame sizes](../../../packages/mvcc-index-encode/STRING_ENCODING.md#worst-case-frame-size)
 - Every secondary index reserves eight bytes for TX_ID and four for the ordinal. Reject the definition if the maximum framed length of its declared index columns exceeds 1012 bytes, regardless of uniqueness or nullability.
 - A column type with no finite maximum encoded length, such as an unbounded TEXT or BLOB without a declared bound, cannot appear in a key and is rejected.
 - Changing a column's length, bound, or collation re-runs the check for every key containing that column.
@@ -49,10 +49,9 @@ Hex bytes are written without `0x`. `||` concatenates bytes. `U_w(x)` is unsigne
 | NULL                                           | `00`                                             |
 | Non-NULL fixed-width numeric or temporal value | `01` followed by the encoded value               |
 | Non-NULL variable binary value                 | `01` followed by the escaped payload and `00 00` |
-| Non-NULL `utf8mb4` character value             | The complete frame returned by `weightString`    |
-| Non-NULL ASCII-collation character value       | `01` followed by the escaped key and `00 00`     |
+| Non-NULL character value                       | The complete frame returned by `weightString`    |
 
-For a variable binary payload or an ASCII-collation `weightString` key, escape each `00` as `00 ff`. ASCII keys are not self-delimiting, so the terminator is required. Concatenate complete components directly. The schema determines their types and widths.
+For a variable binary payload, escape each `00` as `00 ff`. An ASCII character frame carries one byte per collation weight (`w + 2`) followed by `01`. Concatenate complete components directly. The schema determines their types and widths. [ASCII frame](../../../packages/mvcc-index-encode/STRING_ENCODING.md#ascii-frame)
 
 ## Value bytes
 
@@ -66,7 +65,7 @@ For a variable binary payload or an ASCII-collation `weightString` key, escape e
 | DOUBLE           | Ordered IEEE binary64, 8 bytes                                                          |
 | Binary           | Escaped stored bytes                                                                    |
 | BLOB             | Escaped stored bytes                                                                    |
-| Character        | `weightString` frame; ASCII collations use tuple framing of the escaped key             |
+| Character        | Complete `weightString` frame                                                           |
 | TEXT             | Same as Character                                                                       |
 | DATE             | `U64((year*10000 + month*100 + day)*86400000000)`                                       |
 | DATETIME         | DATE integer plus time-of-day microseconds, encoded U64                                 |
@@ -84,7 +83,7 @@ JSON, spatial, ENUM, SET, prefix, expression, and descending key encodings are u
 
 ### Character weights
 
-Use `weightString(value, collation)` for character columns in tuples, index entries, lookups and range endpoints. Every collation is NO PAD: nothing pads a value to a declared width, and trailing spaces participate in comparison. The declared width only feeds the [key length check](#key-length-limits). Every non-NULL `utf8mb4` frame starts above the NULL marker, including the empty string. Reject unsupported collations.
+Use `weightString(value, collation)` for character columns in tuples, index entries, lookups and range endpoints. Every collation is NO PAD. Trailing spaces participate in comparison, and the declared width only feeds the [key length check](#key-length-limits). Every non-NULL character frame starts above the NULL marker, including the empty string. Reject unsupported collations.
 
 Two keys compare as their input strings compare under the collation, and strings that compare equal produce identical bytes. For example, `a` and `a` followed by U+0301 have identical frames under `utf8mb4_0900_ai_ci`.
 
@@ -106,10 +105,11 @@ MySQL treats `ascii_bin` and `ascii_general_ci` as PAD SPACE. Ordered indexes do
 | Empty binary component                              | `010000`                                     |
 | Binary `00 ff` component                            | `0100ffff0000`                               |
 | Binary `61` component                               | `01610000`                                   |
-| `ascii_bin` empty string component                  | `010000`                                     |
-| `ascii_bin` `a` component                           | `01610000`                                   |
-| `ascii_bin` `a` followed by `00` component          | `016100ff0000`                               |
-| `ascii_general_ci` `a` component                    | `01410000`                                   |
+| `ascii_bin` empty string component                  | `01`                                         |
+| `ascii_bin` NUL component                           | `0201`                                       |
+| `ascii_bin` `a` component                           | `6301`                                       |
+| `ascii_bin` `a` followed by NUL component           | `630201`                                     |
+| `ascii_general_ci` `a` or `A` component             | `4301`                                       |
 | Binary `61 00` component                            | `016100ff0000`                               |
 | Signed BIGINT -1 component                          | `017fffffffffffffff`                         |
 | Signed BIGINT 0 component                           | `018000000000000000`                         |

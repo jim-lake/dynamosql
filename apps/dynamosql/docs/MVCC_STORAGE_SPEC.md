@@ -1,5 +1,7 @@
 # MVCC storage specification
 
+`P` is the client's DynamoDB namespace. Every physical table name in this spec is `P`, then `_`, then the rest of the name: `P__mvcc_state` is `${namespace}__mvcc_state`, and `P_${dynamodb_table}` is `${namespace}_${dynamodb_table}`.
+
 ## Transactions
 
 1. Acquire snapshot S and create the transaction record with a fresh `tx_uuid`, a newly allocated `tx_id=T`, and `parent_tx_id=S`.
