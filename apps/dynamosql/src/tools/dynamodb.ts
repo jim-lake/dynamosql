@@ -71,6 +71,7 @@ export interface QueryQLParams {
   signal?: AbortSignal;
   consistent?: boolean;
   limit?: number;
+  bound?: AttributeValue[];
 }
 export interface WaitForTableParams {
   index_name?: string;
@@ -191,6 +192,7 @@ export class DynamoDB {
     const options = typeof params === 'string' ? undefined : params;
     const command = new ExecuteStatementCommand({
       Statement: sql,
+      Parameters: options?.bound,
       ReturnValuesOnConditionCheckFailure: returnVal,
       ConsistentRead: options?.consistent,
       Limit: options?.limit,

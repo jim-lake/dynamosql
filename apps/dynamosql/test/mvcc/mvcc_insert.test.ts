@@ -3,7 +3,12 @@ import { zstdDecompressSync } from 'node:zlib';
 
 import * as DynamoSQL from '../../src/callbacks';
 import { createDynamoDB } from '../../src/lib/dynamodb';
+import {
+  indexColumnsFor,
+  primaryColumnsOf,
+} from '../../src/lib/engine/mvcc/catalog';
 import { readAttr } from '../../src/lib/engine/mvcc/storage';
+import { createIndexEncoder } from '@dynamosql/mvcc-index-encode';
 import { testNamespace } from '../test_namespace';
 
 import type { Session } from '../../src/session';
@@ -36,6 +41,14 @@ async function errorCode(conn: Conn, sql: string): Promise<unknown> {
 
 function num(item: ItemRecord | undefined, name: string): number {
   return readAttr(item, name, name, 'N');
+}
+
+function requireKey(keys: Map<number, Buffer>, id: number): Buffer {
+  const key = keys.get(id);
+  if (key === undefined) {
+    throw new Error(`no index key for id ${id}`);
+  }
+  return key;
 }
 
 function requireRow(rows: ItemRecord[], what: string): ItemRecord {
@@ -400,6 +413,374 @@ describe('mvcc INSERT', function () {
     assert.include(text, '9007199254740993');
     assert.include(text, '18446744073709551615');
     assert.include(text, digits);
+  });
+
+  async function insertError(sql: string): Promise<unknown> {
+    return errorCode(conn, sql);
+  }
+
+  async function physicalItems(name: string): Promise<ItemRecord[]> {
+    return physicalRows(`_${name}`);
+  }
+
+  async function indexTable(table: string, name: string): Promise<string> {
+    const index = (await tableDef(table)).indexes.find(
+      (i) => i.index_name === name
+    );
+    if (index === undefined || !('index_uuid' in index)) {
+      throw new Error(`no secondary index ${name} on ${table}`);
+    }
+    return index.dynamodb_table;
+  }
+
+  it('declared single-column INT primary key uses the column value as the data partition key', async function () {
+    await runQuery(
+      conn,
+      `CREATE TABLE ${DB}.pk_int (id INT PRIMARY KEY, v VARCHAR(20)) ENGINE=mvcc`
+    );
+    const table = await tableDef('pk_int');
+    await runQuery(
+      conn,
+      `INSERT INTO ${DB}.pk_int (id, v) VALUES (7, 'seven')`
+    );
+    const rows = await physicalItems(table.dynamodb_table);
+    const row = requireRow(rows, 'pk_int');
+    assert.lengthOf(rows, 1);
+    assert.deepEqual(row.id, { N: '7' });
+    assert.equal(num(row, 'TX_ID'), await headTxId());
+    assert.deepEqual(row.v, { S: 'seven' });
+    const found = await dynamo.queryQL({
+      sql: `SELECT * FROM "_${table.dynamodb_table}" WHERE id = ?`,
+      bound: [{ N: '7' }],
+      consistent: true,
+    });
+    assert.lengthOf(found, 1);
+  });
+
+  it('declared composite primary key stores a B DB_ROW_KEY equal to the HASH encoder output', async function () {
+    await runQuery(
+      conn,
+      `CREATE TABLE ${DB}.pk_comp (a INT, b VARCHAR(5), c INT, PRIMARY KEY (a, b)) ENGINE=mvcc`
+    );
+    const table = await tableDef('pk_comp');
+    await runQuery(
+      conn,
+      `INSERT INTO ${DB}.pk_comp (a, b, c) VALUES (1, 'x', 9)`
+    );
+    const row = requireRow(
+      await physicalItems(table.dynamodb_table),
+      'pk_comp'
+    );
+    const key = row.DB_ROW_KEY;
+    assert.isDefined(key?.B);
+    assert.isAbove(key?.B?.length ?? 0, 0);
+    const encoder: (values: unknown[]) => Buffer = createIndexEncoder({
+      indexType: 'HASH',
+      columns: indexColumnsFor(primaryColumnsOf(table)),
+    }) as never;
+    const expected = encoder([1, 'x']);
+    assert.equal(
+      Buffer.from(key?.B ?? []).toString('hex'),
+      expected.toString('hex')
+    );
+  });
+
+  it('declared VARCHAR case-insensitive primary key rejects a case variant as a duplicate', async function () {
+    await runQuery(
+      conn,
+      `CREATE TABLE ${DB}.pk_ci (code VARCHAR(10) COLLATE utf8mb4_0900_ai_ci PRIMARY KEY, n INT) ENGINE=mvcc`
+    );
+    await runQuery(conn, `INSERT INTO ${DB}.pk_ci (code, n) VALUES ('Abc', 1)`);
+    assert.equal(
+      await insertError(`INSERT INTO ${DB}.pk_ci (code, n) VALUES ('abc', 2)`),
+      'ER_DUP_ENTRY'
+    );
+    await runQuery(conn, `INSERT INTO ${DB}.pk_ci (code, n) VALUES ('abd', 3)`);
+    const table = await tableDef('pk_ci');
+    assert.lengthOf(await physicalItems(table.dynamodb_table), 2);
+  });
+
+  it('duplicate declared primary key fails with ER_DUP_ENTRY and writes nothing', async function () {
+    await runQuery(
+      conn,
+      `CREATE TABLE ${DB}.pk_dup (id INT PRIMARY KEY, v INT) ENGINE=mvcc`
+    );
+    await runQuery(conn, `INSERT INTO ${DB}.pk_dup (id, v) VALUES (1, 10)`);
+    const before = await headTxId();
+    assert.equal(
+      await insertError(`INSERT INTO ${DB}.pk_dup (id, v) VALUES (1, 20)`),
+      'ER_DUP_ENTRY'
+    );
+    assert.equal(await headTxId(), before);
+    const table = await tableDef('pk_dup');
+    const rows = await physicalItems(table.dynamodb_table);
+    assert.lengthOf(rows, 1);
+    assert.deepEqual(requireRow(rows, 'pk_dup').v, { N: '10' });
+  });
+
+  it('BTREE secondary index writes one ALL-partition item with TX_ID, target key, and user values', async function () {
+    await runQuery(
+      conn,
+      `CREATE TABLE ${DB}.bt (id INT PRIMARY KEY, v INT, KEY kv (v)) ENGINE=mvcc`
+    );
+    await runQuery(conn, `INSERT INTO ${DB}.bt (id, v) VALUES (4, 40)`);
+    const tx = await headTxId();
+    const items = await physicalItems(await indexTable('bt', 'kv'));
+    assert.lengthOf(items, 1);
+    const item = requireRow(items, 'bt index');
+    assert.deepEqual(item.INDEX_PARTITION, { S: 'ALL' });
+    assert.equal(num(item, 'TX_ID'), tx);
+    assert.deepEqual(item.id, { N: '4' });
+    assert.deepEqual(item.v, { N: '40' });
+    assert.isDefined(item.INDEX_TX_ID?.B);
+    const encoder = createIndexEncoder({
+      indexType: 'BTREE',
+      columns: [{ mysqlType: 'INT' }],
+    });
+    assert.equal(
+      Buffer.from(item.INDEX_TX_ID?.B ?? []).toString('hex'),
+      encoder([40] as never, tx, 0).toString('hex')
+    );
+  });
+
+  it('HASH secondary index on a NOT NULL column uses the column as its partition key', async function () {
+    await runQuery(
+      conn,
+      `CREATE TABLE ${DB}.hs_direct (id INT PRIMARY KEY, v INT NOT NULL, KEY hk (v) USING HASH) ENGINE=mvcc`
+    );
+    await runQuery(conn, `INSERT INTO ${DB}.hs_direct (id, v) VALUES (1, 5)`);
+    const items = await physicalItems(await indexTable('hs_direct', 'hk'));
+    assert.lengthOf(items, 1);
+    const item = requireRow(items, 'hs_direct index');
+    assert.deepEqual(item.v, { N: '5' });
+    assert.equal(num(item, 'TX_ID'), await headTxId());
+    assert.deepEqual(item.id, { N: '1' });
+  });
+
+  it('HASH secondary index on a VARCHAR column uses a derived INDEX_KEY partition key', async function () {
+    await runQuery(
+      conn,
+      `CREATE TABLE ${DB}.hs_derived (id INT PRIMARY KEY, v VARCHAR(100) NOT NULL, KEY hk (v) USING HASH) ENGINE=mvcc`
+    );
+    await runQuery(
+      conn,
+      `INSERT INTO ${DB}.hs_derived (id, v) VALUES (2, 'hello')`
+    );
+    const items = await physicalItems(await indexTable('hs_derived', 'hk'));
+    assert.lengthOf(items, 1);
+    const item = requireRow(items, 'hs_derived index');
+    assert.isDefined(item.INDEX_KEY);
+    assert.deepEqual(item.v, { S: 'hello' });
+    assert.deepEqual(item.id, { N: '2' });
+  });
+
+  it('UNIQUE secondary index rejects a live duplicate with ER_DUP_ENTRY', async function () {
+    await runQuery(
+      conn,
+      `CREATE TABLE ${DB}.uq (id INT PRIMARY KEY, v INT, UNIQUE KEY uv (v)) ENGINE=mvcc`
+    );
+    await runQuery(conn, `INSERT INTO ${DB}.uq (id, v) VALUES (1, 100)`);
+    assert.equal(
+      await insertError(`INSERT INTO ${DB}.uq (id, v) VALUES (2, 100)`),
+      'ER_DUP_ENTRY'
+    );
+    await runQuery(conn, `INSERT INTO ${DB}.uq (id, v) VALUES (3, 101)`);
+    const table = await tableDef('uq');
+    assert.lengthOf(await physicalItems(table.dynamodb_table), 2);
+    assert.lengthOf(await physicalItems(await indexTable('uq', 'uv')), 2);
+  });
+
+  it('nullable indexed column with NULL writes an index item with a NULL user value', async function () {
+    await runQuery(
+      conn,
+      `CREATE TABLE ${DB}.nul (id INT PRIMARY KEY, v INT NULL, KEY kv (v)) ENGINE=mvcc`
+    );
+    await runQuery(conn, `INSERT INTO ${DB}.nul (id, v) VALUES (1, NULL)`);
+    const items = await physicalItems(await indexTable('nul', 'kv'));
+    assert.lengthOf(items, 1);
+    const item = requireRow(items, 'nul index');
+    assert.deepEqual(item.v, { NULL: true });
+    assert.deepEqual(item.id, { N: '1' });
+  });
+
+  it('multiple secondary indexes in one insert write one item each and share one transaction', async function () {
+    await runQuery(
+      conn,
+      `CREATE TABLE ${DB}.multi (id INT PRIMARY KEY, a INT, b VARCHAR(10), KEY ka (a), KEY kb (b) USING HASH) ENGINE=mvcc`
+    );
+    await runQuery(
+      conn,
+      `INSERT INTO ${DB}.multi (id, a, b) VALUES (9, 3, 'xy')`
+    );
+    const tx = await headTxId();
+    const record = await txRecord(tx);
+    const payload = decodeZstdJson(
+      readAttr(record, 'tx', 'payload_zstd', 'B')
+    ) as { changes: unknown[] };
+    assert.lengthOf(payload.changes, 3);
+    for (const name of ['ka', 'kb']) {
+      const items = await physicalItems(await indexTable('multi', name));
+      assert.lengthOf(items, 1);
+      assert.equal(num(requireRow(items, name), 'TX_ID'), tx);
+    }
+  });
+
+  it('two rows with NULL in a UNIQUE BTREE column both insert', async function () {
+    await runQuery(
+      conn,
+      `CREATE TABLE ${DB}.ubn (id INT PRIMARY KEY, v INT NULL, UNIQUE KEY uv (v)) ENGINE=mvcc`
+    );
+    await runQuery(conn, `INSERT INTO ${DB}.ubn (id, v) VALUES (1, NULL)`);
+    await runQuery(conn, `INSERT INTO ${DB}.ubn (id, v) VALUES (2, NULL)`);
+    assert.lengthOf(
+      await physicalItems((await tableDef('ubn')).dynamodb_table),
+      2
+    );
+    assert.lengthOf(await physicalItems(await indexTable('ubn', 'uv')), 2);
+  });
+
+  it('two rows with NULL in a UNIQUE HASH column both insert', async function () {
+    await runQuery(
+      conn,
+      `CREATE TABLE ${DB}.unh (id INT PRIMARY KEY, v VARCHAR(10) NULL, UNIQUE KEY uv (v) USING HASH) ENGINE=mvcc`
+    );
+    await runQuery(conn, `INSERT INTO ${DB}.unh (id, v) VALUES (1, NULL)`);
+    await runQuery(conn, `INSERT INTO ${DB}.unh (id, v) VALUES (2, NULL)`);
+    assert.lengthOf(
+      await physicalItems((await tableDef('unh')).dynamodb_table),
+      2
+    );
+    assert.lengthOf(await physicalItems(await indexTable('unh', 'uv')), 2);
+  });
+
+  it('BTREE index keys sort in SQL order for each encoded column type', async function () {
+    const columns = [
+      {
+        name: 'dt',
+        def: 'DATE',
+        values: ['1970-01-01', '2024-02-29', '9999-12-31'],
+      },
+      {
+        name: 'dtm',
+        def: 'DATETIME(3)',
+        values: [
+          '1969-12-31 23:59:59.999',
+          '2024-01-02 03:04:05.123',
+          '2024-01-02 03:04:05.124',
+        ],
+      },
+      {
+        name: 'ts',
+        def: 'TIMESTAMP(6)',
+        values: [
+          '2000-01-01 00:00:00.000001',
+          '2000-01-01 00:00:00.000002',
+          '2038-01-19 03:14:07.000000',
+        ],
+      },
+      {
+        name: 'tm',
+        def: 'TIME(3)',
+        values: ['-838:59:58.000', '00:00:01.500', '838:59:58.000'],
+      },
+      { name: 'yr', def: 'YEAR', values: ['1901', '2000', '2155'] },
+      {
+        name: 'bi',
+        def: 'BIGINT',
+        values: ['-9007199254740993', '-1', '9007199254740993'],
+      },
+      {
+        name: 'bit60',
+        def: 'BIT(60)',
+        values: ['1', '2', '1152921504606846975'],
+      },
+      {
+        name: 'dec15',
+        def: 'DECIMAL(15,3)',
+        values: ['-12.500', '0.001', '999999999999.999'],
+      },
+      {
+        name: 'dec20',
+        def: 'DECIMAL(20,2)',
+        values: ['-123456789012345678.90', '-0.01', '123456789012345678.90'],
+      },
+      {
+        name: 'dbl',
+        def: 'DOUBLE',
+        values: ['-1e300', '-1.5', '0', '1.5', '1e300'],
+      },
+      {
+        name: 'dbl_tiny',
+        def: 'DOUBLE',
+        values: ['-1e-200', '1e-200', '2e-200'],
+      },
+    ];
+    const tableName = 'ordcols';
+    const defs = columns.map((c) => `${c.name} ${c.def}`).join(', ');
+    const keys = columns.map((c) => `KEY k_${c.name} (${c.name})`).join(', ');
+    await runQuery(
+      conn,
+      `CREATE TABLE ${DB}.${tableName} (id INT PRIMARY KEY, ${defs}, ${keys}) ENGINE=mvcc`
+    );
+    const rowCount = Math.max(...columns.map((c) => c.values.length));
+    for (let i = 0; i < rowCount; i++) {
+      const names = ['id', ...columns.map((c) => c.name)].join(', ');
+      const vals = [
+        String(i + 1),
+        ...columns.map((c) => {
+          const v = c.values[i];
+          if (v === undefined) {
+            return 'NULL';
+          }
+          return c.def.startsWith('BIT') ? v : `'${v}'`;
+        }),
+      ].join(', ');
+      await runQuery(
+        conn,
+        `INSERT INTO ${DB}.${tableName} (${names}) VALUES (${vals})`
+      );
+    }
+    for (const c of columns) {
+      const items = await physicalItems(
+        await indexTable(tableName, `k_${c.name}`)
+      );
+      const sorted = items
+        .map((item) => ({ id: num(item, 'id'), key: item.INDEX_TX_ID?.B }))
+        .sort((a, b) =>
+          Buffer.compare(Buffer.from(a.key ?? []), Buffer.from(b.key ?? []))
+        )
+        .map((entry) => entry.id)
+        .filter((id) => id <= c.values.length);
+      assert.deepEqual(
+        sorted,
+        c.values.map((_, i) => i + 1),
+        c.name
+      );
+    }
+  });
+
+  it('DATETIME(6) values one microsecond apart near 9999-12-31 get strictly ordered index keys', async function () {
+    await runQuery(
+      conn,
+      `CREATE TABLE ${DB}.dtus (id INT PRIMARY KEY, d DATETIME(6), KEY kd (d)) ENGINE=mvcc`
+    );
+    await runQuery(
+      conn,
+      `INSERT INTO ${DB}.dtus (id, d) VALUES (1, '9999-12-31 23:59:59.999998')`
+    );
+    await runQuery(
+      conn,
+      `INSERT INTO ${DB}.dtus (id, d) VALUES (2, '9999-12-31 23:59:59.999999')`
+    );
+    const items = await physicalItems(await indexTable('dtus', 'kd'));
+    const keys = new Map(
+      items.map((item) => [
+        num(item, 'id'),
+        Buffer.from(item.INDEX_TX_ID?.B ?? []),
+      ])
+    );
+    assert.equal(keys.size, 2);
+    assert.isBelow(Buffer.compare(requireKey(keys, 1), requireKey(keys, 2)), 0);
   });
 
   it('insert into a missing table fails with ER_NO_SUCH_TABLE', async function () {

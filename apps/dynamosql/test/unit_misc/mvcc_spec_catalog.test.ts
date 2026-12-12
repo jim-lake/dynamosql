@@ -1,5 +1,5 @@
 import { assert, expect } from 'chai';
-import { getWeightStringBytes } from '@dynamosql/mvcc-index-encode';
+import { getMaxIndexBytes } from '@dynamosql/mvcc-index-encode';
 
 import {
   buildTable,
@@ -13,9 +13,11 @@ import { SQLError } from '../../src/error';
 import type { ColumnDefParam, CreateTableParams } from '../../src/lib/engine';
 import type { KeyDefinition } from '../../src/tools/dynamodb';
 import type { SchemaCatalog } from '@dynamodb/mvcc-types';
+import type { CollationName, IndexSpec } from '@dynamosql/mvcc-index-encode';
 
 const DB = 'spec_catalog_db';
 const ORDERED_BUDGET = 1012;
+const ORDERED_SUFFIX_BYTES = 12;
 const EMPTY: SchemaCatalog = {
   tx_domain: '__dynamosql_default',
   databases: [],
@@ -243,10 +245,7 @@ describe('mvcc spec catalog: buildTable', function () {
     const plan = built({
       primary_key: ['s'],
       column_list: [
-        col('s', 'VARCHAR', {
-          length: 10,
-          collation: COLLATIONS.UTF8MB4_0900_BIN,
-        }),
+        col('s', 'VARCHAR', { length: 10, collation: COLLATIONS.ASCII_BIN }),
       ],
     });
     assert.deepEqual(keysByName(dataTable(plan)?.keys ?? []), {
@@ -502,14 +501,6 @@ function errorCode(build: () => unknown): string | undefined {
   }
 }
 
-function largestWidth(framedBytes: (width: number) => number): number {
-  let width = 0;
-  while (framedBytes(width + 1) <= ORDERED_BUDGET) {
-    width++;
-  }
-  return width;
-}
-
 function btreeOn(
   columns: ColumnDefParam[],
   keys: string[],
@@ -528,95 +519,140 @@ function btreeOn(
   });
 }
 
+type IndexColumns = IndexSpec['columns'];
+
+function largestWidth(columnsFor: (width: number) => IndexColumns): number {
+  let width = 0;
+  while (
+    getMaxIndexBytes({ indexType: 'BTREE', columns: columnsFor(width + 1) }) <=
+    ORDERED_BUDGET + ORDERED_SUFFIX_BYTES
+  ) {
+    width++;
+  }
+  return width;
+}
+
+function expectWidthBoundary(
+  indexed: (width: number) => CreateTableParams,
+  columnsFor: (width: number) => IndexColumns
+): void {
+  const width = largestWidth(columnsFor);
+  expect(errorCode(() => buildTable(indexed(width), EMPTY))).to.be.undefined;
+  expect(errorCode(() => buildTable(indexed(width + 1), EMPTY))).to.equal(
+    'ER_TOO_LONG_KEY'
+  );
+}
+
+function characterBoundary(
+  mysqlType: 'CHAR' | 'VARCHAR',
+  name: CollationName,
+  collation: COLLATIONS
+): void {
+  expectWidthBoundary(
+    (length) => btreeOn([col('s', mysqlType, { length, collation })], ['s']),
+    (length) => [{ mysqlType, length, collation: name }]
+  );
+}
+
 describe('mvcc spec catalog: ordered key length limit', function () {
-  it('spec MVCC_ORDERED_INDEX: a BTREE index on a utf8mb4 ai_ci VARCHAR at the largest width within 1012 bytes is accepted', function () {
-    const width = largestWidth((n) =>
-      getWeightStringBytes('utf8mb4_0900_ai_ci', n)
+  it('spec MVCC_ORDERED_INDEX: a BTREE index on a VARCHAR ascii_general_ci column accepts the largest width within the limit and rejects one wider', function () {
+    characterBoundary(
+      'VARCHAR',
+      'ascii_general_ci',
+      COLLATIONS.ASCII_GENERAL_CI
     );
-    expect(
-      errorCode(() =>
-        buildTable(
-          btreeOn(
-            [
-              col('s', 'VARCHAR', {
-                length: width,
-                collation: COLLATIONS.UTF8MB4_0900_AI_CI,
-              }),
-            ],
-            ['s']
-          ),
-          EMPTY
-        )
-      )
-    ).to.be.undefined;
   });
 
-  it('spec MVCC_ORDERED_INDEX: a BTREE index on a utf8mb4 ai_ci VARCHAR one character wider than the limit is rejected with ER_TOO_LONG_KEY', function () {
-    const width = largestWidth((n) =>
-      getWeightStringBytes('utf8mb4_0900_ai_ci', n)
+  it('spec MVCC_ORDERED_INDEX: a BTREE index on a CHAR ascii_general_ci column accepts the largest width within the limit and rejects one wider', function () {
+    characterBoundary('CHAR', 'ascii_general_ci', COLLATIONS.ASCII_GENERAL_CI);
+  });
+
+  it('spec MVCC_ORDERED_INDEX: a BTREE index on a VARCHAR utf8mb4_0900_bin column accepts the largest width within the limit and rejects one wider', function () {
+    characterBoundary(
+      'VARCHAR',
+      'utf8mb4_0900_bin',
+      COLLATIONS.UTF8MB4_0900_BIN
     );
-    expect(
-      errorCode(() =>
-        buildTable(
-          btreeOn(
-            [
-              col('s', 'VARCHAR', {
-                length: width + 1,
-                collation: COLLATIONS.UTF8MB4_0900_AI_CI,
-              }),
-            ],
-            ['s']
-          ),
-          EMPTY
-        )
-      )
-    ).to.equal('ER_TOO_LONG_KEY');
   });
 
-  it('spec MVCC_ORDERED_INDEX: a BTREE index on an ascii_bin VARCHAR at the largest width within 1012 bytes is accepted', function () {
-    const width = largestWidth((n) => getWeightStringBytes('ascii_bin', n));
-    expect(
-      errorCode(() =>
-        buildTable(
-          btreeOn(
-            [
-              col('s', 'VARCHAR', {
-                length: width,
-                collation: COLLATIONS.ASCII_BIN,
-              }),
-            ],
-            ['s']
-          ),
-          EMPTY
-        )
-      )
-    ).to.be.undefined;
+  it('spec MVCC_ORDERED_INDEX: a BTREE index on a CHAR utf8mb4_0900_bin column accepts the largest width within the limit and rejects one wider', function () {
+    characterBoundary('CHAR', 'utf8mb4_0900_bin', COLLATIONS.UTF8MB4_0900_BIN);
   });
 
-  it('spec MVCC_ORDERED_INDEX: a BTREE index on an ascii_bin VARCHAR one character wider than the limit is rejected with ER_TOO_LONG_KEY', function () {
-    const width = largestWidth((n) => getWeightStringBytes('ascii_bin', n));
-    expect(
-      errorCode(() =>
-        buildTable(
-          btreeOn(
-            [
-              col('s', 'VARCHAR', {
-                length: width + 1,
-                collation: COLLATIONS.ASCII_BIN,
-              }),
-            ],
-            ['s']
-          ),
-          EMPTY
-        )
-      )
-    ).to.equal('ER_TOO_LONG_KEY');
-  });
-
-  it('spec MVCC_ORDERED_INDEX: a composite BTREE index whose column maxima together exceed 1012 bytes is rejected, while each column alone is accepted', function () {
-    const width = largestWidth((n) =>
-      getWeightStringBytes('utf8mb4_0900_ai_ci', n)
+  it('spec MVCC_ORDERED_INDEX: a BTREE index on a VARCHAR utf8mb4_0900_ai_ci column accepts the largest width within the limit and rejects one wider', function () {
+    characterBoundary(
+      'VARCHAR',
+      'utf8mb4_0900_ai_ci',
+      COLLATIONS.UTF8MB4_0900_AI_CI
     );
+  });
+
+  it('spec MVCC_ORDERED_INDEX: a BTREE index on a CHAR utf8mb4_0900_ai_ci column accepts the largest width within the limit and rejects one wider', function () {
+    characterBoundary(
+      'CHAR',
+      'utf8mb4_0900_ai_ci',
+      COLLATIONS.UTF8MB4_0900_AI_CI
+    );
+  });
+
+  it('spec MVCC_ORDERED_INDEX: a BTREE index on a VARCHAR utf8mb4_0900_as_ci column accepts the largest width within the limit and rejects one wider', function () {
+    characterBoundary(
+      'VARCHAR',
+      'utf8mb4_0900_as_ci',
+      COLLATIONS.UTF8MB4_0900_AS_CI
+    );
+  });
+
+  it('spec MVCC_ORDERED_INDEX: a BTREE index on a CHAR utf8mb4_0900_as_ci column accepts the largest width within the limit and rejects one wider', function () {
+    characterBoundary(
+      'CHAR',
+      'utf8mb4_0900_as_ci',
+      COLLATIONS.UTF8MB4_0900_AS_CI
+    );
+  });
+
+  it('spec MVCC_ORDERED_INDEX: a BTREE index on a VARCHAR utf8mb4_0900_as_cs column accepts the largest width within the limit and rejects one wider', function () {
+    characterBoundary(
+      'VARCHAR',
+      'utf8mb4_0900_as_cs',
+      COLLATIONS.UTF8MB4_0900_AS_CS
+    );
+  });
+
+  it('spec MVCC_ORDERED_INDEX: a BTREE index on a CHAR utf8mb4_0900_as_cs column accepts the largest width within the limit and rejects one wider', function () {
+    characterBoundary(
+      'CHAR',
+      'utf8mb4_0900_as_cs',
+      COLLATIONS.UTF8MB4_0900_AS_CS
+    );
+  });
+
+  it('spec MVCC_ORDERED_INDEX: a BTREE index on a VARCHAR ascii_bin column accepts the largest width within the limit and rejects one wider', function () {
+    characterBoundary('VARCHAR', 'ascii_bin', COLLATIONS.ASCII_BIN);
+  });
+
+  it('spec MVCC_ORDERED_INDEX: a BTREE index on a CHAR ascii_bin column accepts the largest width within the limit and rejects one wider', function () {
+    characterBoundary('CHAR', 'ascii_bin', COLLATIONS.ASCII_BIN);
+  });
+
+  it('spec MVCC_ORDERED_INDEX: a BTREE index on a BINARY column accepts the largest width within the limit and rejects one wider', function () {
+    expectWidthBoundary(
+      (length) => btreeOn([col('b', 'BINARY', { length })], ['b']),
+      (length) => [{ mysqlType: 'BINARY', length }]
+    );
+  });
+
+  it('spec MVCC_ORDERED_INDEX: a BTREE index on a VARBINARY column accepts the largest width within the limit and rejects one wider', function () {
+    expectWidthBoundary(
+      (length) => btreeOn([col('b', 'VARBINARY', { length })], ['b']),
+      (length) => [{ mysqlType: 'VARBINARY', length }]
+    );
+  });
+
+  it('spec MVCC_ORDERED_INDEX: a composite BTREE index whose column maxima together exceed the limit is rejected, while each column alone is accepted', function () {
+    const width = largestWidth((length) => [
+      { mysqlType: 'VARCHAR', length, collation: 'utf8mb4_0900_ai_ci' },
+    ]);
     const a = col('a', 'VARCHAR', {
       length: width,
       collation: COLLATIONS.UTF8MB4_0900_AI_CI,
@@ -634,62 +670,202 @@ describe('mvcc spec catalog: ordered key length limit', function () {
     ).to.equal('ER_TOO_LONG_KEY');
   });
 
-  it('spec MVCC_ORDERED_INDEX: nullability and uniqueness do not change the BTREE accept or reject result', function () {
-    const width = largestWidth((n) =>
-      getWeightStringBytes('utf8mb4_0900_ai_ci', n)
+  it('spec MVCC_ORDERED_INDEX: a leading INT column counts toward the limit, so a VARCHAR accepted alone is rejected one character wider after it', function () {
+    expectWidthBoundary(
+      (length) =>
+        btreeOn(
+          [
+            col('i', 'INT'),
+            col('s', 'VARCHAR', {
+              length,
+              collation: COLLATIONS.UTF8MB4_0900_AI_CI,
+            }),
+          ],
+          ['i', 's']
+        ),
+      (length) => [
+        { mysqlType: 'INT' },
+        { mysqlType: 'VARCHAR', length, collation: 'utf8mb4_0900_ai_ci' },
+      ]
     );
+  });
+
+  it('spec MVCC_ORDERED_INDEX: a leading DECIMAL(40,10) column counts toward the limit, so a VARCHAR accepted alone is rejected one character wider after it', function () {
+    expectWidthBoundary(
+      (length) =>
+        btreeOn(
+          [
+            col('d', 'DECIMAL', { precision: 40, scale: 10 }),
+            col('s', 'VARCHAR', {
+              length,
+              collation: COLLATIONS.UTF8MB4_0900_AI_CI,
+            }),
+          ],
+          ['d', 's']
+        ),
+      (length) => [
+        { mysqlType: 'DECIMAL', precision: 40, scale: 10 },
+        { mysqlType: 'VARCHAR', length, collation: 'utf8mb4_0900_ai_ci' },
+      ]
+    );
+  });
+
+  it('spec MVCC_ORDERED_INDEX: nullability and uniqueness do not change the BTREE accept or reject result', function () {
     for (const nullable of [true, false]) {
       for (const unique of [true, false]) {
         const key = [{ name: 's', mysqlType: 'VARCHAR' as const }];
-        function indexed(length: number): CreateTableParams {
-          return params({
-            column_list: [
-              col('s', 'VARCHAR', {
-                length,
-                collation: COLLATIONS.UTF8MB4_0900_AI_CI,
-                nullable,
-              }),
-            ],
-            unique_list: unique
-              ? [{ name: 'k', type: 'btree', key_list: key }]
-              : [],
-            index_list: unique
-              ? []
-              : [{ name: 'k', type: 'btree', key_list: key }],
-          });
-        }
-        expect(errorCode(() => buildTable(indexed(width), EMPTY))).to.be
-          .undefined;
-        expect(errorCode(() => buildTable(indexed(width + 1), EMPTY))).to.equal(
-          'ER_TOO_LONG_KEY'
+        expectWidthBoundary(
+          (length) =>
+            params({
+              column_list: [
+                col('s', 'VARCHAR', {
+                  length,
+                  collation: COLLATIONS.UTF8MB4_0900_AI_CI,
+                  nullable,
+                }),
+              ],
+              unique_list: unique
+                ? [{ name: 'k', type: 'btree', key_list: key }]
+                : [],
+              index_list: unique
+                ? []
+                : [{ name: 'k', type: 'btree', key_list: key }],
+            }),
+          (length) => [
+            {
+              mysqlType: 'VARCHAR',
+              length,
+              collation: 'utf8mb4_0900_ai_ci',
+              nullable,
+            },
+          ]
         );
       }
     }
   });
 
-  it('spec MVCC_ORDERED_INDEX: a BTREE index on INT, BIGINT and DECIMAL(65,30) is accepted', function () {
-    const plan = buildTable(
-      btreeOn(
-        [
-          col('i', 'INT'),
-          col('b', 'BIGINT'),
-          col('d', 'DECIMAL', { precision: 65, scale: 30 }),
-        ],
-        ['i', 'b', 'd']
-      ),
-      EMPTY
-    );
-    assert.isDefined(
-      plan.def.indexes.find((index) => index.index_name === 'k')
-    );
+  it('spec MVCC_HASH_INDEX: a HASH index on a VARCHAR column wider than the BTREE limit is accepted', function () {
+    const width = largestWidth((length) => [
+      { mysqlType: 'VARCHAR', length, collation: 'utf8mb4_0900_ai_ci' },
+    ]);
+    const hashOn = params({
+      column_list: [
+        col('s', 'VARCHAR', {
+          length: width + 1,
+          collation: COLLATIONS.UTF8MB4_0900_AI_CI,
+        }),
+      ],
+      index_list: [
+        {
+          name: 'h',
+          type: 'hash',
+          key_list: [{ name: 's', mysqlType: 'VARCHAR' }],
+        },
+      ],
+    });
+    expect(errorCode(() => buildTable(hashOn, EMPTY))).to.be.undefined;
+  });
+
+  it('spec MVCC_ORDERED_INDEX: a BTREE index on each fixed-width type is accepted as a lone column', function () {
+    const fixed: ColumnDefParam[] = [
+      col('tinyint', 'TINYINT'),
+      col('tinyint_u', 'TINYINT', { unsigned: true }),
+      col('smallint', 'SMALLINT'),
+      col('smallint_u', 'SMALLINT', { unsigned: true }),
+      col('mediumint', 'MEDIUMINT'),
+      col('mediumint_u', 'MEDIUMINT', { unsigned: true }),
+      col('int', 'INT'),
+      col('int_u', 'INT', { unsigned: true }),
+      col('bigint', 'BIGINT'),
+      col('bigint_u', 'BIGINT', { unsigned: true }),
+      col('bit', 'BIT'),
+      col('bit64', 'BIT', { length: 64 }),
+      col('decimal_default', 'DECIMAL'),
+      col('decimal_small', 'DECIMAL', { precision: 10, scale: 2 }),
+      col('decimal_wide', 'DECIMAL', { precision: 40, scale: 10 }),
+      col('float', 'FLOAT'),
+      col('double', 'DOUBLE'),
+      col('date', 'DATE'),
+      col('time', 'TIME'),
+      col('datetime', 'DATETIME'),
+      col('timestamp', 'TIMESTAMP'),
+      col('year', 'YEAR'),
+    ];
+    for (const column of fixed) {
+      expect(
+        errorCode(() => buildTable(btreeOn([column], [column.name]), EMPTY)),
+        column.name
+      ).to.be.undefined;
+    }
+  });
+
+  it('spec MVCC_ORDERED_INDEX: a BTREE index on DECIMAL with precision above 65 is rejected with ER_TOO_BIG_PRECISION', function () {
+    expect(
+      errorCode(() =>
+        buildTable(
+          btreeOn([col('d', 'DECIMAL', { precision: 66, scale: 2 })], ['d']),
+          EMPTY
+        )
+      )
+    ).to.equal('ER_TOO_BIG_PRECISION');
+  });
+
+  it('spec MVCC_ORDERED_INDEX: a BTREE index on DECIMAL with scale above 30 is rejected with ER_TOO_BIG_SCALE', function () {
+    expect(
+      errorCode(() =>
+        buildTable(
+          btreeOn([col('d', 'DECIMAL', { precision: 40, scale: 31 })], ['d']),
+          EMPTY
+        )
+      )
+    ).to.equal('ER_TOO_BIG_SCALE');
+  });
+
+  it('spec MVCC_ORDERED_INDEX: a BTREE index on DECIMAL with scale greater than precision is rejected with ER_M_BIGGER_THAN_D', function () {
+    expect(
+      errorCode(() =>
+        buildTable(
+          btreeOn([col('d', 'DECIMAL', { precision: 5, scale: 6 })], ['d']),
+          EMPTY
+        )
+      )
+    ).to.equal('ER_M_BIGGER_THAN_D');
+  });
+
+  it('spec MVCC_ORDERED_INDEX: a BTREE index on BIT wider than 64 bits is rejected with ER_TOO_BIG_DISPLAYWIDTH', function () {
+    expect(
+      errorCode(() =>
+        buildTable(btreeOn([col('b', 'BIT', { length: 65 })], ['b']), EMPTY)
+      )
+    ).to.equal('ER_TOO_BIG_DISPLAYWIDTH');
+  });
+
+  it('spec MVCC_ORDERED_INDEX: a BTREE index on a CHAR, VARCHAR, BINARY or VARBINARY column without a length is rejected with ER_BLOB_KEY_WITHOUT_LENGTH', function () {
+    for (const [type, collation] of [
+      ['CHAR', COLLATIONS.UTF8MB4_0900_AI_CI],
+      ['VARCHAR', COLLATIONS.UTF8MB4_0900_AI_CI],
+      ['BINARY', null],
+      ['VARBINARY', null],
+    ] as const) {
+      expect(
+        errorCode(() =>
+          buildTable(btreeOn([col('s', type, { collation })], ['s']), EMPTY)
+        ),
+        type
+      ).to.equal('ER_BLOB_KEY_WITHOUT_LENGTH');
+    }
   });
 
   it('spec MVCC_ORDERED_INDEX: a BTREE index on a TEXT or BLOB column is rejected', function () {
     for (const [type, length, collation] of [
       ['TINYTEXT', 1020, COLLATIONS.UTF8MB4_0900_AI_CI],
       ['TEXT', 262140, COLLATIONS.UTF8MB4_0900_AI_CI],
+      ['MEDIUMTEXT', 16777215, COLLATIONS.UTF8MB4_0900_AI_CI],
+      ['LONGTEXT', 4294967295, COLLATIONS.UTF8MB4_0900_AI_CI],
       ['TINYBLOB', 255, null],
       ['BLOB', 65535, null],
+      ['MEDIUMBLOB', 16777215, null],
+      ['LONGBLOB', 4294967295, null],
     ] as const) {
       expect(
         errorCode(() =>
@@ -697,14 +873,39 @@ describe('mvcc spec catalog: ordered key length limit', function () {
             btreeOn([col('t', type, { length, collation })], ['t']),
             EMPTY
           )
-        )
+        ),
+        type
       ).to.equal('ER_BLOB_KEY_WITHOUT_LENGTH');
     }
   });
 });
 
 describe('mvcc spec catalog: hash key representation boundaries', function () {
-  it('spec MVCC_HASH_INDEX: a NOT NULL VARCHAR(10) utf8mb4_0900_bin primary key is a direct S key under its own name', function () {
+  it('spec MVCC_HASH_INDEX: a NOT NULL VARCHAR(10) ascii_bin primary key is a direct S key under its own name', function () {
+    const plan = built({
+      primary_key: ['s'],
+      column_list: [
+        col('s', 'VARCHAR', { length: 10, collation: COLLATIONS.ASCII_BIN }),
+      ],
+    });
+    assert.deepEqual(keysByName(dataTable(plan)?.keys ?? []), {
+      s: 'S',
+      TX_ID: 'N',
+    });
+  });
+
+  it('spec MVCC_HASH_INDEX: a NOT NULL DECIMAL(20,2) primary key is hashed as B under DB_ROW_KEY', function () {
+    const plan = built({
+      primary_key: ['d'],
+      column_list: [col('d', 'DECIMAL', { precision: 20, scale: 2 })],
+    });
+    assert.deepEqual(keysByName(dataTable(plan)?.keys ?? []), {
+      DB_ROW_KEY: 'B',
+      TX_ID: 'N',
+    });
+  });
+
+  it('spec MVCC_HASH_INDEX: a NOT NULL VARCHAR(10) utf8mb4_0900_bin primary key, at 40 canonical bytes, is hashed as B under DB_ROW_KEY', function () {
     const plan = built({
       primary_key: ['s'],
       column_list: [
@@ -715,7 +916,7 @@ describe('mvcc spec catalog: hash key representation boundaries', function () {
       ],
     });
     assert.deepEqual(keysByName(dataTable(plan)?.keys ?? []), {
-      s: 'S',
+      DB_ROW_KEY: 'B',
       TX_ID: 'N',
     });
   });
@@ -736,12 +937,12 @@ describe('mvcc spec catalog: hash key representation boundaries', function () {
     });
   });
 
-  it('spec MVCC_HASH_INDEX: a NOT NULL VARCHAR(5) utf8mb4_0900_ai_ci primary key is hashed as B under DB_ROW_KEY', function () {
+  it('spec MVCC_HASH_INDEX: a NOT NULL VARCHAR(8) utf8mb4_0900_ai_ci primary key, at 32 canonical bytes, is hashed as B under DB_ROW_KEY', function () {
     const plan = built({
       primary_key: ['s'],
       column_list: [
         col('s', 'VARCHAR', {
-          length: 5,
+          length: 8,
           collation: COLLATIONS.UTF8MB4_0900_AI_CI,
         }),
       ],
@@ -752,28 +953,12 @@ describe('mvcc spec catalog: hash key representation boundaries', function () {
     });
   });
 
-  it('spec MVCC_HASH_INDEX: a NOT NULL VARCHAR(512) utf8mb4_0900_bin primary key, at 2048 bytes, is a direct S key', function () {
+  it('spec MVCC_HASH_INDEX: a NOT NULL VARCHAR(512) utf8mb4_0900_bin primary key is a direct S key only below 32 canonical bytes, so it is hashed as B', function () {
     const plan = built({
       primary_key: ['s'],
       column_list: [
         col('s', 'VARCHAR', {
           length: 512,
-          collation: COLLATIONS.UTF8MB4_0900_BIN,
-        }),
-      ],
-    });
-    assert.deepEqual(keysByName(dataTable(plan)?.keys ?? []), {
-      s: 'S',
-      TX_ID: 'N',
-    });
-  });
-
-  it('spec MVCC_HASH_INDEX: a NOT NULL VARCHAR(513) utf8mb4_0900_bin primary key, above 2048 bytes, is hashed as B', function () {
-    const plan = built({
-      primary_key: ['s'],
-      column_list: [
-        col('s', 'VARCHAR', {
-          length: 513,
           collation: COLLATIONS.UTF8MB4_0900_BIN,
         }),
       ],

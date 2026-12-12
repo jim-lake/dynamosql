@@ -206,7 +206,7 @@ describe('mvcc CREATE TABLE and DROP TABLE', function () {
     assert.isFalse(await tableExists(physical));
   });
 
-  it('varchar PK under a _bin collation gets a direct S data key', async function () {
+  it('varchar PK with 40 canonical bytes under a _bin collation gets a DB_ROW_KEY B partition key', async function () {
     await runQuery(
       conn,
       `CREATE TABLE ${DB}.varchar_pk (code VARCHAR(10) COLLATE utf8mb4_0900_bin, n INT, PRIMARY KEY (code)) ENGINE=mvcc`
@@ -215,12 +215,12 @@ describe('mvcc CREATE TABLE and DROP TABLE', function () {
     const physical = `_${table.dynamodb_table}`;
     const desc = await dynamo.getTable(physical);
     assert.deepEqual(desc.Table?.KeySchema, [
-      { AttributeName: 'code', KeyType: 'HASH' },
+      { AttributeName: 'DB_ROW_KEY', KeyType: 'HASH' },
       { AttributeName: 'TX_ID', KeyType: 'RANGE' },
     ]);
     assert.deepEqual(sortByName(desc.Table?.AttributeDefinitions ?? []), [
+      { AttributeName: 'DB_ROW_KEY', AttributeType: 'B' },
       { AttributeName: 'TX_ID', AttributeType: 'N' },
-      { AttributeName: 'code', AttributeType: 'S' },
     ]);
     await runQuery(conn, `DROP TABLE ${DB}.varchar_pk`);
     await waitForDeleted(physical);

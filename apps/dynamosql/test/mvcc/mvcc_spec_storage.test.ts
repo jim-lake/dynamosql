@@ -368,12 +368,23 @@ describe('mvcc spec storage', function () {
     assert.equal(types['RANGE:TX_ID'], 'N');
   });
 
-  it('spec line 285: a string primary key uses the column dynamodb_name as the S partition key', async function () {
+  it('spec line 285: a long string primary key uses a DB_ROW_KEY B partition key', async function () {
     await runQuery(
       conn,
       `CREATE TABLE ${DB}.strkey (code VARCHAR(20) COLLATE utf8mb4_0900_bin PRIMARY KEY, v INT) ENGINE=mvcc`
     );
     const table = await tableDef('strkey');
+    const types = await physicalKeyTypes(`_${table.dynamodb_table}`);
+    assert.equal(types['HASH:DB_ROW_KEY'], 'B');
+    assert.equal(types['RANGE:TX_ID'], 'N');
+  });
+
+  it('a short string primary key under a binary collation uses the column dynamodb_name as the S partition key', async function () {
+    await runQuery(
+      conn,
+      `CREATE TABLE ${DB}.shortkey (code VARCHAR(4) COLLATE ascii_bin PRIMARY KEY, v INT) ENGINE=mvcc`
+    );
+    const table = await tableDef('shortkey');
     const types = await physicalKeyTypes(`_${table.dynamodb_table}`);
     assert.equal(types['HASH:code'], 'S');
     assert.equal(types['RANGE:TX_ID'], 'N');

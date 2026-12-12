@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import {
   COLLATION_NAMES,
   getCanonicalBytes,
-  getWeightStringBytes,
+  getMaxIndexBytes,
 } from '@dynamosql/mvcc-index-encode';
 
 import { COLLATIONS } from '../../../constants/mysql';
@@ -11,7 +11,6 @@ import {
   DEFAULT_DECIMAL_PRECISION,
   FAMILY_BY_MYSQL_TYPE,
   INTEGER_FAMILIES,
-  TEMPORAL_FAMILIES,
 } from '../../../constants/mysql_type';
 import { SQLError } from '../../../error';
 import { COLLATION_CHARSET_MAP, charsetName } from '../../helpers/charset';
@@ -34,6 +33,7 @@ import type {
   SecondaryIndexDef,
   TableDef,
 } from '@dynamodb/mvcc-types';
+import type { IndexColumn } from '@dynamosql/mvcc-index-encode';
 
 export interface GeneratedTable {
   table_uuid: string;
@@ -48,9 +48,10 @@ export interface TablePlan {
 }
 
 const DIRECT_MAX_BYTES = 2048;
-const CANONICAL_MAX_BYTES = 16;
-const DIRECT_MAX_DECIMAL_PRECISION = 38;
+const CHARACTER_KEY_LIMIT = 32;
+const DECIMAL_NUMBER_MAX_PRECISION = 15;
 const ORDERED_KEY_MAX_BYTES = 1012;
+const ORDERED_SUFFIX_BYTES = 12;
 
 const TYPE_ALIASES: Record<string, MysqlType> = {
   CHARACTER: 'CHAR',
@@ -100,21 +101,6 @@ const CHARACTER_FAMILIES: ReadonlySet<string> = new Set([
   'text',
 ]);
 const BINARY_FAMILIES: ReadonlySet<string> = new Set(['binary']);
-const FIXED_ORDERED_WIDTH: Readonly<Record<string, number>> = {
-  TINYINT: 8,
-  SMALLINT: 8,
-  MEDIUMINT: 8,
-  INT: 8,
-  BIGINT: 8,
-  BIT: 8,
-  DATE: 8,
-  DATETIME: 8,
-  TIMESTAMP: 8,
-  TIME: 8,
-  YEAR: 2,
-  FLOAT: 4,
-  DOUBLE: 8,
-};
 
 function supportedCollation(
   collation: COLLATIONS
@@ -145,50 +131,159 @@ function resolveColumns(
   });
 }
 
-function keyFor(columns: ColumnDef[], derivedName: string): KeyDefinition {
+export function keyFor(
+  columns: ColumnDef[],
+  derivedName: string
+): KeyDefinition {
   const [single] = columns;
+  const digest: KeyDefinition = { name: derivedName, type: 'B' };
   if (columns.length !== 1 || single === undefined || single.nullable) {
-    return { name: derivedName, type: 'B' };
+    return digest;
+  }
+  const direct: KeyDefinition = { name: single.dynamodb_name, type: 'N' };
+  if (single.mysql_type === 'BIT' || single.mysql_type === 'FLOAT') {
+    return direct;
   }
   const family = FAMILY_BY_MYSQL_TYPE[single.mysql_type];
+  if (family === undefined || family === 'year') {
+    return digest;
+  }
+  if (INTEGER_FAMILIES.has(family) || family === 'double') {
+    return direct;
+  }
+  if (family === 'decimal') {
+    const precision = single.precision ?? DEFAULT_DECIMAL_PRECISION;
+    return precision <= DECIMAL_NUMBER_MAX_PRECISION
+      ? direct
+      : { name: derivedName, type: 'B' };
+  }
   const width = single.length;
-  if (
-    family !== undefined &&
-    (INTEGER_FAMILIES.has(family) || TEMPORAL_FAMILIES.has(family))
-  ) {
-    return { name: single.dynamodb_name, type: 'N' };
+  if (width === null) {
+    return digest;
   }
-  if (
-    family === 'decimal' &&
-    (single.precision ?? DEFAULT_DECIMAL_PRECISION) <=
-      DIRECT_MAX_DECIMAL_PRECISION
-  ) {
-    return { name: single.dynamodb_name, type: 'N' };
+  if (BINARY_FAMILIES.has(family)) {
+    return width <= DIRECT_MAX_BYTES
+      ? { name: single.dynamodb_name, type: 'B' }
+      : digest;
   }
-  if (
-    family !== undefined &&
-    BINARY_FAMILIES.has(family) &&
-    width !== null &&
-    width <= DIRECT_MAX_BYTES
-  ) {
-    return { name: single.dynamodb_name, type: 'B' };
-  }
-  if (
-    family !== undefined &&
-    CHARACTER_FAMILIES.has(family) &&
-    single.collation !== null &&
-    width !== null
-  ) {
+  if (CHARACTER_FAMILIES.has(family) && single.collation !== null) {
     const collation = supportedCollation(getCollation(single.collation));
-    const isBin = collation.endsWith('_bin');
-    if (isBin && getCanonicalBytes(collation, width) <= DIRECT_MAX_BYTES) {
-      return { name: single.dynamodb_name, type: 'S' };
+    const canonical = getCanonicalBytes(collation, width);
+    if (canonical >= CHARACTER_KEY_LIMIT) {
+      return digest;
     }
-    if (!isBin && getCanonicalBytes(collation, width) <= CANONICAL_MAX_BYTES) {
-      return { name: derivedName, type: 'S' };
-    }
+    return collation.endsWith('_bin')
+      ? { name: single.dynamodb_name, type: 'S' }
+      : { name: derivedName, type: 'S' };
   }
-  return { name: derivedName, type: 'B' };
+  return digest;
+}
+
+export function primaryColumnsOf(def: TableDef): ColumnDef[] {
+  const primary = def.indexes.find(
+    (index): index is PrimaryIndexDef => index.index_name === 'PRIMARY'
+  );
+  const declared = primary?.columns ?? [];
+  return declared.includes('DB_ROW_ID')
+    ? []
+    : resolveColumns(def.columns, declared);
+}
+
+export function indexColumnsOf(
+  def: TableDef,
+  index: SecondaryIndexDef
+): ColumnDef[] {
+  return resolveColumns(def.columns, index.columns);
+}
+
+export function indexColumnsFor(
+  columns: ColumnDef[]
+): readonly [IndexColumn, ...IndexColumn[]] {
+  const [first, ...rest] = columns.map((col): IndexColumn => {
+    const { mysql_type: mysqlType, nullable } = col;
+    switch (mysqlType) {
+      case 'TINYINT':
+      case 'SMALLINT':
+      case 'MEDIUMINT':
+      case 'INT':
+      case 'BIGINT':
+        return { mysqlType, unsigned: col.unsigned, nullable };
+      case 'BIT': {
+        const length = col.length ?? 1;
+        if (length > 64) {
+          throw new SQLError({
+            err: 'ER_TOO_BIG_DISPLAYWIDTH',
+            args: [col.column_name, 64],
+          });
+        }
+        return { mysqlType, length, nullable };
+      }
+      case 'DECIMAL': {
+        const precision = col.precision ?? DEFAULT_DECIMAL_PRECISION;
+        const scale = col.scale ?? 0;
+        if (precision > 65) {
+          throw new SQLError({
+            err: 'ER_TOO_BIG_PRECISION_DECIMAL',
+            args: [precision, col.column_name, 65],
+          });
+        }
+        if (scale > 30) {
+          throw new SQLError({
+            err: 'ER_TOO_BIG_SCALE',
+            args: [scale, col.column_name, 30],
+          });
+        }
+        if (scale > precision) {
+          throw new SQLError({
+            err: 'ER_M_BIGGER_THAN_D',
+            args: [col.column_name],
+          });
+        }
+        return { mysqlType, precision, scale, nullable };
+      }
+      case 'FLOAT':
+      case 'DOUBLE':
+      case 'DATE':
+      case 'TIME':
+      case 'DATETIME':
+      case 'TIMESTAMP':
+      case 'YEAR':
+        return { mysqlType, nullable };
+      case 'CHAR':
+      case 'VARCHAR':
+      case 'BINARY':
+      case 'VARBINARY':
+        if (col.length === null) {
+          throw new SQLError({
+            err: 'ER_BLOB_KEY_WITHOUT_LENGTH',
+            args: [col.column_name],
+          });
+        }
+        if (mysqlType === 'BINARY' || mysqlType === 'VARBINARY') {
+          return { mysqlType, length: col.length, nullable };
+        }
+        if (col.collation === null) {
+          throw new Error(
+            `${col.column_name} character column has no collation`
+          );
+        }
+        return {
+          mysqlType,
+          length: col.length,
+          collation: supportedCollation(getCollation(col.collation)),
+          nullable,
+        };
+      default:
+        throw new SQLError({
+          err: 'ER_BLOB_KEY_WITHOUT_LENGTH',
+          args: [col.column_name],
+        });
+    }
+  });
+  if (first === undefined) {
+    throw new Error('mvcc index requires at least one column');
+  }
+  return [first, ...rest];
 }
 
 export function buildTable(
@@ -294,40 +389,11 @@ export function buildTable(
       });
     }
     if (!hash) {
-      let orderedBytes = 0;
-      for (const col of indexColumns) {
-        const family = FAMILY_BY_MYSQL_TYPE[col.mysql_type];
-        const fixed = FIXED_ORDERED_WIDTH[col.mysql_type];
-        if (fixed !== undefined) {
-          orderedBytes += 1 + fixed;
-        } else if (col.mysql_type === 'DECIMAL') {
-          const limit =
-            2n *
-            (10n ** BigInt(col.precision ?? DEFAULT_DECIMAL_PRECISION) - 1n);
-          let width = 1;
-          while (256n ** BigInt(width) <= limit) {
-            width++;
-          }
-          orderedBytes += 1 + width;
-        } else if (col.length === null || /TEXT|BLOB/.test(col.mysql_type)) {
-          throw new SQLError({
-            err: 'ER_BLOB_KEY_WITHOUT_LENGTH',
-            args: [col.column_name],
-          });
-        } else if (family !== undefined && BINARY_FAMILIES.has(family)) {
-          orderedBytes += 1 + 2 * col.length + 2;
-        } else if (
-          family !== undefined &&
-          CHARACTER_FAMILIES.has(family) &&
-          col.collation !== null
-        ) {
-          orderedBytes += getWeightStringBytes(
-            supportedCollation(getCollation(col.collation)),
-            col.length
-          );
-        }
-      }
-      if (orderedBytes > ORDERED_KEY_MAX_BYTES) {
+      const orderedColumns = indexColumnsFor(indexColumns);
+      if (
+        getMaxIndexBytes({ indexType: 'BTREE', columns: orderedColumns }) >
+        ORDERED_KEY_MAX_BYTES + ORDERED_SUFFIX_BYTES
+      ) {
         throw new SQLError({
           err: 'ER_TOO_LONG_KEY',
           args: [ORDERED_KEY_MAX_BYTES],

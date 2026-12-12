@@ -140,6 +140,22 @@ const ERROR_MAP: Record<string, ErrorMapEntry> = {
     code: 'ER_TOO_BIG_PRECISION',
     sqlMessage: 'Too-big precision specified. Maximum is 6.',
   },
+  ER_TOO_BIG_SCALE: {
+    code: 'ER_TOO_BIG_SCALE',
+    sqlMessage: errStr`Too big scale ${0} specified for column '${1}'. Maximum is ${2}.`,
+  },
+  ER_TOO_BIG_PRECISION_DECIMAL: {
+    code: 'ER_TOO_BIG_PRECISION',
+    sqlMessage: errStr`Too big precision ${0} specified for column '${1}'. Maximum is ${2}.`,
+  },
+  ER_M_BIGGER_THAN_D: {
+    code: 'ER_M_BIGGER_THAN_D',
+    sqlMessage: errStr`For float(M,D), double(M,D) or decimal(M,D), M must be >= D (column '${0}').`,
+  },
+  ER_TOO_BIG_DISPLAYWIDTH: {
+    code: 'ER_TOO_BIG_DISPLAYWIDTH',
+    sqlMessage: errStr`Display width out of range for column '${0}' (max = ${1})`,
+  },
   ER_DATA_OUT_OF_RANGE: {
     code: 'ER_DATA_OUT_OF_RANGE',
     sqlMessage: 'DOUBLE value is out of range',

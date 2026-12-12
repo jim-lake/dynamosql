@@ -211,6 +211,48 @@ export async function readSnapshot(ctx: MvccContext): Promise<Snapshot> {
   return snapshot;
 }
 
+interface ChainWalk {
+  ids: Set<number>;
+  cursor: number;
+}
+
+const chainWalks = new WeakMap<Snapshot, ChainWalk>();
+
+export async function isVisible(
+  ctx: MvccContext,
+  snapshot: Snapshot,
+  txId: number
+): Promise<boolean> {
+  if (txId > snapshot.highest) {
+    return false;
+  }
+  if (txId < snapshot.floor || txId === snapshot.highest) {
+    return true;
+  }
+  let walk = chainWalks.get(snapshot);
+  if (walk === undefined) {
+    walk = { ids: new Set<number>([snapshot.head]), cursor: snapshot.head };
+    chainWalks.set(snapshot, walk);
+  }
+  const domain = ctx.session.transactionDomain;
+  while (walk.cursor > txId) {
+    ctx.signal?.throwIfAborted();
+    const [link] = await ctx.dynamodb.queryQL({
+      sql: `SELECT parent_tx_id FROM ${escapeIdentifier(MVCC_TABLES.transaction)} WHERE tx_domain = ${escapeValue(domain)} AND tx_id = ${walk.cursor}`,
+      consistent: true,
+      limit: 1,
+    });
+    if (link === undefined) {
+      throw new Error(
+        `mvcc ${MVCC_TABLES.transaction} has no row for tx ${walk.cursor}`
+      );
+    }
+    walk.cursor = readAttr(link, MVCC_TABLES.transaction, 'parent_tx_id', 'N');
+    walk.ids.add(walk.cursor);
+  }
+  return walk.ids.has(txId);
+}
+
 export function encodePayload(value: object): Buffer {
   return zstdCompressSync(Buffer.from(JSON.stringify(value)));
 }
@@ -242,6 +284,8 @@ export function isConditionFailed(err: unknown): boolean {
   );
 }
 
+const MAX_INSERT_IF_ABSENT_ATTEMPTS = 20;
+
 export async function insertIfAbsent(
   ctx: MvccContext,
   table: string,
@@ -263,14 +307,26 @@ export async function insertIfAbsent(
   });
   const [keyName = ''] = keyNames;
   names[`#${keyName}`] = keyName;
-  await ctx.dynamodb.updateItem({
-    table,
-    key,
-    expression: `SET ${assignments.join(', ')}`,
-    names,
-    values,
-    condition: `attribute_not_exists(#${keyName})`,
-  });
+  for (let attempt = 1; ; attempt++) {
+    ctx.signal?.throwIfAborted();
+    try {
+      await ctx.dynamodb.updateItem({
+        table,
+        key,
+        expression: `SET ${assignments.join(', ')}`,
+        names,
+        values,
+        condition: `attribute_not_exists(#${keyName})`,
+      });
+      return;
+    } catch (err) {
+      const conflict =
+        err instanceof Error && err.name === 'TransactionConflictException';
+      if (!conflict || attempt >= MAX_INSERT_IF_ABSENT_ATTEMPTS) {
+        throw err;
+      }
+    }
+  }
 }
 
 export async function allocateId(
