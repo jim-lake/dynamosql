@@ -11,6 +11,16 @@ const BLOB_WIRE_TYPES = new Set<Types>([
 import type { FieldInfo } from '../../types';
 import type { ColumnDef } from '../engine';
 
+export function normalizeFloat<
+  T extends { dataType: string; length?: number | null },
+>(def: T): T {
+  if (def.dataType.toUpperCase() !== 'FLOAT' || def.length == null) {
+    return def;
+  }
+  const dataType = def.length <= 24 ? 'FLOAT' : 'DOUBLE';
+  return { ...def, dataType, length: undefined };
+}
+
 export function precisionFields(
   dataType: string,
   definition: { length?: number | null; scale?: number | null }

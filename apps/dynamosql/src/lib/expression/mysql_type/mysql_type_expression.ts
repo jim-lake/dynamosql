@@ -7,12 +7,12 @@ import {
   MAX_DECIMAL_SCALE,
   MAX_JSON_BYTES,
   MAX_LONGBLOB_BYTES,
-  NULL_DOUBLE_WIDTH,
   TEMPORAL_TEXT_CHARS,
 } from '../../../constants/mysql_type';
 import { SYSTEM_VARIABLE_TYPES } from '../../../constants/system_variables';
 import { SQLError } from '../../../error';
 import { getFunctionName } from '../../helpers/ast_helper';
+import { normalizeFloat } from '../../helpers/column_type_helper';
 import { integerDigits, integerInfo } from '../../helpers/merge_types';
 import { getDecimals } from '../../helpers/sql_conversion';
 import {
@@ -481,7 +481,7 @@ function _exprMysqlType(
       const text = 'value' in expr ? String(expr.value) : '';
       const [int_part = '', frac = ''] = text.replace(/^[-+]/, '').split('.');
       if (/e/i.test(text)) {
-        return { type: 'DOUBLE', length: text.length };
+        return { type: 'DOUBLE' };
       }
       if (text.includes('.')) {
         return {
@@ -540,20 +540,11 @@ function _exprMysqlType(
       if (operator !== '-') {
         return info;
       }
-      if (info.type === 'NULL') {
-        return info.derivedNull
-          ? { type: 'DOUBLE' }
-          : { type: 'DOUBLE', precision: NULL_DOUBLE_WIDTH, scale: 0 };
-      }
-      if (TEMPORAL_TYPES.has(info.type)) {
-        return {
-          type: 'DOUBLE',
-          precision: NULL_DOUBLE_WIDTH,
-          scale: info.type === 'DATE' ? 0 : (info.scale ?? 0),
-        };
+      if (info.type === 'NULL' || TEMPORAL_TYPES.has(info.type)) {
+        return { type: 'DOUBLE' };
       }
       if (isBinaryLiteral(operand)) {
-        return { type: 'DOUBLE', precision: 22, scale: 0 };
+        return { type: 'DOUBLE' };
       }
       if (STRING_TYPES.has(info.type) || info.type === 'FLOAT') {
         return { type: 'DOUBLE' };
@@ -633,7 +624,7 @@ function _exprMysqlType(
       const declared =
         SYSTEM_VARIABLE_TYPES[varName as keyof typeof SYSTEM_VARIABLE_TYPES];
       if (declared === 'DOUBLE') {
-        return { type: 'DOUBLE', precision: NULL_DOUBLE_WIDTH, scale: 6 };
+        return { type: 'DOUBLE' };
       }
       return declared === 'BIGINT'
         ? { type: 'BIGINT', length: 21, unsigned: true }
@@ -810,43 +801,23 @@ function _binaryMysqlType(
   if (op === '+' && isIntervalExpr(expr.left)) {
     return intervalArithmeticType(expr.left, rawRight, state);
   }
-  if (rawLeft.derivedNull || rawRight.derivedNull) {
+  if (
+    rawLeft.derivedNull ||
+    rawRight.derivedNull ||
+    isNullLiteral(expr.left) ||
+    isNullLiteral(expr.right)
+  ) {
     return { type: 'DOUBLE' };
-  }
-  if (isNullLiteral(expr.left) || isNullLiteral(expr.right)) {
-    const other = isNullLiteral(expr.left) ? rawRight : rawLeft;
-    if (other.type === 'DOUBLE' || STRING_TYPES.has(other.type)) {
-      return { type: 'DOUBLE' };
-    }
-    const otherScale = other.type === 'DECIMAL' ? (other.scale ?? 0) : 0;
-    const scale =
-      op === '/'
-        ? otherScale + state.session.divPrecisionIncrement
-        : otherScale;
-    return { type: 'DOUBLE', precision: NULL_DOUBLE_WIDTH, scale };
   }
   const left = binaryLiteralAsNumber(expr.left, rawLeft);
   const right = binaryLiteralAsNumber(expr.right, rawRight);
   const types = [left.type, right.type];
-  const scale = _arithmeticScale(op, left, right);
   if (
     types.some((t) => STRING_TYPES.has(t)) ||
     types.includes('DOUBLE') ||
     types.includes('FLOAT')
   ) {
-    const fixed = [left, right].find(
-      (info) => info.type === 'DOUBLE' && info.precision !== undefined
-    );
-    return fixed && !types.some((t) => STRING_TYPES.has(t) || t === 'FLOAT')
-      ? {
-          type: 'DOUBLE',
-          precision: NULL_DOUBLE_WIDTH,
-          scale:
-            op === '/'
-              ? (fixed.scale ?? 0) + state.session.divPrecisionIncrement
-              : Math.max(left.scale ?? 0, right.scale ?? 0),
-        }
-      : { type: 'DOUBLE', scale, length: COMPUTED_DOUBLE_LENGTH };
+    return { type: 'DOUBLE' };
   }
   if (
     (op === '%' || op === 'MOD') &&
@@ -1081,22 +1052,7 @@ function charInfoOf(operand: MysqlTypeInfo): MysqlTypeInfo {
 
 const MAX_DOUBLE_CHARS = 22;
 
-const COMPUTED_DOUBLE_LENGTH = 23;
-
 const SYSTEM_VARIABLE_TEXT_BYTES = 21845 * 4;
-
-function _arithmeticScale(
-  op: string,
-  left: MysqlTypeInfo,
-  right: MysqlTypeInfo
-): number | undefined {
-  if (left.scale === undefined || right.scale === undefined) {
-    return undefined;
-  }
-  return op === '*'
-    ? left.scale + right.scale
-    : Math.max(left.scale, right.scale);
-}
 
 function _columnRefMysqlType(
   expr: ColumnRef,
@@ -1152,8 +1108,9 @@ function _specMysqlType(
 }
 
 export function targetMysqlType(
-  target: CastTarget | undefined
+  castTarget: CastTarget | undefined
 ): MysqlTypeInfo | null {
+  const target = castTarget && normalizeFloat(castTarget);
   const dataType = target?.dataType.toUpperCase();
   switch (dataType) {
     case 'CHAR':
@@ -1179,13 +1136,9 @@ export function targetMysqlType(
     case 'DOUBLE':
     case 'DOUBLE PRECISION':
     case 'REAL':
-      return { type: 'DOUBLE', length: COMPUTED_DOUBLE_LENGTH };
+      return { type: 'DOUBLE' };
     case 'FLOAT':
-      return {
-        type: 'DOUBLE',
-        length: COMPUTED_DOUBLE_LENGTH,
-        wireType: 'FLOAT',
-      };
+      return { type: 'FLOAT' };
     case 'YEAR':
       return { type: 'YEAR', length: 4, unsigned: true };
     case 'BINARY':

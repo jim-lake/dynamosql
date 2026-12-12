@@ -186,8 +186,18 @@ export function runTests(
 
       if (Array.isArray(ddb_result.results)) {
         const ddb_fields = ddb_result.fields ?? [];
+        const hasDefault = ddb_fields.some(
+          (column) => column.name === 'Default'
+        );
         ddb_result.results?.forEach?.((result: any, i: number) => {
           if (Array.isArray(result)) {
+            const typeIndex = ddb_fields.findIndex(
+              (column) => column.name === 'Type'
+            );
+            const floatRow =
+              hasDefault &&
+              (_isFloatType(result[typeIndex]) ||
+                _isFloatType(mysql_result.results[i].Type));
             ddb_fields.forEach((column, j) => {
               const name = column.name;
               _checkCell(
@@ -195,10 +205,28 @@ export function runTests(
                 i,
                 column.type,
                 result[j],
-                mysql_result.results[i][name]
+                mysql_result.results[i][name],
+                floatRow
               );
             });
           } else {
+            const typeColumn = ddb_fields.find(
+              (column) => column.name === 'Type'
+            );
+            const floatRow =
+              hasDefault &&
+              typeColumn !== undefined &&
+              (_isFloatType(
+                _nestedCell(result, typeColumn.table, 'Type', opts.nestTables)
+              ) ||
+                _isFloatType(
+                  _nestedCell(
+                    mysql_result.results[i],
+                    typeColumn.table,
+                    'Type',
+                    opts.nestTables
+                  )
+                ));
             ddb_fields.forEach((column) => {
               const { table, name } = column;
               const left = _nestedCell(result, table, name, opts.nestTables);
@@ -208,7 +236,7 @@ export function runTests(
                 name,
                 opts.nestTables
               );
-              _checkCell(name, i, column.type, left, right);
+              _checkCell(name, i, column.type, left, right, floatRow);
             });
           }
         });
@@ -234,6 +262,12 @@ export function runTests(
           }
           if (extra?.verify_field_widths) {
             ddb_fields.forEach((ddb_field, i) => {
+              if (
+                ddb_field.type === Types.DOUBLE ||
+                ddb_field.type === Types.FLOAT
+              ) {
+                return;
+              }
               const mysql_field = mysql_fields[i];
               expect(
                 ddb_field.length,
@@ -296,14 +330,31 @@ function _nestedCell(
     return row[name];
   }
 }
+function _isFloatType(text: any): boolean {
+  return typeof text === 'string' && /^(double|float)\b/i.test(text);
+}
 function _checkCell(
   name: string,
   i: number,
   type: Types,
   left: any,
-  right: any
+  right: any,
+  floatRow = false
 ) {
-  if (type === Types.JSON && name !== 'json_unsorted_array') {
+  if (
+    floatRow &&
+    name === 'Default' &&
+    left !== null &&
+    right !== null &&
+    left !== '' &&
+    right !== '' &&
+    Number.isFinite(Number(left)) &&
+    Number.isFinite(Number(right))
+  ) {
+    expect(Number(left), `results[${i}].${name} numeric`).to.equal(
+      Number(right)
+    );
+  } else if (type === Types.JSON && name !== 'json_unsorted_array') {
     expect(left, `results[${i}].${name} parsed JSON deep equal`).to.deep.equal(
       right
     );
@@ -312,8 +363,21 @@ function _checkCell(
   } else if (left instanceof Date || Buffer.isBuffer(left)) {
     _checkEqual(name, i, left, right);
   } else {
-    _checkEqual(name, i, String(left), String(right));
+    _checkEqual(
+      name,
+      i,
+      _widthlessFloatType(String(left)),
+      _widthlessFloatType(String(right))
+    );
   }
+}
+function _widthlessFloatType(text: string): string {
+  return text.replace(
+    /^(double|float)\(\d+,\d+\)( unsigned)?$/i,
+    (_match, base: string, unsigned?: string) => {
+      return `${base.toLowerCase()}${unsigned ?? ''}`;
+    }
+  );
 }
 function _checkEqual(name: string, i: number, left: any, right: any) {
   if (name === 'approx_double') {

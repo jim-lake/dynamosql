@@ -1,7 +1,7 @@
 import { SQLError } from '../error';
 
 import { makeCollation } from './helpers/collation';
-import { precisionFields } from './helpers/column_type_helper';
+import { normalizeFloat, precisionFields } from './helpers/column_type_helper';
 import { isUniqueConstraint, uniqueIndexName } from './helpers/unique_index';
 import * as SchemaManager from './schema_manager';
 import * as TransactionManager from './transaction_manager';
@@ -52,6 +52,7 @@ async function _runAlterTable(
   for (const def of ast.expr) {
     if (def.resource === 'column' && 'action' in def && def.action === 'add') {
       const addDef = def;
+      addDef.definition = normalizeFloat(addDef.definition);
       const column_name = addDef.column.column;
       const mysqlType = addDef.definition.dataType;
       const column = {

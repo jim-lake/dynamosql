@@ -119,6 +119,10 @@ MySQL shows `PI()` with 6 decimal places in the text protocol, because the resul
 
 - `SELECT PI();`: MySQL returns `3.141593`. DynamoSQL returns `3.141592653589793`.
 
+## DOUBLE and FLOAT precision and scale
+
+`DOUBLE(M,D)` and `FLOAT(M,D)` are deprecated in MySQL 8.4. DynamoSQL ignores the precision, scale and display width of DOUBLE and FLOAT, including the display width of computed DOUBLE results: every DOUBLE is a plain DOUBLE and every FLOAT is a plain FLOAT.
+
 ## COLLATE errors in branches that are never evaluated
 
 DynamoSQL does not compile an operand that a constant condition makes unreachable, such as the right side of `0 AND x` or an unselected `IF` arm. MySQL checks every `COLLATE` clause in the statement before it runs, so it raises `ER_COLLATION_CHARSET_MISMATCH` even for an operand that is never evaluated. DynamoSQL raises the error only when it compiles the operand.

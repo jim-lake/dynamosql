@@ -424,7 +424,8 @@ Subqueries are independent (no reference to the outer query) or dependent (corre
 | `TINYINT`, `SMALLINT`, `MEDIUMINT`, `BIGINT` (with `UNSIGNED`, `ZEROFILL`)                                          |    ❌     | `BIGINT UNSIGNED`: `ddl/create_types.sql` |
 | `SERIAL` and `SERIAL DEFAULT VALUE`                                                                                 |    ❌     |                                                                                                                 |
 | `DECIMAL(M,D)`, `DEC`, `NUMERIC`, `FIXED`                                                                           |    ❌     |                                                                                                                 |
-| `FLOAT[(p)]`, `FLOAT(M,D)` (deprecated), `DOUBLE`, `DOUBLE PRECISION`, `REAL`                                       |    ❌     |                                                                                                                 |
+| `FLOAT[(p)]`, `DOUBLE`, `DOUBLE PRECISION`, `REAL`                                                                   |    ✅     | `ddl/create_variations.sql`, `expression/cast_targets.sql`                                                          |
+| `FLOAT(M,D)`, `DOUBLE(M,D)` (deprecated; M and D are ignored)                                                        |    ❌     | DEPRECATED, WONT FIX                                                                                            |
 | `BIT(M)`                                                                                                            |    ❌     |                                                                                                                 |
 | `DATE`, `TIME[(fsp)]`, `DATETIME[(fsp)]`, `TIMESTAMP[(fsp)]`, `YEAR`                                                |    ❌     | `DATE`, `TIME(3)`, `DATETIME(6)`: `ddl/create_types.sql` |
 | `DEFAULT CURRENT_TIMESTAMP`, `ON UPDATE CURRENT_TIMESTAMP`                                                          |    ❌     |                                                                                                                 |
@@ -959,7 +960,7 @@ Operator semantics and function behavior are in `FUNCTIONS.md`. The rows below c
 | `CAST(expr AS UNSIGNED [INTEGER])`                                                                                 |    ✅     | `expression/cast.sql`, `expression/cast_edge_cases.sql`                                              |
 | `CAST(expr AS DECIMAL[(M[,D])])`                                                                                   |    ✅     | `select/cast.sql`                           |
 | `CAST(expr AS DOUBLE)`                                                                                             |    ✅     | `expression/function_least.sql`             |
-| `CAST(expr AS FLOAT[(p)])`, `CAST(expr AS REAL)`                                                                   |    ❌     |                                             |
+| `CAST(expr AS FLOAT[(p)])`, `CAST(expr AS REAL)`                                                                   |    ✅     | `expression/cast_targets.sql`               |
 | `CAST(expr AS DATE)`, `CAST(expr AS DATETIME[(M)])`                                                                |    ✅     | `expression/date.sql`                       |
 | `CAST(expr AS TIME[(M)])`                                                                                          |    ✅     | `expression/cast_edge_cases.sql`            |
 | `CAST(expr AS YEAR)`                                                                                               |    ❌     |                                             |

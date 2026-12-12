@@ -698,8 +698,7 @@ function _defaultText(col: ColumnDef, timeZone: string): string | null {
   return convertString({
     value: col.defaultValue,
     decimals:
-      col.mysqlType === 'DECIMAL' ||
-      (col.mysqlType === 'DOUBLE' && col.precision !== undefined)
+      col.mysqlType === 'DECIMAL'
         ? (col.scale ?? undefined)
         : col.mysqlType === 'TIME' ||
             col.mysqlType === 'DATETIME' ||
@@ -732,10 +731,6 @@ function _baseColumnType(col: ColumnDef): string {
       return 'tinyint(1)';
     case 'INT':
       return col.zerofill && col.length ? `int(${col.length})` : name;
-    case 'DOUBLE':
-      return col.precision !== undefined && col.scale !== undefined
-        ? `double(${col.precision},${col.scale})`
-        : name;
     case 'TIME':
     case 'DATETIME':
     case 'TIMESTAMP':

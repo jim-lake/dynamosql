@@ -7,7 +7,6 @@ import {
   MAX_DECIMAL_SCALE,
   MAX_JSON_BYTES,
   MAX_LONGBLOB_BYTES,
-  NULL_DOUBLE_WIDTH,
   NUMERIC_FAMILIES,
   NUMERIC_TEXT_TYPES,
   STRING_FAMILIES,
@@ -89,7 +88,7 @@ function preserveNumericRule(
   state: EvaluationState
 ): MysqlTypeInfo {
   if (isNullLiteral(args[0])) {
-    return { type: 'DOUBLE', precision: NULL_DOUBLE_WIDTH, scale: 0 };
+    return { type: 'DOUBLE' };
   }
   const info = getExprMysqlType(args[0], state);
   const family = FAMILY_BY_MYSQL_TYPE[info.type];
@@ -99,14 +98,14 @@ function preserveNumericRule(
   if (family && INTEGER_FAMILIES.has(family)) {
     return integerInfo(info.length, info.unsigned);
   }
-  return { type: 'DOUBLE', length: info.length, unsigned: info.unsigned };
+  return { type: 'DOUBLE', unsigned: info.unsigned };
 }
 
 function absRule(args: unknown[], state: EvaluationState): MysqlTypeInfo {
   if (isBinaryLiteral(args[0])) {
     const literal = args[0] as { type: string };
     const unsigned = literal.type === 'bit_string' ? undefined : true;
-    return { type: 'DOUBLE', precision: 22, scale: 0, unsigned };
+    return { type: 'DOUBLE', unsigned };
   }
   const family = familyOf(args[0], state);
   if (family && TEMPORAL_FAMILIES.has(family)) {
@@ -206,7 +205,7 @@ export const aggregateRules: Record<string, FunctionRule> = {
   count: bigintRule(21),
   sum: (args, state) => {
     if (isNullLiteral(args[0])) {
-      return { type: 'DOUBLE', precision: 17, scale: 0 };
+      return { type: 'DOUBLE' };
     }
     const raw = getExprMysqlType(args[0], state);
     const info = binaryLiteralAsNumber(args[0], raw);
@@ -235,8 +234,7 @@ export const aggregateRules: Record<string, FunctionRule> = {
   },
   avg: (args, state) => {
     if (isNullLiteral(args[0])) {
-      const increment = state.session.divPrecisionIncrement;
-      return { type: 'DOUBLE', precision: 17 + increment, scale: increment };
+      return { type: 'DOUBLE' };
     }
     const info = getExprMysqlType(args[0], state);
     const family = FAMILY_BY_MYSQL_TYPE[info.type];
@@ -1150,17 +1148,13 @@ export const functionRules: Record<string, FunctionRule> = {
   cot: returnsDouble,
   log2: returnsDouble,
   log10: returnsDouble,
-  pi: () => ({ type: 'DOUBLE', precision: 8, scale: 6 }),
+  pi: () => ({ type: 'DOUBLE' }),
   radians: returnsDouble,
   instr: bigintRule(11),
   locate: bigintRule(11),
   mod: (args, state) => {
     if (args.some((arg) => isNullLiteral(arg))) {
-      const scale = Math.max(
-        0,
-        ...args.map((arg) => getExprMysqlType(arg, state).scale ?? 0)
-      );
-      return { type: 'DOUBLE', precision: NULL_DOUBLE_WIDTH, scale };
+      return { type: 'DOUBLE' };
     }
     const families = familiesOf(args, state);
     if (!families) {

@@ -17,7 +17,7 @@ import {
 } from './helpers/ast_helper';
 import { CHARSET_DEFAULT_COLLATION_MAP, getCharset } from './helpers/charset';
 import { makeCollation, getCollation } from './helpers/collation';
-import { precisionFields } from './helpers/column_type_helper';
+import { normalizeFloat, precisionFields } from './helpers/column_type_helper';
 import { containsNode } from './helpers/group';
 import { isUniqueConstraint, uniqueIndexName } from './helpers/unique_index';
 import * as SchemaManager from './schema_manager';
@@ -231,6 +231,7 @@ async function _createTable(
 
   for (const def of ast.create_definitions ?? []) {
     if (def.resource === 'column') {
+      def.definition = normalizeFloat(def.definition);
       const suffixWords = Array.isArray(def.definition.suffix)
         ? def.definition.suffix.map((word) => String(word).toUpperCase())
         : [];

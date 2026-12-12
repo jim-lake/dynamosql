@@ -30,6 +30,7 @@ export const FAMILY_BY_MYSQL_TYPE: DeepReadonly<Record<string, Family>> = {
   DECIMAL: 'decimal',
   NUMERIC: 'decimal',
   DOUBLE: 'double',
+  FLOAT: 'double',
   CHAR: 'char',
   VARCHAR: 'varchar',
   BINARY: 'binary',
@@ -113,4 +114,3 @@ export const MAX_DECIMAL_PRECISION = 65;
 export const MAX_DECIMAL_SCALE = 30;
 export const NOT_FIXED_DEC = 31;
 export const DEFAULT_DECIMAL_PRECISION = 10;
-export const NULL_DOUBLE_WIDTH = 22;

@@ -128,7 +128,7 @@ export function getExprName(
       const dataType = castTarget?.dataType;
       const size = castTarget?.parentheses
         ? `(${[castTarget.length, castTarget.scale]
-            .filter((n) => n !== undefined)
+            .filter((n) => n != null)
             .join(', ')})`
         : '';
       return `CAST(${getExprName(child, state, true)} AS ${dataType}${size})`;

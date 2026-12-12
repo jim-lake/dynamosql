@@ -1,6 +1,7 @@
 import { FAMILY_BY_MYSQL_TYPE } from '../../../constants/mysql_type';
 import { SQLError } from '../../../error';
 import { assertArgCount } from '../../helpers/arg_count';
+import { normalizeFloat } from '../../helpers/column_type_helper';
 import { compileJsonText, TEXT_FAMILIES } from '../../helpers/json_helper';
 import {
   convertBigInt,
@@ -49,7 +50,7 @@ export function castHandler(
   state: CompileState
 ): GetValueResult {
   const info = getExprMysqlType(expr, state);
-  const target: CastTarget | undefined = expr.target[0];
+  const target = expr.target[0] && normalizeFloat(expr.target[0]);
   const operandInfo = getExprMysqlType(expr.expr, state);
   const operandFamily = FAMILY_BY_MYSQL_TYPE[operandInfo.type];
   const timeZone = state.session.timeZone;
@@ -145,8 +146,9 @@ export function castHandler(
       };
       break;
     }
+    case 'FLOAT':
     case 'DOUBLE': {
-      const isFloat = target?.dataType.toUpperCase() === 'FLOAT';
+      const isFloat = info.type === 'FLOAT';
       const convertNumber = numericConverter(
         isStrictWrite(state) && isTextOperand,
         'DOUBLE'
