@@ -403,12 +403,15 @@ function ifnullRule(
   state: EvaluationState
 ): MysqlTypeInfo | null {
   const info = coalesceRule(args, state);
-  const values = args.filter((arg) => !isNullLiteral(arg));
+  const values = args.filter(
+    (arg) => !isNullLiteral(arg) && getExprMysqlType(arg, state).type !== 'NULL'
+  );
   const families = familiesOf(values, state);
   if (
     !info ||
     !families ||
     values.length === 0 ||
+    info.type === 'DECIMAL' ||
     !families.every((f) => f === 'int' || f === 'bigint')
   ) {
     return info;

@@ -3,12 +3,14 @@ import { Types } from '../../types';
 
 import {
   getNullableFroms,
+  getSourceName,
   isAggregateNode,
   isBaseFrom,
   isColumnRef,
   isDerivedFrom,
   isJsonTableFrom,
   isLateralFrom,
+  isOuterGroupLeader,
   isWindowNode,
 } from './ast_helper';
 import { makeEngineGroups } from './engine_groups';
@@ -35,6 +37,7 @@ import type { LateralSource } from './lateral';
 import type { QueryColumn } from './query_columns';
 import type { SelectModifyAST } from './select_modify';
 import type {
+  Binary,
   ColumnRef,
   From,
   Join,
@@ -180,6 +183,7 @@ export async function loadFromSources(
             queryColumns,
             innerColumnRefMap,
             Boolean(item.expr.ast.from),
+            Boolean(item.expr.ast.from ?? item.expr.ast._next),
             item.column_aliases
           );
           sourceMap.set(
@@ -246,6 +250,7 @@ export async function loadFromSources(
       queryColumns,
       innerColumnRefMap,
       Boolean(lateralAst.from),
+      Boolean(lateralAst.from ?? lateralAst._next),
       item.column_aliases
     );
     tableInfoMap.set(item, _derivedTableInfo(lateralAst, state, specs));
@@ -261,7 +266,15 @@ export async function loadFromSources(
     if (index === 0 || !String(joined.join).includes('NATURAL')) {
       return;
     }
-    const lefts = from.slice(0, index);
+    const groupLeader = from
+      .slice(0, index)
+      .find(
+        (leader) =>
+          isOuterGroupLeader(leader) && leader.outerGroup.members.includes(item)
+      );
+    const lefts = groupLeader
+      ? from.slice(from.indexOf(groupLeader), index)
+      : from.slice(0, index);
     const leftNames = new Set(
       lefts.flatMap(
         (left) => tableInfoMap.get(left)?.columns.map((c) => c.name) ?? []
@@ -278,6 +291,66 @@ export async function loadFromSources(
       type: 'default',
       value,
     }));
+  });
+  from.forEach((item, index) => {
+    if (!isOuterGroupLeader(item)) {
+      return;
+    }
+    const { members, natural, join } = item.outerGroup;
+    const leftOwners = _columnOwners(from.slice(0, index), tableInfoMap, false);
+    const preservesLast = members.some(
+      (member) => 'join' in member && String(member.join).includes('RIGHT')
+    );
+    const groupOwners = _columnOwners(members, tableInfoMap, preservesLast);
+    const keys = natural
+      ? [...leftOwners.keys()].filter((key) => groupOwners.has(key))
+      : (item.outerGroup.using ?? []).map((name) => name.toLowerCase());
+    const names = natural
+      ? keys.map((key) => leftOwners.get(key)?.name ?? key)
+      : (item.outerGroup.using ?? []);
+    const isRight = join.includes('RIGHT');
+    const coalesced = new Map<string, From>();
+    const conditions: Binary[] = [];
+    for (const key of keys) {
+      const left = leftOwners.get(key);
+      const group = groupOwners.get(key);
+      if (!left || !group) {
+        throw new SQLError({ err: 'column_not_found', args: [key] });
+      }
+      const leftRef = {
+        type: 'column_ref' as const,
+        table: getSourceName(left.from),
+        column: left.name,
+      };
+      const groupRef = {
+        type: 'column_ref' as const,
+        table: getSourceName(group.from),
+        column: group.name,
+      };
+      columnRefMap.set(leftRef, { from: left.from });
+      columnRefMap.set(groupRef, { from: group.from });
+      conditions.push({
+        type: 'binary_expr',
+        operator: '=',
+        left: leftRef,
+        right: groupRef,
+      });
+      coalesced.set(key, isRight ? group.from : left.from);
+    }
+    const [firstCondition, ...restConditions] = conditions;
+    if (firstCondition) {
+      item.outerGroup.on = restConditions.reduce<Binary>(
+        (acc, condition) => ({
+          type: 'binary_expr',
+          operator: 'AND',
+          left: acc,
+          right: condition,
+        }),
+        firstCondition
+      );
+    }
+    item.outerGroup.using = names;
+    item.outerGroup.coalesced = coalesced;
   });
   from.forEach((item, index) => {
     const joined = item as Join;
@@ -312,6 +385,24 @@ export async function loadFromSources(
   return { sourceMap, tableInfoMap, iterOrder, laterals };
 }
 
+function _columnOwners(
+  froms: From[],
+  tableInfoMap: TableInfoMap,
+  preferLast: boolean
+): Map<string, { from: From; name: string }> {
+  const owners = new Map<string, { from: From; name: string }>();
+  const ordered = preferLast ? [...froms].reverse() : froms;
+  for (const from of ordered) {
+    for (const column of tableInfoMap.get(from)?.columns ?? []) {
+      const key = column.name.toLowerCase();
+      if (!owners.has(key)) {
+        owners.set(key, { from, name: column.name });
+      }
+    }
+  }
+  return owners;
+}
+
 function isBindingLateral(item: From): boolean {
   return (
     isLateralFrom(item) &&
@@ -323,6 +414,7 @@ function _deriveSpecs(
   queryColumns: QueryColumn[],
   innerColumnRefMap: Map<ColumnRef, ColumnRefInfo>,
   hasFrom: boolean,
+  readsRows: boolean,
   aliasNames?: string[]
 ): QueryColumnInfo[] {
   if (aliasNames && aliasNames.length !== queryColumns.length) {
@@ -362,11 +454,18 @@ function _deriveSpecs(
           : bytes > 65535
             ? Types.MEDIUM_BLOB
             : Types.VAR_STRING;
+      const isComputedInt =
+        !isInnerColumnRef &&
+        (result.mysqlType === 'INT' || result.mysqlType === 'BIGINT');
       const name = aliasNames?.[index] ?? column.name;
       return {
         name,
         name_lc: name.toLowerCase(),
-        mysqlType: result.mysqlType,
+        mysqlType: isComputedInt
+          ? (result.length ?? 0) >= 10
+            ? 'BIGINT'
+            : 'INT'
+          : result.mysqlType,
         wireType: hasFrom ? result.wireType : undefined,
         length:
           result.mysqlType === 'JSON'
@@ -376,7 +475,9 @@ function _deriveSpecs(
               : result.length,
         computedTextWire: isBlobText
           ? Types.BLOB
-          : (result.computedTextWire ?? derivedTextWire),
+          : isComputedInt && readsRows
+            ? Types.LONGLONG
+            : (result.computedTextWire ?? derivedTextWire),
         displayLength: result.displayLength,
         precision: result.precision,
         scale: result.scale,

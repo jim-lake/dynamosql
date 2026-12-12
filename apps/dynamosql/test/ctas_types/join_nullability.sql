@@ -86,7 +86,7 @@ SHOW COLUMNS FROM t_jn_deriv_inner_left;
 DROP TEMPORARY TABLE t_jn_deriv_inner_left;
 
 DROP TEMPORARY TABLE IF EXISTS t_jn_deriv_computed;
-CREATE TEMPORARY TABLE t_jn_deriv_computed AS SELECT ta.x AS a_x, d.k AS d_k, d.y1 AS d_y1, d.one AS d_one, d.nn AS d_nn, d.y1 + 1 AS d_y1_plus FROM ta LEFT JOIN (SELECT id AS k, y + 1 AS y1, 1 AS one, NULL AS nn FROM tb) AS d ON ta.id = d.k;
+CREATE TEMPORARY TABLE t_jn_deriv_computed AS SELECT ta.x AS a_x, d.k AS d_k, d.y1 AS d_y1, d.one AS d_one, d.nn AS d_nn, IFNULL(d.nn, 0) AS d_nn_ifnull, d.y1 + 1 AS d_y1_plus, d.yc AS d_yc FROM ta LEFT JOIN (SELECT id AS k, y + 1 AS y1, 1 AS one, NULL AS nn, COALESCE(y, 0) AS yc FROM tb) AS d ON ta.id = d.k;
 SHOW COLUMNS FROM t_jn_deriv_computed;
 DROP TEMPORARY TABLE t_jn_deriv_computed;
 
@@ -163,6 +163,29 @@ DROP TEMPORARY TABLE IF EXISTS t_jn_agg_group;
 CREATE TEMPORARY TABLE t_jn_agg_group AS SELECT ta.id AS a_id, MAX(tc.z) AS max_z, SUM(tc.z) AS sum_z, COUNT(tc.z) AS cnt_z FROM ta LEFT JOIN (tb JOIN tc ON tb.id = tc.id) ON ta.id = tb.id GROUP BY ta.id;
 SHOW COLUMNS FROM t_jn_agg_group;
 DROP TEMPORARY TABLE t_jn_agg_group;
+
+DROP TEMPORARY TABLE IF EXISTS t_jn_cross_group;
+CREATE TEMPORARY TABLE t_jn_cross_group AS SELECT ta.x AS a_x, tb.yn AS b_yn, tb.yn + 1 AS b_yn_plus, tc.z AS c_z, COALESCE(tb.yn, 0) AS b_yn_coal FROM ta CROSS JOIN (tb JOIN tc USING (id));
+SHOW COLUMNS FROM t_jn_cross_group;
+DROP TEMPORARY TABLE t_jn_cross_group;
+
+DROP TEMPORARY TABLE IF EXISTS t_jn_inner_on_group;
+CREATE TEMPORARY TABLE t_jn_inner_on_group AS SELECT ta.x AS a_x, tb.yn AS b_yn, tc.z AS c_z, tb.yn IS NULL AS b_yn_isnull FROM ta JOIN (tb NATURAL JOIN tc) ON ta.id = tb.id;
+SHOW COLUMNS FROM t_jn_inner_on_group;
+DROP TEMPORARY TABLE t_jn_inner_on_group;
+
+DROP TEMPORARY TABLE IF EXISTS t_jn_group_left_using;
+CREATE TEMPORARY TABLE t_jn_group_left_using AS SELECT ta.x AS a_x, tb.y AS b_y, tb.yn AS b_yn, tc.z AS c_z, tc.z + 1 AS c_z_plus, COALESCE(tb.yn, 0) AS b_yn_coal FROM ta LEFT JOIN (tb JOIN tc USING (id)) USING (id);
+SHOW COLUMNS FROM t_jn_group_left_using;
+DROP TEMPORARY TABLE t_jn_group_left_using;
+DROP TEMPORARY TABLE IF EXISTS t_jn_group_right_using;
+CREATE TEMPORARY TABLE t_jn_group_right_using AS SELECT id AS u_id, ta.x AS a_x, ta.xn AS a_xn, tb.y AS b_y, tc.z AS c_z, CONCAT(ta.x, 'a') AS a_x_cat FROM ta RIGHT JOIN (tb JOIN tc USING (id)) USING (id);
+SHOW COLUMNS FROM t_jn_group_right_using;
+DROP TEMPORARY TABLE t_jn_group_right_using;
+DROP TEMPORARY TABLE IF EXISTS t_jn_group_nat_left;
+CREATE TEMPORARY TABLE t_jn_group_nat_left AS SELECT ta.x AS a_x, tb.yn AS b_yn, tc.z AS c_z, tc.z + 1 AS c_z_plus FROM ta NATURAL LEFT JOIN (tb NATURAL JOIN tc);
+SHOW COLUMNS FROM t_jn_group_nat_left;
+DROP TEMPORARY TABLE t_jn_group_nat_left;
 
 DROP TEMPORARY TABLE ta;
 DROP TEMPORARY TABLE tb;

@@ -64,7 +64,7 @@ import type {
   Select,
 } from 'node-sql-parser/build/mysql';
 
-const INNER_JOIN_KEYWORDS = ['INNER JOIN', 'CROSS JOIN'];
+const INNER_JOIN_KEYWORDS = ['INNER JOIN', 'CROSS JOIN', 'NATURAL JOIN'];
 
 function _flattenFromList(from: From[]): From[] {
   return from.flatMap((item, index): From[] => {
@@ -83,37 +83,82 @@ function _flattenFromList(from: From[]): From[] {
     if (index === 0) {
       return inner;
     }
-    const leader = inner[0];
-    const isOuter = /\b(LEFT|RIGHT)\b/.test(String(group.join));
-    if (isOuter && group.on && !group.using && leader) {
-      const outer = { members: inner, join: String(group.join), on: group.on };
-      return [Object.assign(leader, { outerGroup: outer }), ...inner.slice(1)];
-    }
-    const isInner = !group.join || INNER_JOIN_KEYWORDS.includes(group.join);
-    const isPlain = inner.every(
-      (member) =>
-        !('using' in member && member.using) &&
-        (!('join' in member) ||
-          !member.join ||
-          INNER_JOIN_KEYWORDS.includes(member.join))
-    );
-    if (!isInner || !isPlain || group.using) {
+    if (joins.length > 0) {
       throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
     }
+    const leader = inner[0];
+    const isOuter = /\b(LEFT|RIGHT)\b/.test(String(group.join));
+    const isOuterNatural = isOuter && String(group.join).includes('NATURAL');
+    if (isOuter && (group.on || group.using || isOuterNatural) && leader) {
+      const outer = {
+        members: inner,
+        join: String(group.join),
+        ...(group.on ? { on: group.on } : {}),
+        ...(group.using
+          ? { using: group.using.map((using) => using.value) }
+          : {}),
+        ...(isOuterNatural ? { natural: true } : {}),
+      };
+      return [Object.assign(leader, { outerGroup: outer }), ...inner.slice(1)];
+    }
+    const isInnerGroup =
+      !group.join || INNER_JOIN_KEYWORDS.includes(group.join);
+    const isInnerMembers = inner.every(
+      (member) =>
+        !('join' in member) ||
+        !member.join ||
+        INNER_JOIN_KEYWORDS.includes(member.join)
+    );
+    if (!isInnerGroup || !isInnerMembers) {
+      throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+    }
+    const isNatural = group.join === 'NATURAL JOIN';
+    const hasUsingMember = inner.some(
+      (member) => 'using' in member && Boolean(member.using)
+    );
+    const hasNaturalMember = inner.some(
+      (member) => 'join' in member && member.join === 'NATURAL JOIN'
+    );
+    const isScopedGroup =
+      (hasUsingMember || hasNaturalMember) &&
+      (Boolean(group.on) || (!group.using && !isNatural));
+    if (isScopedGroup && leader) {
+      const outer = {
+        members: inner,
+        join: String(group.join ?? 'INNER JOIN'),
+        ...(group.on ? { on: group.on } : {}),
+      };
+      return [Object.assign(leader, { outerGroup: outer }), ...inner.slice(1)];
+    }
     const tail = inner.at(-1);
-    if (!group.on || !tail) {
+    if (group.on && tail) {
+      const tailOn = 'on' in tail ? tail.on : undefined;
+      const on = tailOn
+        ? {
+            type: 'binary_expr' as const,
+            operator: 'AND',
+            left: tailOn,
+            right: group.on,
+          }
+        : group.on;
+      return [...inner.slice(0, -1), { ...tail, on }];
+    }
+    const isFlatSafe =
+      Boolean(group.using) ||
+      (!hasUsingMember && (isNatural || !hasNaturalMember));
+    if (!isFlatSafe) {
+      throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
+    }
+    const head = inner[0];
+    if (!head || (!group.using && !isNatural)) {
       return inner;
     }
-    const tailOn = 'on' in tail ? tail.on : undefined;
-    const on = tailOn
-      ? {
-          type: 'binary_expr' as const,
-          operator: 'AND',
-          left: tailOn,
-          right: group.on,
-        }
-      : group.on;
-    return [...inner.slice(0, -1), { ...tail, on }];
+    const headed = {
+      ...head,
+      join: group.join,
+      ...(group.using ? { using: group.using } : {}),
+    };
+    return [headed, ...inner.slice(1)];
   });
 }
 
@@ -731,6 +776,7 @@ async function _evaluateReturn(
       column.result.wireType = typeInfo.wireType;
       column.result.nullable ??= typeInfo.nullable;
       column.result.length ??= typeInfo.length;
+      column.result.unsigned ??= typeInfo.unsigned;
       const family = FAMILY_BY_MYSQL_TYPE[typeInfo.type];
       if (family !== undefined && STRING_FAMILIES.has(family)) {
         column.result.collation ??= getExprCollation(column.expr, state);

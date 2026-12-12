@@ -16,12 +16,9 @@ Matching MySQL is not a goal for illegal statements. Parse errors (`ER_PARSE_ERR
 - MySQL 8.4: 286 rows, one per collation (for example `armscii8_bin`, `ascii_bin`, ... `utf8mb4_0900_as_ci`, ... `utf8mb4_bin`).
 - DynamoSQL: 6 rows, because it lists only the collations in `COLLATIONS_LIST`.
 
-## Computed integer column type through a derived table
+## Decimal width through a derived NULL column
 
-- Query: `CREATE TEMPORARY TABLE v AS SELECT * FROM (SELECT COALESCE(y, 0) AS c FROM tb) AS d;` where `tb.y` is `INT NOT NULL`, then `SHOW COLUMNS FROM v;`
-- MySQL 8.4: `c` is `bigint`.
-- DynamoSQL: `c` is `int`.
-- Query: `CREATE TEMPORARY TABLE v AS SELECT IFNULL(d.nn, 0) AS c FROM (SELECT NULL AS nn FROM tb) AS d;`, then `SHOW COLUMNS FROM v;`
-- MySQL 8.4: `c` is `bigint`.
-- DynamoSQL: `c` is `int`.
-- A direct `CREATE TEMPORARY TABLE v AS SELECT COALESCE(y, 0) AS c FROM tb;` is `int` on both engines.
+- Query: `CREATE TEMPORARY TABLE v AS SELECT IFNULL(d.nn, 1.5) AS c FROM (SELECT NULL AS nn) AS d;`, then `SHOW COLUMNS FROM v;` (`COALESCE(d.nn, 1.5)` and `IF(d.nn IS NULL, 1.5, d.nn)` behave the same way)
+- MySQL 8.4: `c` is `decimal(31,30)`.
+- DynamoSQL: `c` is `decimal(2,1)`, the width of the literal `1.5`.
+- Cause: not determined. Direct `IFNULL(NULL, 1.5)` gives `decimal(2,1)` on both engines, so the difference appears only with a derived NULL column.

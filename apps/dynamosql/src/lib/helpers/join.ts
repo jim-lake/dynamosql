@@ -181,13 +181,13 @@ function _groupJoin(
   members: From[],
   child: AsyncIterable<SourceRow[]>,
   join: string,
-  on: Binary,
+  on: Binary | undefined,
   state: EvaluationState
 ): AsyncIterable<SourceRow[]> {
   const isLeft = join.includes('LEFT');
   const isRight = join.includes('RIGHT');
-  const compiled = compileAsync(on, state);
-  if (compiled.kind === 'async') {
+  const compiled = on ? compileAsync(on, state) : null;
+  if (compiled?.kind === 'async') {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
   const matchedFragments = isRight ? new Set<SourceRow>() : null;
@@ -196,6 +196,9 @@ function _groupJoin(
   const fragmentRows: SourceRow[] = [];
 
   function matches(parent: SourceRow, fragment: SourceRow): boolean {
+    if (!compiled) {
+      return true;
+    }
     const source = new Map([...parent.source, ...fragment.source]);
     const row = { source, result: null, group: null };
     const value =

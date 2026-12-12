@@ -15,7 +15,10 @@ import type {
 export interface OuterGroup {
   members: From[];
   join: string;
-  on: Binary;
+  on?: Binary;
+  using?: string[];
+  natural?: boolean;
+  coalesced?: Map<string, From>;
 }
 export type OuterGroupLeader = From & { outerGroup: OuterGroup };
 
@@ -34,8 +37,12 @@ export function getNullableFroms(fromList: From[]): Set<From> {
     }
     if (isOuterGroupLeader(item)) {
       const { members, join } = item.outerGroup;
-      const sides = join.includes('LEFT') ? members : fromList.slice(0, index);
-      sides.forEach((side) => nullable.add(side));
+      if (join.includes('LEFT')) {
+        members.forEach((side) => nullable.add(side));
+      }
+      if (join.includes('RIGHT')) {
+        fromList.slice(0, index).forEach((side) => nullable.add(side));
+      }
     }
   }
   return nullable;

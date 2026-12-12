@@ -120,6 +120,29 @@ export function resolveReferences(
       }
     }
   });
+  from?.forEach((leader: From, index: number) => {
+    if (!isOuterGroupLeader(leader)) {
+      return;
+    }
+    const { members, using, natural: isNatural } = leader.outerGroup;
+    if (isNatural) {
+      for (const table of [...from.slice(0, index), ...members]) {
+        if (
+          isBaseFrom(table) ||
+          isDerivedFrom(table) ||
+          isJsonTableFrom(table)
+        ) {
+          requestAll.set(table, true);
+        }
+      }
+      return;
+    }
+    for (const table of [...from.slice(0, index), ...members]) {
+      for (const column of using ?? []) {
+        requestSets.get(table)?.add(column);
+      }
+    }
+  });
 
   const tableRaw = ast.type === 'delete' ? ast.table : null;
   const table = Array.isArray(tableRaw) ? tableRaw : null;
@@ -404,7 +427,26 @@ function _resolveObject(
             isDerivedFrom(firstFrom) ||
             isJsonTableFrom(firstFrom));
         const usingRightFrom = usingRightFroms.at(-1);
-        from = usingRightFrom ?? cached ?? (isSource ? firstFrom : undefined);
+        const outerGroupRight = Array.isArray(astFrom)
+          ? astFrom.find(
+              (item) =>
+                isOuterGroupLeader(item) &&
+                item.outerGroup.join.includes('RIGHT') &&
+                !item.outerGroup.natural &&
+                item.outerGroup.using?.some(
+                  (name) => name.toLowerCase() === obj.column?.toLowerCase()
+                )
+            )
+          : undefined;
+        const groupOwner =
+          outerGroupRight && isOuterGroupLeader(outerGroupRight)
+            ? outerGroupRight.outerGroup.members.find(isBaseFrom)
+            : undefined;
+        from =
+          groupOwner ??
+          usingRightFrom ??
+          cached ??
+          (isSource ? firstFrom : undefined);
       }
     }
     if (from) {

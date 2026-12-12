@@ -3,6 +3,7 @@ import {
   isBaseFrom,
   isDerivedFrom,
   isJsonTableFrom,
+  isOuterGroupLeader,
 } from './ast_helper';
 import { convertType } from './column_type_helper';
 
@@ -70,7 +71,13 @@ export function expandStarColumns(
         const table = column.expr.table;
         const from_list = Array.isArray(ast.from) ? ast.from : [];
         const star_start = ret.length;
+        let group_start = star_start;
+        let group_members: From[] = [];
         for (const from of from_list) {
+          if (isOuterGroupLeader(from)) {
+            group_start = ret.length;
+            group_members = from.outerGroup.members;
+          }
           if (
             !isBaseFrom(from) &&
             !isDerivedFrom(from) &&
@@ -92,7 +99,11 @@ export function expandStarColumns(
               'join' in from &&
               from.join?.includes('RIGHT')
             );
-            const left = usingColumns?.length ? ret.splice(star_start) : [];
+            const left = usingColumns?.length
+              ? ret.splice(
+                  group_members.includes(from) ? group_start : star_start
+                )
+              : [];
             if (usingColumns?.length && !isRightUsing) {
               const using_cols = left.filter((c) =>
                 usingColumns.includes(c.result.orgName ?? '')
@@ -132,6 +143,61 @@ export function expandStarColumns(
               );
             }
           }
+        }
+        if (!table) {
+          let star = ret.splice(star_start);
+          for (const leader of from_list) {
+            if (
+              !isOuterGroupLeader(leader) ||
+              !leader.outerGroup.using?.length
+            ) {
+              continue;
+            }
+            const names = leader.outerGroup.using.map((name) =>
+              name.toLowerCase()
+            );
+            const isRight = leader.outerGroup.join.includes('RIGHT');
+            const leftFroms = from_list.slice(0, from_list.indexOf(leader));
+            const rightFroms = leader.outerGroup.members;
+            const before: QueryColumn[] = [];
+            const group: QueryColumn[] = [];
+            const after: QueryColumn[] = [];
+            for (const c of star) {
+              const owner = columnRefMap.get(c.expr as ColumnRef)?.from;
+              if (owner && leftFroms.includes(owner)) {
+                before.push(c);
+              } else if (owner && rightFroms.includes(owner)) {
+                group.push(c);
+              } else {
+                after.push(c);
+              }
+            }
+            const first = isRight ? group : before;
+            const second = isRight ? before : group;
+            const coalesced: QueryColumn[] = [];
+            for (const c of first) {
+              const name = (c.expr as ColumnRef).column.toLowerCase();
+              const taken = coalesced.some(
+                (x) => (x.expr as ColumnRef).column.toLowerCase() === name
+              );
+              if (names.includes(name) && !taken) {
+                coalesced.push(c);
+              }
+            }
+            star = [
+              ...coalesced,
+              ...first.filter(
+                (c) =>
+                  !names.includes((c.expr as ColumnRef).column.toLowerCase())
+              ),
+              ...second.filter(
+                (c) =>
+                  !names.includes((c.expr as ColumnRef).column.toLowerCase())
+              ),
+              ...after,
+            ];
+          }
+          ret.push(...star);
         }
       } else {
         const column_ref = columnRefMap.get(column.expr);
