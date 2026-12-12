@@ -3442,14 +3442,14 @@ odbc_inner_join
 
 // NATURAL joins take no ON or USING clause, so the join ends after the table
 table_join
-  = op:natural_join_op __ t:(table_base / table_ref_list) {
+  = op:natural_join_op __ t:(table_base / table_group_operand) {
       // MySQL rejects an ODBC { OJ } escape as the operand of NATURAL JOIN
       const first = Array.isArray(t) ? t[0] : t;
       if (first.odbc_outer_join) error('{ OJ ... } is not allowed after NATURAL JOIN');
       t.join = op;
       return t;
     }
-  / op:join_op __ t:(odbc_outer_join_ref / table_base / table_ref_list) __ KW_USING __ LPAREN __ head:ident_without_kw_type tail:(__ COMMA __ ident_without_kw_type)* __ RPAREN {
+  / op:join_op __ t:(odbc_outer_join_ref / table_base / table_group_operand) __ KW_USING __ LPAREN __ head:ident_without_kw_type tail:(__ COMMA __ ident_without_kw_type)* __ RPAREN {
       t.join = op;
       t.using = createList(head, tail);
       return t;
@@ -3460,7 +3460,17 @@ table_join
       t.on = expr;
       return t;
     }
-  / op:join_op __ t:(odbc_outer_join_ref / table_base / table_ref_list) __ expr:on_clause? {
+  / op:join_op __ t:table_group_operand __ jt:table_ref+ __ expr:on_clause {
+      // `a JOIN (b JOIN c USING (id)) JOIN d ON ... ON ...`: a trailing ON closes the
+      // outer join, so the inner joins belong to the group. Without that ON, the
+      // alternative below leaves `JOIN d ON ...` at the top level.
+      registerFromAliases(jt);
+      t.joins = jt;
+      t.join = op;
+      t.on = expr;
+      return t;
+    }
+  / op:join_op __ t:(odbc_outer_join_ref / table_base / table_group_operand) __ expr:on_clause? {
       // MySQL requires ON for LEFT and RIGHT joins outside { OJ } too
       if (!expr && /^(LEFT|RIGHT) /.test(op)) error('LEFT and RIGHT joins need an ON clause');
       t.join = op;
@@ -3477,6 +3487,23 @@ table_join
       on: expr
     };
   }
+// A parenthesized group with no trailing joins, used as the operand of a join
+// keyword. Joins after the group are left to the caller, so they stay at the
+// top level of `from` unless a trailing ON makes them part of the group.
+table_group_operand
+  = lp:LPAREN+ __ head:table_base tail:table_ref* __ rp:RPAREN+ &{ return lp.length === rp.length } {
+      tail.unshift(head);
+      registerFromAliases(tail);
+      return {
+        expr: tail,
+        parentheses: {
+          length: rp.length
+        },
+        joins: []
+      }
+    }
+  / table_group_nested
+
 // A table followed by one or more joins, used as the operand of an outer join
 // that has its own ON clause. MySQL reads `a JOIN b JOIN c ON x ON y` as
 // `a JOIN (b JOIN c ON x) ON y`, so this returns a parenthesized group.
