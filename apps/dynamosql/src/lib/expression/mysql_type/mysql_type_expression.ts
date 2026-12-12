@@ -140,6 +140,7 @@ export interface MysqlTypeInfo {
   nullable?: boolean;
   isBoolean?: boolean;
   wireType?: MysqlType;
+  derivedNull?: boolean;
 }
 
 export interface CastTarget {
@@ -540,7 +541,9 @@ function _exprMysqlType(
         return info;
       }
       if (info.type === 'NULL') {
-        return { type: 'DOUBLE', precision: NULL_DOUBLE_WIDTH, scale: 0 };
+        return info.derivedNull
+          ? { type: 'DOUBLE' }
+          : { type: 'DOUBLE', precision: NULL_DOUBLE_WIDTH, scale: 0 };
       }
       if (TEMPORAL_TYPES.has(info.type)) {
         return {
@@ -720,6 +723,34 @@ function _exprMysqlType(
   }
 }
 
+function _divStringLength(info: MysqlTypeInfo): number | undefined {
+  if (info.length === undefined) {
+    return undefined;
+  }
+  if (
+    [
+      'VARBINARY',
+      'BINARY',
+      'TINYBLOB',
+      'BLOB',
+      'MEDIUMBLOB',
+      'LONGBLOB',
+    ].includes(info.type)
+  ) {
+    return info.length;
+  }
+  return [
+    'CHAR',
+    'VARCHAR',
+    'TINYTEXT',
+    'TEXT',
+    'MEDIUMTEXT',
+    'LONGTEXT',
+  ].includes(info.type)
+    ? Math.round(info.length / 4)
+    : undefined;
+}
+
 function _binaryMysqlType(
   expr: Binary,
   state: EvaluationState
@@ -740,10 +771,38 @@ function _binaryMysqlType(
     return { type: 'BIGINT', length: 21, unsigned: true };
   }
   if (!ARITHMETIC_OPERATORS.has(op)) {
-    const left = binaryLiteralAsNumber(expr.left, rawLeft);
-    const right = binaryLiteralAsNumber(expr.right, rawRight);
+    const leftInfo =
+      rawLeft.type === 'NULL' ? { ...rawLeft, length: 0 } : rawLeft;
+    const rightInfo =
+      rawRight.type === 'NULL' ? { ...rawRight, length: 0 } : rawRight;
+    const left = binaryLiteralAsNumber(expr.left, leftInfo);
+    const right = binaryLiteralAsNumber(expr.right, rightInfo);
     const unsigned = left.unsigned === true || right.unsigned === true;
-    return integerInfo(_integerOperatorLength(op, left, right), unsigned);
+    if (op !== 'DIV') {
+      return integerInfo(_integerOperatorLength(op, left, right), unsigned);
+    }
+    if (left.type === 'DOUBLE' || right.type === 'DOUBLE') {
+      return integerInfo(unsigned ? 21 : 22, unsigned);
+    }
+    const dividendDigits =
+      left.type === 'NULL'
+        ? 0
+        : left.type === 'DECIMAL'
+          ? left.precision === undefined
+            ? undefined
+            : left.precision - (left.scale ?? 0)
+          : (_divStringLength(left) ?? integerDigits(left));
+    const divisorScale =
+      right.type === 'DECIMAL'
+        ? (right.scale ?? 0)
+        : (_divStringLength(right) ?? 0);
+    const sum =
+      dividendDigits === undefined
+        ? undefined
+        : dividendDigits + divisorScale + (unsigned ? 0 : 1);
+    const length =
+      sum === undefined ? undefined : Math.min(sum, unsigned ? 21 : 22);
+    return integerInfo(length, unsigned);
   }
   if (isIntervalExpr(expr.right)) {
     return intervalArithmeticType(expr.right, rawLeft, state);
@@ -751,17 +810,19 @@ function _binaryMysqlType(
   if (op === '+' && isIntervalExpr(expr.left)) {
     return intervalArithmeticType(expr.left, rawRight, state);
   }
+  if (rawLeft.derivedNull || rawRight.derivedNull) {
+    return { type: 'DOUBLE' };
+  }
   if (isNullLiteral(expr.left) || isNullLiteral(expr.right)) {
     const other = isNullLiteral(expr.left) ? rawRight : rawLeft;
-    if (other.type === 'DOUBLE') {
+    if (other.type === 'DOUBLE' || STRING_TYPES.has(other.type)) {
       return { type: 'DOUBLE' };
     }
+    const otherScale = other.type === 'DECIMAL' ? (other.scale ?? 0) : 0;
     const scale =
       op === '/'
-        ? state.session.divPrecisionIncrement
-        : other.type === 'DECIMAL'
-          ? (other.scale ?? 0)
-          : 0;
+        ? otherScale + state.session.divPrecisionIncrement
+        : otherScale;
     return { type: 'DOUBLE', precision: NULL_DOUBLE_WIDTH, scale };
   }
   const left = binaryLiteralAsNumber(expr.left, rawLeft);
@@ -1086,6 +1147,7 @@ function _specMysqlType(
       column?.fsp ??
       (column?.mysqlType === 'INT' ? 0 : undefined),
     unsigned: column?.unsigned,
+    derivedNull: column?.mysqlType === 'NULL' || undefined,
   };
 }
 
@@ -1104,7 +1166,7 @@ export function targetMysqlType(
       return { type: 'BIGINT', length: 21 };
     case 'UNSIGNED':
     case 'UNSIGNED INTEGER':
-      return { type: 'BIGINT', length: 20, unsigned: true };
+      return { type: 'BIGINT', length: 21, unsigned: true };
     case 'DECIMAL':
       return {
         type: 'DECIMAL',

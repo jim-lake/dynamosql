@@ -204,7 +204,9 @@ function formatHandler(
       const grouped = integerPart.replaceAll(/\B(?=(\d{3})+(?!\d))/g, ',');
       const sign = match?.[1] === '-' && units !== 0n ? '-' : '';
       return decimals === 0 ? sign + grouped : `${sign}${grouped}.${fraction}`;
-    }
+    },
+    (operand, operandState) =>
+      numericOperandValue(operand, operandState, 'DOUBLE')
   );
 }
 

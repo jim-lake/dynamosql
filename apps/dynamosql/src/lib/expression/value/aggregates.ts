@@ -2,8 +2,10 @@ import { SQLError } from '../../../error';
 import {
   convertBigInt,
   convertNum,
+  numericConverter,
   roundDecimalText,
 } from '../../helpers/sql_conversion';
+import { isStrictWrite } from '../evaluate';
 import { getExprMysqlType } from '../mysql_type';
 
 import { BasicAggregateFunctions, createDistinctKey } from './aggregates_basic';
@@ -20,7 +22,7 @@ function sum(expr: AggrFunc, state: CompileState): AccumulatorFactory {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
   const info = getExprMysqlType(expr, state);
-  const arg = numericOperandValue(expr.args.expr, state);
+  const arg = numericOperandValue(expr.args.expr, state, 'DOUBLE');
   if (expr.args.distinct) {
     const keyOf = createDistinctKey([expr.args.expr], state);
     const readNum: (
@@ -81,11 +83,12 @@ function sum(expr: AggrFunc, state: CompileState): AccumulatorFactory {
     };
   }
   const scale = info.type === 'DECIMAL' ? info.scale : undefined;
-  const constant = arg.kind === 'static' ? convertNum(arg.value) : null;
+  const convertArg = numericConverter(isStrictWrite(state), 'DOUBLE');
+  const constant = arg.kind === 'static' ? convertArg(arg.value) : null;
   const readArg: (runState: EvaluationState, row: SourceRow) => number | null =
     arg.kind === 'static'
       ? () => constant
-      : (runState, row) => convertNum(arg.func(runState, row));
+      : (runState, row) => convertArg(arg.func(runState, row));
   return () => {
     let total = 0;
     let count = 0;

@@ -2,12 +2,14 @@ import { SQLError } from '../../../error';
 import GlobalSettings from '../../../global_settings';
 import {
   convertBigInt,
-  convertNum,
+  NUMERIC_PREFIX,
+  NUMERIC_STRING,
+  numericConverter,
   roundDecimalText,
 } from '../../helpers/sql_conversion';
 import { toUserVariable } from '../../helpers/user_variable';
 import { getExprCollation } from '../collation';
-import { unescapeLiteral } from '../evaluate';
+import { isStrictWrite, unescapeLiteral } from '../evaluate';
 import { getExprMysqlType } from '../mysql_type';
 import { isBinaryLiteral } from '../mysql_type/mysql_type_expression';
 
@@ -127,10 +129,58 @@ export function binaryLiteralInteger(value: string, isBit: boolean): bigint {
 
 export function numericOperandValue(
   expr: unknown,
-  state: CompileState
+  state: CompileState,
+  typeName?: string
 ): SyncGetValueResult {
   if (!isBinaryLiteral(expr)) {
-    return getValue(expr, state);
+    const operand = getValue(expr, state);
+    if (typeName === 'DECIMAL') {
+      const type = (expr as { type?: string }).type;
+      const operandKind =
+        type === 'single_quote_string' || type === 'double_quote_string'
+          ? 'literal'
+          : type === 'column_ref'
+            ? 'column'
+            : 'computed';
+      const failOnTruncation = isStrictWrite(state);
+      function check(value: MysqlValue): void {
+        if (
+          !failOnTruncation ||
+          typeof value !== 'string' ||
+          NUMERIC_STRING.test(value)
+        ) {
+          return;
+        }
+        const hasPrefix = NUMERIC_PREFIX.test(value);
+        if (hasPrefix && operandKind === 'computed') {
+          return;
+        }
+        if (hasPrefix || operandKind === 'literal') {
+          throw new SQLError({
+            err: 'ER_TRUNCATED_WRONG_VALUE',
+            args: ['DECIMAL', value],
+          });
+        }
+        throw new SQLError({ err: 'ER_TRUNCATED_WRONG_VALUE_FOR_FIELD' });
+      }
+      if (operand.kind === 'static') {
+        check(operand.value);
+        return operand;
+      }
+      const { func } = operand;
+      return {
+        kind: 'row',
+        func: (runState, row) => {
+          const value = func(runState, row);
+          check(value);
+          return value;
+        },
+      };
+    }
+    if (typeName !== undefined && operand.kind === 'static') {
+      numericConverter(isStrictWrite(state), typeName, true)(operand.value);
+    }
+    return operand;
   }
   const literal = expr as LiteralNode & { type: string };
   const isBit = literal.type === 'bit_string';
@@ -152,11 +202,13 @@ export function naturalStringHandler(expr: LiteralNode): GetValueResult {
 }
 
 export function bitIntegerConverter(
-  type: string
+  type: string,
+  failOnTruncation = false
 ): (value: MysqlValue | undefined) => bigint | null {
+  const checkTruncation = numericConverter(failOnTruncation, 'INTEGER', true);
   if (type === 'DOUBLE') {
     return (value) => {
-      const num = convertNum(value);
+      const num = checkTruncation(value);
       if (num === null) {
         return null;
       }
@@ -174,13 +226,14 @@ export function bitIntegerConverter(
   }
   if (type === 'DECIMAL') {
     return (value) => {
-      const num = convertNum(value);
+      const num = checkTruncation(value);
       return num === null
         ? null
         : BigInt.asUintN(64, BigInt(roundDecimalText(num, 0)));
     };
   }
   return (value) => {
+    checkTruncation(value);
     const num = convertBigInt(value);
     return num === null ? null : BigInt.asUintN(64, num);
   };

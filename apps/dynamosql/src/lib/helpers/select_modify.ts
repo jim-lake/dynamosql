@@ -76,6 +76,8 @@ export async function runSelect(
     ast,
     skip_resolve: true,
     columnRefMap,
+    isWrite: ast.type !== 'select',
+    isIgnore: 'ignore' in ast && Boolean(ast.ignore),
   };
 
   const { row_list, state } = await internalQuery(opts);

@@ -9,9 +9,12 @@ import {
   convertNum,
   convertString,
   convertTime,
+  NUMERIC_STRING,
+  numericConverter,
   roundDecimalText,
 } from '../../helpers/sql_conversion';
 import { SQLJson } from '../../types/sql_json';
+import { isStrictWrite } from '../evaluate';
 import {
   getExprMysqlType,
   getUsingCharset,
@@ -52,6 +55,8 @@ export function castHandler(
   const timeZone = state.session.timeZone;
   const fsp = target?.length ?? 0;
   let convert: (value: MysqlValue) => MysqlValue;
+  const isTextOperand =
+    operandFamily !== undefined && TEXT_FAMILIES.has(operandFamily);
   switch (info.type) {
     case 'BIGINT': {
       const unsigned = info.unsigned === true;
@@ -63,10 +68,16 @@ export function castHandler(
       }
       const overflow = unsigned ? UINT_MAX : INT_MAX;
       if (operandFamily !== undefined && TEXT_FAMILIES.has(operandFamily)) {
+        const checkNumeric = numericConverter(
+          isStrictWrite(state),
+          'INTEGER',
+          true
+        );
         convert = (value) => {
           if (value === null) {
             return null;
           }
+          checkNumeric(value);
           const exact = convertBigInt(String(value).trim());
           return exact === null ? null : wrap(exact, UINT_MAX);
         };
@@ -108,23 +119,43 @@ export function castHandler(
       const scale = info.scale ?? 0;
       const limit =
         Math.pow(10, (info.precision ?? 0) - scale) - Math.pow(10, -scale);
+      const strict = isStrictWrite(state);
       convert = (value) => {
         if (value === null) {
           return null;
         }
-        const num = convertNum(value) ?? 0;
-        const rounded = roundDecimalText(Number.isFinite(num) ? num : 0, scale);
-        return Math.min(Math.max(rounded, -limit), limit);
+        const text = typeof value === 'string' ? value.trim() : '';
+        const isNumericText = text !== '' && NUMERIC_STRING.test(text);
+        const parsed = isNumericText ? Number(text) : (convertNum(value) ?? 0);
+        const num = isNumericText || Number.isFinite(parsed) ? parsed : 0;
+        const rounded = roundDecimalText(num, scale);
+        const clamped = Math.min(Math.max(rounded, -limit), limit);
+        if (strict && clamped !== rounded) {
+          const isPlainDigits = isNumericText && !/e/i.test(text);
+          const integerDigits = text.match(/^[+-]?(\d*)/)?.[1]?.length ?? 0;
+          const isWide = isPlainDigits
+            ? integerDigits >= 82
+            : Math.abs(num) >= 1e81;
+          const err = isWide
+            ? 'ER_TRUNCATED_WRONG_VALUE'
+            : 'ER_WARN_DATA_OUT_OF_RANGE';
+          throw new SQLError({ err });
+        }
+        return clamped;
       };
       break;
     }
     case 'DOUBLE': {
       const isFloat = target?.dataType.toUpperCase() === 'FLOAT';
+      const convertNumber = numericConverter(
+        isStrictWrite(state) && isTextOperand,
+        'DOUBLE'
+      );
       convert = (value) => {
         if (value === null) {
           return null;
         }
-        const num = convertNum(value) ?? 0;
+        const num = convertNumber(value) ?? 0;
         if (!isFloat) {
           return num;
         }
@@ -230,13 +261,21 @@ export function castHandler(
     default:
       throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
+  const castLabel =
+    info.type === 'BIGINT'
+      ? 'INTEGER'
+      : info.type === 'DECIMAL'
+        ? 'DECIMAL'
+        : info.type === 'DOUBLE'
+          ? 'DOUBLE'
+          : undefined;
   const operand =
     info.type === 'JSON' ||
     info.type === 'VARCHAR' ||
     info.type === 'LONGTEXT' ||
     info.type === 'VARBINARY'
       ? getValue(expr.expr, state)
-      : numericOperandValue(expr.expr, state);
+      : numericOperandValue(expr.expr, state, castLabel);
   if (operand.kind === 'static') {
     try {
       return { kind: 'static', value: convert(operand.value) };

@@ -5,6 +5,7 @@ import {
   convertTruthValue,
   roundDecimalText,
 } from '../../helpers/sql_conversion';
+import { isStrictWrite } from '../evaluate';
 import { getExprMysqlType } from '../mysql_type';
 
 import { castHandler } from './cast';
@@ -45,7 +46,12 @@ function compileIs(
   matched: 0 | 1
 ): GetValueResult {
   const test = isTestFor(expr);
-  const operand = numericOperandValue(expr.left, state);
+  const isTruthTest = 'type' in expr.right && expr.right.type === 'bool';
+  const operand = numericOperandValue(
+    expr.left,
+    state,
+    isTruthTest ? 'DOUBLE' : undefined
+  );
   if (operand.kind === 'static') {
     return {
       kind: 'static',
@@ -72,7 +78,7 @@ export function isNotOperator(
 }
 
 function notHandler(expr: Unary, state: CompileState): GetValueResult {
-  const operand = getValue(expr.expr, state);
+  const operand = numericOperandValue(expr.expr, state, 'DOUBLE');
   if (operand.kind === 'static') {
     const truth = convertTruthValue(operand.value);
     return { kind: 'static', value: truth === null ? null : truth ? 0 : 1 };
@@ -112,7 +118,7 @@ function negateHandler(expr: Unary, state: CompileState): GetValueResult {
       return scale === undefined ? -num : roundDecimalText(-num, scale);
     };
   }
-  const operand = numericOperandValue(expr.expr, state);
+  const operand = numericOperandValue(expr.expr, state, 'DOUBLE');
   if (operand.kind === 'static') {
     try {
       return { kind: 'static', value: negate(operand.value) };
@@ -136,8 +142,11 @@ function bitwiseInvertHandler(
   expr: Unary,
   state: CompileState
 ): GetValueResult {
-  const convert = bitIntegerConverter(getExprMysqlType(expr.expr, state).type);
-  const operand = numericOperandValue(expr.expr, state);
+  const convert = bitIntegerConverter(
+    getExprMysqlType(expr.expr, state).type,
+    isStrictWrite(state)
+  );
+  const operand = numericOperandValue(expr.expr, state, 'INTEGER');
   if (operand.kind === 'static') {
     const value = convert(operand.value);
     return {

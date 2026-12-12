@@ -37,6 +37,13 @@ export interface EvaluationState {
   namedWindows?: Map<string, NonNullable<AggrFunc['over']>>;
 }
 
+export function isStrictWrite(state: EvaluationState): boolean {
+  return (
+    state.isWrite === true &&
+    state.session.strictMode &&
+    state.isIgnore !== true
+  );
+}
 export type RowFunc = (state: EvaluationState, row: SourceRow) => MysqlValue;
 export type AsyncFunc = (
   state: EvaluationState,

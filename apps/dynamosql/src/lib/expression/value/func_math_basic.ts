@@ -3,8 +3,10 @@ import { assertArgCount } from '../../helpers/arg_count';
 import {
   convertBigInt,
   convertNum,
+  numericConverter,
   roundDecimalText,
 } from '../../helpers/sql_conversion';
+import { isStrictWrite } from '../evaluate';
 import { getExprMysqlType } from '../mysql_type';
 
 import { getValue } from './get_value';
@@ -151,7 +153,7 @@ function roundHalfEven(value: number): number {
 function absHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 1);
   const info = getExprMysqlType(expr, state);
-  const operand = numericOperandValue(expr.args.value[0], state);
+  const operand = numericOperandValue(expr.args.value[0], state, 'DOUBLE');
   if (info.type === 'BIGINT') {
     const max = info.unsigned ? UINT64_MAX : INT64_MAX;
     return compileUnary(operand, convertBigInt, (value: bigint) => {
@@ -162,7 +164,11 @@ function absHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
       return magnitude;
     });
   }
-  return compileUnary(operand, convertNum, Math.abs);
+  return compileUnary(
+    operand,
+    numericConverter(isStrictWrite(state), 'DOUBLE'),
+    Math.abs
+  );
 }
 
 function compileIntegerRounding(
@@ -262,10 +268,7 @@ function roundHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
 function modHandler(expr: FunctionExpr, state: CompileState): GetValueResult {
   assertArgCount(expr, 2);
   const info = getExprMysqlType(expr, state);
-  const failOnZero =
-    state.isWrite === true &&
-    state.session.strictMode &&
-    state.isIgnore !== true;
+  const failOnZero = isStrictWrite(state);
   const left = getValue(expr.args.value[0], state);
   const right = getValue(expr.args.value[1], state);
   if (info.type === 'BIGINT') {

@@ -15,6 +15,7 @@ import { getExprMysqlType } from '../mysql_type';
 import { coerceValue } from './convert';
 import { chooseCompare } from './func_comparison';
 import { getValueAsync, getValue } from './get_value';
+import { numericOperandValue } from './leaf_values';
 
 import type { SourceRow } from '../../handler_types';
 import type { MysqlValue } from '../../types/value_type';
@@ -615,7 +616,7 @@ function logicOperator(
     }
     return left === null || right === null ? null : 1 - decisive;
   }
-  const left = getValueAsync(expr.left, state);
+  const left = numericOperandValue(expr.left, state, 'DOUBLE');
   if (left.kind === 'static') {
     const leftTruth = convertTruthValue(left.value);
     if (leftTruth === decisive) {
@@ -647,7 +648,7 @@ function logicOperator(
   const rightFunc: RowFunc | AsyncFunc =
     right.kind === 'static' ? () => right.value : right.func;
   const leftFunc = left.func;
-  if (left.kind === 'row' && right.kind !== 'async') {
+  if (right.kind !== 'async') {
     const leftRow = left.func;
     const rightRow: RowFunc =
       right.kind === 'static' ? () => right.value : right.func;

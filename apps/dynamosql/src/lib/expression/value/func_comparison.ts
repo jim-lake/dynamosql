@@ -12,13 +12,14 @@ import { likeToRegExp } from '../../helpers/like_helper';
 import {
   convertBooleanValue,
   convertDateTimeOrDate,
-  convertNum,
+  numericConverter,
   convertString,
   convertTime,
   convertTruthValue,
 } from '../../helpers/sql_conversion';
 import { SQLJson } from '../../types/sql_json';
 import { getExprCollation } from '../collation';
+import { isStrictWrite } from '../evaluate';
 import { getExprMysqlType } from '../mysql_type';
 
 import { getValue } from './get_value';
@@ -156,9 +157,10 @@ export function chooseCompare(
     return (a, b) => jsonCompare(toLeft(a), toRight(b));
   }
   if (NUMERIC_FAMILIES.has(leftFamily) || NUMERIC_FAMILIES.has(rightFamily)) {
+    const convertArg = numericConverter(isStrictWrite(state), 'DOUBLE');
     return (a, b) => {
-      const left = convertNum(a);
-      const right = convertNum(b);
+      const left = convertArg(a);
+      const right = convertArg(b);
       return left === null || right === null ? null : sign(left - right);
     };
   }
@@ -231,7 +233,10 @@ function operandReader(expr: Binary, state: CompileState): typeof getValue {
   const isNumeric =
     (leftFamily !== 'null' && NUMERIC_FAMILIES.has(leftFamily)) ||
     (rightFamily !== 'null' && NUMERIC_FAMILIES.has(rightFamily));
-  return isNumeric ? numericOperandValue : getValue;
+  return isNumeric
+    ? (operand, operandState) =>
+        numericOperandValue(operand, operandState, 'DOUBLE')
+    : getValue;
 }
 
 function compileComparison(
@@ -385,14 +390,20 @@ export function nullSafeEqualsOperator(
 }
 
 export function xorOperator(expr: Binary, state: CompileState): GetValueResult {
-  return compileOperands(expr, state, (left, right) => {
-    const leftTruth = convertTruthValue(left);
-    const rightTruth = convertTruthValue(right);
-    if (leftTruth === null || rightTruth === null) {
-      return null;
-    }
-    return leftTruth === rightTruth ? 0 : 1;
-  });
+  return compileOperands(
+    expr,
+    state,
+    (left, right) => {
+      const leftTruth = convertTruthValue(left);
+      const rightTruth = convertTruthValue(right);
+      if (leftTruth === null || rightTruth === null) {
+        return null;
+      }
+      return leftTruth === rightTruth ? 0 : 1;
+    },
+    (operand, operandState) =>
+      numericOperandValue(operand, operandState, 'DOUBLE')
+  );
 }
 
 export function likeOperator(

@@ -203,6 +203,8 @@ export interface InternalQueryParams {
   signal: AbortSignal;
   skip_resolve?: boolean;
   columnRefMap?: Map<ColumnRef, ColumnRefInfo>;
+  isWrite?: boolean;
+  isIgnore?: boolean;
 }
 export interface InternalQueryResult {
   rows: MysqlValue[][];
@@ -454,6 +456,8 @@ interface EvaluateReturnParams {
   columnRefMap: Map<ColumnRef, ColumnRefInfo>;
   subqueryValues: SubqueryValues;
   iterOrder: OrderBySpec | undefined;
+  isWrite?: boolean;
+  isIgnore?: boolean;
 }
 const COMPUTED_STRING_TYPES = new Set<MysqlType>([
   'VARCHAR',
@@ -477,6 +481,8 @@ async function _evaluateReturn(
     tableInfoMap,
     subqueryValues,
     iterOrder,
+    isWrite,
+    isIgnore,
   } = params;
   for (const [ref, info] of columnRefMap) {
     const bound = info.from ? tableInfoMap.get(info.from) : undefined;
@@ -576,6 +582,8 @@ async function _evaluateReturn(
     tableInfoMap,
     subqueryValues,
     signal,
+    isWrite,
+    isIgnore,
     namedWindows,
     nullableFroms: Array.isArray(from) ? getNullableFroms(from) : undefined,
   };

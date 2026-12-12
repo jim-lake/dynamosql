@@ -121,7 +121,14 @@ async function _runInsert(
     }
     list = [obj];
   } else if (ast.values && ast.values.type === 'select') {
-    const opts = { ast: ast.values, session, signal, dynamodb };
+    const opts = {
+      ast: ast.values,
+      session,
+      signal,
+      dynamodb,
+      isWrite: true,
+      isIgnore: is_ignore,
+    };
     const { rows, queryColumns, state } =
       await SelectHandler.internalQuery(opts);
     const defs = columnDefs(queryColumns, state);

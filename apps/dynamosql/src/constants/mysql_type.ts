@@ -111,5 +111,6 @@ export const MAX_LONGBLOB_BYTES = 4294967295;
 export const MAX_JSON_BYTES = 4294967292;
 export const MAX_DECIMAL_PRECISION = 65;
 export const MAX_DECIMAL_SCALE = 30;
+export const NOT_FIXED_DEC = 31;
 export const DEFAULT_DECIMAL_PRECISION = 10;
 export const NULL_DOUBLE_WIDTH = 22;

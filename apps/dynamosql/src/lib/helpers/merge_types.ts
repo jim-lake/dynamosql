@@ -5,6 +5,7 @@ import {
   MAX_DECIMAL_PRECISION,
   MAX_JSON_BYTES,
   MAX_LONGBLOB_BYTES,
+  NOT_FIXED_DEC,
   NUMERIC_FAMILIES,
   NUMERIC_TEXT_TYPES,
   TEMPORAL_FAMILIES,
@@ -145,11 +146,14 @@ export function mergeTypes(
       known.some((info) => info.unsigned && info.type === 'BIGINT') &&
       known.some((info) => !info.unsigned);
     if (families.includes('decimal') || isMixedSign) {
+      const hasDerivedNull = infos.some((info) => info?.derivedNull);
       const intDigits = Math.max(
         1,
         ...known.map((info) => (integerDigits(info) ?? 0) - (info.scale ?? 0))
       );
-      const scale = Math.max(0, ...known.map((info) => info.scale ?? 0));
+      const scale = hasDerivedNull
+        ? NOT_FIXED_DEC
+        : Math.max(0, ...known.map((info) => info.scale ?? 0));
       return {
         type: 'DECIMAL',
         precision: Math.min(MAX_DECIMAL_PRECISION, intDigits + scale),

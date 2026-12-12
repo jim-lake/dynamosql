@@ -4,9 +4,11 @@ import {
   convertDateTimeOrDate,
   convertNum,
   convertString,
+  numericConverter,
   roundDecimalText,
 } from '../../helpers/sql_conversion';
 import { createSQLInterval } from '../../types/sql_interval';
+import { isStrictWrite } from '../evaluate';
 import { getExprMysqlType } from '../mysql_type';
 
 import {
@@ -56,6 +58,7 @@ type Num = bigint | number;
 
 function plus(expr: Binary, state: CompileState): GetValueResult {
   const info = getExprMysqlType(expr, state);
+  const convertNumber = numericConverter(isStrictWrite(state), 'DOUBLE');
   const leftInterval =
     'type' in expr.left && expr.left.type === 'interval' ? expr.left : null;
   const rightInterval =
@@ -108,8 +111,8 @@ function plus(expr: Binary, state: CompileState): GetValueResult {
     };
   } else {
     const scale = info.type === 'DECIMAL' ? info.scale : undefined;
-    convertLeft = convertNum;
-    convertRight = convertNum;
+    convertLeft = convertNumber;
+    convertRight = convertNumber;
     add = (a, b) => {
       const sum = (a as number) + (b as number);
       if (!Number.isFinite(sum)) {
@@ -121,11 +124,13 @@ function plus(expr: Binary, state: CompileState): GetValueResult {
 
   const left = numericOperandValue(
     leftInterval ? leftInterval.expr : expr.left,
-    state
+    state,
+    leftInterval ? undefined : 'DOUBLE'
   );
   const right = numericOperandValue(
     rightInterval ? rightInterval.expr : expr.right,
-    state
+    state,
+    rightInterval ? undefined : 'DOUBLE'
   );
   if (left.kind === 'static') {
     const a = convertLeft(left.value);
@@ -184,6 +189,7 @@ function plus(expr: Binary, state: CompileState): GetValueResult {
 
 function minus(expr: Binary, state: CompileState): GetValueResult {
   const info = getExprMysqlType(expr, state);
+  const convertNumber = numericConverter(isStrictWrite(state), 'DOUBLE');
   const rightInterval =
     'type' in expr.right && expr.right.type === 'interval' ? expr.right : null;
   let convertLeft: (value: MysqlValue) => MysqlValue;
@@ -226,8 +232,8 @@ function minus(expr: Binary, state: CompileState): GetValueResult {
     };
   } else {
     const scale = info.type === 'DECIMAL' ? info.scale : undefined;
-    convertLeft = convertNum;
-    convertRight = convertNum;
+    convertLeft = convertNumber;
+    convertRight = convertNumber;
     subtract = (a, b) => {
       const difference = (a as number) - (b as number);
       if (!Number.isFinite(difference)) {
@@ -239,10 +245,11 @@ function minus(expr: Binary, state: CompileState): GetValueResult {
     };
   }
 
-  const left = numericOperandValue(expr.left, state);
+  const left = numericOperandValue(expr.left, state, 'DOUBLE');
   const right = numericOperandValue(
     rightInterval ? rightInterval.expr : expr.right,
-    state
+    state,
+    rightInterval ? undefined : 'DOUBLE'
   );
   if (left.kind === 'static') {
     const a = convertLeft(left.value);
@@ -322,7 +329,7 @@ function multiply(expr: Binary, state: CompileState): GetValueResult {
     };
   } else {
     const scale = info.type === 'DECIMAL' ? info.scale : undefined;
-    convert = convertNum;
+    convert = numericConverter(isStrictWrite(state), 'DOUBLE');
     times = (a, b) => {
       const product = (a as number) * (b as number);
       if (!Number.isFinite(product)) {
@@ -332,8 +339,8 @@ function multiply(expr: Binary, state: CompileState): GetValueResult {
     };
   }
 
-  const left = numericOperandValue(expr.left, state);
-  const right = numericOperandValue(expr.right, state);
+  const left = numericOperandValue(expr.left, state, 'DOUBLE');
+  const right = numericOperandValue(expr.right, state, 'DOUBLE');
   if (left.kind === 'static') {
     const a = convert(left.value);
     if (a === null) {
@@ -391,16 +398,14 @@ function multiply(expr: Binary, state: CompileState): GetValueResult {
 
 function divide(expr: Binary, state: CompileState): GetValueResult {
   const info = getExprMysqlType(expr, state);
+  const convertNumber = numericConverter(isStrictWrite(state), 'DOUBLE');
   if (
     ['DATE', 'DATETIME', 'TIME', 'TIMESTAMP'].includes(info.type) ||
     ('type' in expr.right && expr.right.type === 'interval')
   ) {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
-  const failOnZero =
-    state.isWrite === true &&
-    state.session.strictMode &&
-    state.isIgnore !== true;
+  const failOnZero = isStrictWrite(state);
   const scale = info.type === 'DECIMAL' ? info.scale : undefined;
   function quotientOf(a: Num, b: Num): Num | null {
     if (Number(b) === 0) {
@@ -416,15 +421,15 @@ function divide(expr: Binary, state: CompileState): GetValueResult {
     return scale === undefined ? quotient : roundDecimalText(quotient, scale);
   }
 
-  const left = numericOperandValue(expr.left, state);
-  const right = numericOperandValue(expr.right, state);
+  const left = numericOperandValue(expr.left, state, 'DOUBLE');
+  const right = numericOperandValue(expr.right, state, 'DOUBLE');
   if (left.kind === 'static') {
-    const a = convertNum(left.value);
+    const a = convertNumber(left.value);
     if (a === null) {
       return { kind: 'static', value: null };
     }
     if (right.kind === 'static') {
-      const b = convertNum(right.value);
+      const b = convertNumber(right.value);
       if (b === null) {
         return { kind: 'static', value: null };
       }
@@ -445,20 +450,20 @@ function divide(expr: Binary, state: CompileState): GetValueResult {
     return {
       kind: 'row',
       func: (runState, row) => {
-        const b = convertNum(right.func(runState, row));
+        const b = convertNumber(right.func(runState, row));
         return b === null ? null : quotientOf(a, b);
       },
     };
   }
   if (right.kind === 'static') {
-    const b = convertNum(right.value);
+    const b = convertNumber(right.value);
     if (b === null) {
       return { kind: 'static', value: null };
     }
     return {
       kind: 'row',
       func: (runState, row) => {
-        const a = convertNum(left.func(runState, row));
+        const a = convertNumber(left.func(runState, row));
         return a === null ? null : quotientOf(a, b);
       },
     };
@@ -466,8 +471,8 @@ function divide(expr: Binary, state: CompileState): GetValueResult {
   return {
     kind: 'row',
     func: (runState, row) => {
-      const a = convertNum(left.func(runState, row));
-      const b = convertNum(right.func(runState, row));
+      const a = convertNumber(left.func(runState, row));
+      const b = convertNumber(right.func(runState, row));
       return a === null || b === null ? null : quotientOf(a, b);
     },
   };
@@ -481,10 +486,7 @@ function intDivide(expr: Binary, state: CompileState): GetValueResult {
   ) {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
-  const failOnZero =
-    state.isWrite === true &&
-    state.session.strictMode &&
-    state.isIgnore !== true;
+  const failOnZero = isStrictWrite(state);
   let convert: (value: MysqlValue | undefined) => Num | null;
   let quotientOf: (a: Num, b: Num) => Num | null;
   const fractionalOperand = [expr.left, expr.right].some((operand) => {
@@ -509,7 +511,21 @@ function intDivide(expr: Binary, state: CompileState): GetValueResult {
   } else if (info.type === 'BIGINT') {
     const min = info.unsigned ? 0n : INT64_MIN;
     const max = info.unsigned ? UINT64_MAX : INT64_MAX;
-    convert = convertBigInt;
+    convert = (value) => {
+      const exact = convertBigInt(value);
+      if (
+        typeof value === 'string' &&
+        exact !== null &&
+        (exact < min || exact > max) &&
+        isStrictWrite(state)
+      ) {
+        throw new SQLError({
+          err: 'ER_TRUNCATED_WRONG_VALUE',
+          args: ['DECIMAL', value],
+        });
+      }
+      return exact;
+    };
     quotientOf = (a, b) => {
       if (b === 0n) {
         if (failOnZero) {
@@ -540,8 +556,8 @@ function intDivide(expr: Binary, state: CompileState): GetValueResult {
     };
   }
 
-  const left = numericOperandValue(expr.left, state);
-  const right = numericOperandValue(expr.right, state);
+  const left = numericOperandValue(expr.left, state, 'DECIMAL');
+  const right = numericOperandValue(expr.right, state, 'DECIMAL');
   if (left.kind === 'static') {
     const a = convert(left.value);
     if (a === null) {
@@ -605,10 +621,7 @@ function modulo(expr: Binary, state: CompileState): GetValueResult {
   ) {
     throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
   }
-  const failOnZero =
-    state.isWrite === true &&
-    state.session.strictMode &&
-    state.isIgnore !== true;
+  const failOnZero = isStrictWrite(state);
   let convert: (value: MysqlValue | undefined) => Num | null;
   let remainderOf: (a: Num, b: Num) => Num | null;
   if (info.type === 'BIGINT') {
@@ -624,7 +637,7 @@ function modulo(expr: Binary, state: CompileState): GetValueResult {
     };
   } else {
     const scale = info.type === 'DECIMAL' ? info.scale : undefined;
-    convert = convertNum;
+    convert = numericConverter(isStrictWrite(state), 'DOUBLE');
     remainderOf = (a, b) => {
       if (Number(b) === 0) {
         if (failOnZero) {
@@ -642,8 +655,8 @@ function modulo(expr: Binary, state: CompileState): GetValueResult {
     };
   }
 
-  const left = numericOperandValue(expr.left, state);
-  const right = numericOperandValue(expr.right, state);
+  const left = numericOperandValue(expr.left, state, 'DOUBLE');
+  const right = numericOperandValue(expr.right, state, 'DOUBLE');
   if (left.kind === 'static') {
     const a = convert(left.value);
     if (a === null) {
@@ -701,13 +714,15 @@ function modulo(expr: Binary, state: CompileState): GetValueResult {
 
 function bitwiseAnd(expr: Binary, state: CompileState): GetValueResult {
   const convertLeft = bitIntegerConverter(
-    getExprMysqlType(expr.left, state).type
+    getExprMysqlType(expr.left, state).type,
+    isStrictWrite(state)
   );
   const convertRight = bitIntegerConverter(
-    getExprMysqlType(expr.right, state).type
+    getExprMysqlType(expr.right, state).type,
+    isStrictWrite(state)
   );
-  const left = numericOperandValue(expr.left, state);
-  const right = numericOperandValue(expr.right, state);
+  const left = numericOperandValue(expr.left, state, 'INTEGER');
+  const right = numericOperandValue(expr.right, state, 'INTEGER');
   if (left.kind === 'static') {
     const a = convertLeft(left.value);
     if (a === null) {
@@ -750,13 +765,15 @@ function bitwiseAnd(expr: Binary, state: CompileState): GetValueResult {
 
 function bitwiseOr(expr: Binary, state: CompileState): GetValueResult {
   const convertLeft = bitIntegerConverter(
-    getExprMysqlType(expr.left, state).type
+    getExprMysqlType(expr.left, state).type,
+    isStrictWrite(state)
   );
   const convertRight = bitIntegerConverter(
-    getExprMysqlType(expr.right, state).type
+    getExprMysqlType(expr.right, state).type,
+    isStrictWrite(state)
   );
-  const left = numericOperandValue(expr.left, state);
-  const right = numericOperandValue(expr.right, state);
+  const left = numericOperandValue(expr.left, state, 'INTEGER');
+  const right = numericOperandValue(expr.right, state, 'INTEGER');
   if (left.kind === 'static') {
     const a = convertLeft(left.value);
     if (a === null) {
@@ -799,13 +816,15 @@ function bitwiseOr(expr: Binary, state: CompileState): GetValueResult {
 
 function bitwiseXor(expr: Binary, state: CompileState): GetValueResult {
   const convertLeft = bitIntegerConverter(
-    getExprMysqlType(expr.left, state).type
+    getExprMysqlType(expr.left, state).type,
+    isStrictWrite(state)
   );
   const convertRight = bitIntegerConverter(
-    getExprMysqlType(expr.right, state).type
+    getExprMysqlType(expr.right, state).type,
+    isStrictWrite(state)
   );
-  const left = numericOperandValue(expr.left, state);
-  const right = numericOperandValue(expr.right, state);
+  const left = numericOperandValue(expr.left, state, 'INTEGER');
+  const right = numericOperandValue(expr.right, state, 'INTEGER');
   if (left.kind === 'static') {
     const a = convertLeft(left.value);
     if (a === null) {
@@ -852,13 +871,15 @@ function shiftLeftBits(value: bigint, count: bigint): bigint {
 
 function shiftLeft(expr: Binary, state: CompileState): GetValueResult {
   const convertLeft = bitIntegerConverter(
-    getExprMysqlType(expr.left, state).type
+    getExprMysqlType(expr.left, state).type,
+    isStrictWrite(state)
   );
   const convertRight = bitIntegerConverter(
-    getExprMysqlType(expr.right, state).type
+    getExprMysqlType(expr.right, state).type,
+    isStrictWrite(state)
   );
-  const left = numericOperandValue(expr.left, state);
-  const right = numericOperandValue(expr.right, state);
+  const left = numericOperandValue(expr.left, state, 'INTEGER');
+  const right = numericOperandValue(expr.right, state, 'INTEGER');
   if (left.kind === 'static') {
     const a = convertLeft(left.value);
     if (a === null) {
@@ -905,13 +926,15 @@ function shiftRightBits(value: bigint, count: bigint): bigint {
 
 function shiftRight(expr: Binary, state: CompileState): GetValueResult {
   const convertLeft = bitIntegerConverter(
-    getExprMysqlType(expr.left, state).type
+    getExprMysqlType(expr.left, state).type,
+    isStrictWrite(state)
   );
   const convertRight = bitIntegerConverter(
-    getExprMysqlType(expr.right, state).type
+    getExprMysqlType(expr.right, state).type,
+    isStrictWrite(state)
   );
-  const left = numericOperandValue(expr.left, state);
-  const right = numericOperandValue(expr.right, state);
+  const left = numericOperandValue(expr.left, state, 'INTEGER');
+  const right = numericOperandValue(expr.right, state, 'INTEGER');
   if (left.kind === 'static') {
     const a = convertLeft(left.value);
     if (a === null) {

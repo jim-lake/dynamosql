@@ -39,6 +39,29 @@ export function convertString(params: ConvertStringParams): string | null {
   }
   return String(value);
 }
+export const NUMERIC_STRING = /^ *([+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?)? *$/;
+export const NUMERIC_PREFIX = /^ *[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?/;
+export function numericConverter(
+  failOnTruncation: boolean,
+  type: string,
+  failOnNoPrefix = false
+): (value: MysqlValue | undefined) => number | null {
+  if (!failOnTruncation) {
+    return convertNum;
+  }
+  return (value) => {
+    if (typeof value === 'string' && !NUMERIC_STRING.test(value)) {
+      const hasPrefix = NUMERIC_PREFIX.test(value);
+      if (hasPrefix || failOnNoPrefix) {
+        throw new SQLError({
+          err: 'ER_TRUNCATED_WRONG_VALUE',
+          args: [type, value],
+        });
+      }
+    }
+    return convertNum(value);
+  };
+}
 export function convertNum(value: MysqlValue | undefined): number | null {
   if (value === null || value === undefined) {
     return null;

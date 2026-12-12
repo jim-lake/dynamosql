@@ -18,6 +18,7 @@ import { createSQLDate } from '../../types/sql_date';
 import { createSQLDateTime, SQLDateTime } from '../../types/sql_datetime';
 import { createSQLInterval } from '../../types/sql_interval';
 import { createSQLTime, SQLTime } from '../../types/sql_time';
+import { isStrictWrite } from '../evaluate';
 import { getExprMysqlType } from '../mysql_type';
 
 import { getValue } from './get_value';
@@ -511,10 +512,7 @@ function strToDateHandler(
   assertArgCount(expr, 2);
   const { timeZone } = state.session;
   const [textExpr, formatExpr] = expr.args.value;
-  const failOnInvalid =
-    state.isWrite === true &&
-    state.session.strictMode &&
-    state.isIgnore !== true;
+  const failOnInvalid = isStrictWrite(state);
   const literalFormat = strToDateLiteralFormat(formatExpr);
   const literalTokens =
     literalFormat === undefined

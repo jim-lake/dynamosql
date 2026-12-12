@@ -1,6 +1,7 @@
 import { logger } from '@dynamosql/shared';
 
 import { COLLATIONS } from '../constants/mysql';
+import { MAX_DECIMAL_SCALE } from '../constants/mysql_type';
 import { SQLError } from '../error';
 
 import { NON_STRING_TYPES } from './engine/helpers/cell_convert';
@@ -344,7 +345,14 @@ async function _createTable(
   }
   let list: CellRow[] | undefined;
   if (ast.query_expr) {
-    const opts = { ast: ast.query_expr, session, signal, dynamodb };
+    const opts = {
+      ast: ast.query_expr,
+      session,
+      signal,
+      dynamodb,
+      isWrite: true,
+      isIgnore: duplicate_mode === 'ignore',
+    };
     const { rows, columns, queryColumns, state } =
       await SelectHandler.internalQuery(opts);
 
@@ -426,6 +434,10 @@ async function _createTable(
         ? (info.precision ?? null)
         : (result.precision ?? null);
       let scale = info ? (info.scale ?? null) : (result.scale ?? null);
+      if (scale !== null && scale > MAX_DECIMAL_SCALE) {
+        precision = (precision ?? 0) - (scale - MAX_DECIMAL_SCALE);
+        scale = MAX_DECIMAL_SCALE;
+      }
       if (!info && length === null && is_text) {
         const strings = rows
           .map((row) => row[i])
