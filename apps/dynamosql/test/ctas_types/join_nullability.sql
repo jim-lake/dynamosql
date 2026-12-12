@@ -187,6 +187,26 @@ CREATE TEMPORARY TABLE t_jn_group_nat_left AS SELECT ta.x AS a_x, tb.yn AS b_yn,
 SHOW COLUMNS FROM t_jn_group_nat_left;
 DROP TEMPORARY TABLE t_jn_group_nat_left;
 
+DROP TEMPORARY TABLE IF EXISTS t_jn_group_cross_then_join;
+CREATE TEMPORARY TABLE t_jn_group_cross_then_join AS SELECT ta.x AS a_x, tb.yn AS b_yn, tc.z AS c_z, td.w AS d_w, td.w + 1 AS d_w_plus, COALESCE(tb.yn, 0) AS b_yn_coal FROM ta CROSS JOIN (tb JOIN tc USING (id)) JOIN td ON td.id = ta.id;
+SHOW COLUMNS FROM t_jn_group_cross_then_join;
+DROP TEMPORARY TABLE t_jn_group_cross_then_join;
+
+DROP TEMPORARY TABLE IF EXISTS t_jn_group_left_then_join;
+CREATE TEMPORARY TABLE t_jn_group_left_then_join AS SELECT ta.x AS a_x, tb.y AS b_y, tb.yn AS b_yn, tc.z AS c_z, td.w AS d_w, td.w + 1 AS d_w_plus FROM ta LEFT JOIN (tb JOIN tc USING (id)) USING (id) JOIN td ON td.id = ta.id;
+SHOW COLUMNS FROM t_jn_group_left_then_join;
+DROP TEMPORARY TABLE t_jn_group_left_then_join;
+
+DROP TEMPORARY TABLE IF EXISTS t_jn_oj_cross_group;
+CREATE TEMPORARY TABLE t_jn_oj_cross_group AS SELECT ta.x AS a_x, tb.yn AS b_yn, tc.z AS c_z, tc.z + 1 AS c_z_plus, COALESCE(tb.yn, 0) AS b_yn_coal FROM ta CROSS JOIN { OJ tb LEFT OUTER JOIN tc ON tb.id = tc.id } JOIN td ON td.id = ta.id;
+SHOW COLUMNS FROM t_jn_oj_cross_group;
+DROP TEMPORARY TABLE t_jn_oj_cross_group;
+
+DROP TEMPORARY TABLE IF EXISTS t_jn_paren_cross_group;
+CREATE TEMPORARY TABLE t_jn_paren_cross_group AS SELECT ta.x AS a_x, tb.yn AS b_yn, tb.yn + 1 AS b_yn_plus, tc.z AS c_z, ABS(tc.z) AS c_z_abs FROM ta CROSS JOIN (tb LEFT JOIN tc ON tb.id = tc.id);
+SHOW COLUMNS FROM t_jn_paren_cross_group;
+DROP TEMPORARY TABLE t_jn_paren_cross_group;
+
 DROP TEMPORARY TABLE ta;
 DROP TEMPORARY TABLE tb;
 DROP TEMPORARY TABLE tc;

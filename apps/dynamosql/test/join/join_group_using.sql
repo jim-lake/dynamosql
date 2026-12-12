@@ -50,3 +50,12 @@ SELECT ta.id AS a_id, ta.x AS a_x, tb.y AS b_y, tc.z AS c_z FROM ta LEFT JOIN (t
 SELECT id AS u_id, tb.y AS b_y, tc.z AS c_z FROM ta RIGHT JOIN (tb JOIN tc USING (id)) USING (id) ORDER BY u_id, b_y, c_z;
 SELECT tb.id AS b_id, COUNT(*) AS n FROM ta LEFT JOIN (tb JOIN tc USING (id)) USING (id) GROUP BY tb.id ORDER BY b_id;
 SELECT ta.id AS a_id, ta.x AS a_x FROM ta LEFT JOIN (tb JOIN tc USING (id)) USING (id) WHERE tb.id IS NULL ORDER BY a_id, a_x;
+SELECT * FROM ta CROSS JOIN (tb JOIN tc USING (id)) JOIN td ON td.id = ta.id ORDER BY ta.x, tb.y, tc.z, td.w;
+SELECT ta.id AS a_id, ta.x AS a_x, tb.y AS b_y, tc.z AS c_z, td.w AS d_w FROM ta CROSS JOIN (tb JOIN tc USING (id)) JOIN td ON td.id = ta.id ORDER BY a_id, a_x, b_y, c_z, d_w;
+SELECT x AS a_x, w AS d_w, tc.z AS c_z FROM ta CROSS JOIN (tb JOIN tc USING (id)) JOIN td ON td.id = ta.id WHERE tc.z > 2000 ORDER BY a_x, d_w, c_z;
+SELECT td.id AS d_id, COUNT(*) AS n FROM ta CROSS JOIN (tb JOIN tc USING (id)) JOIN td ON td.id = ta.id GROUP BY td.id ORDER BY d_id;
+SELECT ta.x AS a_x, tb.y AS b_y, tc.z AS c_z, td.w AS d_w FROM ta CROSS JOIN ((tb JOIN tc USING (id)) JOIN td ON td.id = tb.id) JOIN tv ON tv.q = ta.id ORDER BY a_x, b_y, c_z, d_w;
+SELECT * FROM ta, (tb JOIN tc ON tb.id = tc.id) JOIN td ON td.id = tb.id ORDER BY ta.x, tb.y, tc.z, td.w;
+SELECT ta.x AS a_x, tb.y AS b_y, td.w AS d_w FROM ta, (tb JOIN tc ON tb.id = tc.id) JOIN td ON td.id = tb.id WHERE ta.x >= 20 ORDER BY a_x, b_y, d_w;
+SELECT ta.x AS a_x, tb.y AS b_y, tc.z AS c_z, td.w AS d_w FROM ta LEFT JOIN (tb JOIN tc USING (id)) USING (id) JOIN td ON td.id = ta.id ORDER BY a_x, b_y, c_z, d_w;
+SELECT ta.x AS a_x, tb.y AS b_y, tc.z AS c_z, td.w AS d_w FROM ta LEFT JOIN (tb JOIN tc USING (id)) USING (id) LEFT JOIN td ON td.id = ta.id ORDER BY a_x, b_y, c_z, d_w;

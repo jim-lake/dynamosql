@@ -83,9 +83,6 @@ function _flattenFromList(from: From[]): From[] {
     if (index === 0) {
       return inner;
     }
-    if (joins.length > 0) {
-      throw new SQLError({ err: 'ER_NOT_SUPPORTED_YET' });
-    }
     const leader = inner[0];
     const isOuter = /\b(LEFT|RIGHT)\b/.test(String(group.join));
     const isOuterNatural = isOuter && String(group.join).includes('NATURAL');
@@ -103,6 +100,20 @@ function _flattenFromList(from: From[]): From[] {
     }
     const isInnerGroup =
       !group.join || INNER_JOIN_KEYWORDS.includes(group.join);
+    const hasOuterMember = inner.some(
+      (member) =>
+        'join' in member && /\b(LEFT|RIGHT)\b/.test(String(member.join))
+    );
+    const isPlainInnerGroup =
+      isInnerGroup && group.join !== 'NATURAL JOIN' && !group.using;
+    if (isPlainInnerGroup && hasOuterMember && leader) {
+      const outer = {
+        members: inner,
+        join: String(group.join ?? 'INNER JOIN'),
+        ...(group.on ? { on: group.on } : {}),
+      };
+      return [Object.assign(leader, { outerGroup: outer }), ...inner.slice(1)];
+    }
     const isInnerMembers = inner.every(
       (member) =>
         !('join' in member) ||

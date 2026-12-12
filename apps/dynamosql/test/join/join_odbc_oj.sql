@@ -23,3 +23,10 @@ SELECT * FROM { OJ a LEFT JOIN b ON a.id = b.id } WHERE b.y IS NULL ORDER BY a.i
 SELECT * FROM { OJ a LEFT JOIN b ON a.id = b.id } WHERE a.x <> 'a2' ORDER BY a.id;
 SELECT a.id, b.y FROM { OJ a LEFT JOIN b ON a.id = b.id } ORDER BY a.id DESC LIMIT 2;
 SELECT * FROM { OJ a LEFT JOIN b ON a.id = b.id } JOIN c ON c.id = a.id ORDER BY a.id;
+SELECT * FROM a CROSS JOIN { OJ b LEFT OUTER JOIN c ON b.id = c.id } ORDER BY a.id, b.id;
+SELECT a.id AS a_id, b.id AS b_id, c.id AS c_id FROM a CROSS JOIN { OJ b LEFT OUTER JOIN c ON b.id = c.id } ORDER BY a.id, b.id, c.id;
+SELECT a.id AS a_id, b.id AS b_id, c.id AS c_id FROM a JOIN { OJ b LEFT OUTER JOIN c ON b.id = c.id } ON a.id = b.id ORDER BY a.id, b.id, c.id;
+SELECT * FROM a JOIN { OJ b LEFT OUTER JOIN c ON b.id = c.id } ON a.id = b.id ORDER BY a.id, b.id, c.id;
+SELECT a.id AS a_id, b.id AS b_id, c.id AS c_id FROM a LEFT JOIN { OJ b LEFT OUTER JOIN c ON b.id = c.id } ON a.id = b.id ORDER BY a.id, b.id, c.id;
+SELECT a.id AS a_id, b.id AS b_id, c.id AS c_id FROM a LEFT JOIN { OJ b LEFT OUTER JOIN c ON b.id = c.id } ON a.id = b.id WHERE c.id IS NULL ORDER BY a.id, b.id, c.id;
+SELECT a.id AS a_id, COUNT(c.id) AS c_n, COUNT(*) AS n FROM a CROSS JOIN { OJ b LEFT OUTER JOIN c ON b.id = c.id } GROUP BY a.id ORDER BY a.id;

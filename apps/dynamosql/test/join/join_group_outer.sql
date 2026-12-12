@@ -83,3 +83,14 @@ SELECT tm.rid AS m_rid, tb.rid AS b_rid, tc.rid AS c_rid FROM tm LEFT JOIN (tb J
 CREATE TEMPORARY TABLE tj AS SELECT ta.rid AS a_rid, tb.y AS b_y, tc.z AS c_z FROM ta LEFT JOIN (tb JOIN tc ON tb.id = tc.id) ON ta.id = tb.id;
 SELECT a_rid, b_y, c_z FROM tj ORDER BY a_rid, b_y, c_z;
 DROP TABLE tself;
+SELECT ta.rid AS a_rid, tb.rid AS b_rid, tc.rid AS c_rid, td.rid AS d_rid FROM ta RIGHT JOIN (tb JOIN tc ON tb.id = tc.id) ON ta.id = tb.id LEFT JOIN td ON td.id = tb.id ORDER BY tb.rid, tc.rid, ta.rid, td.rid;
+SELECT ta.rid AS a_rid, tb.rid AS b_rid, tc.rid AS c_rid, td.rid AS d_rid FROM ta LEFT JOIN (tb JOIN tc USING (id)) USING (id) JOIN td ON td.id = ta.id ORDER BY ta.rid, tb.rid, tc.rid, td.rid;
+SELECT ta.rid AS a_rid, tb.rid AS b_rid, tc.rid AS c_rid, td.rid AS d_rid FROM ta LEFT JOIN (tb JOIN tc USING (id)) USING (id) LEFT JOIN td ON td.id = ta.id ORDER BY ta.rid, tb.rid, tc.rid, td.rid;
+SELECT ta.rid AS a_rid, tb.rid AS b_rid, tc.rid AS c_rid FROM ta JOIN (tb RIGHT JOIN tc ON tb.id = tc.id) ON ta.id = tc.id ORDER BY ta.rid, tb.rid, tc.rid;
+SELECT ta.rid AS a_rid, tb.rid AS b_rid, tc.rid AS c_rid, td.rid AS d_rid FROM ta JOIN (tb RIGHT JOIN tc ON tb.id = tc.id) ON ta.id = tc.id JOIN td ON td.id = ta.id ORDER BY ta.rid, tb.rid, tc.rid, td.rid;
+SELECT ta.rid AS a_rid, tb.rid AS b_rid, tc.rid AS c_rid FROM ta CROSS JOIN (tb LEFT JOIN tc ON tb.id = tc.id) ORDER BY ta.rid, tb.rid, tc.rid;
+SELECT ta.rid AS a_rid, tb.rid AS b_rid, tc.rid AS c_rid, td.rid AS d_rid FROM ta CROSS JOIN (tb LEFT JOIN tc ON tb.id = tc.id) JOIN td ON td.id = ta.id ORDER BY ta.rid, tb.rid, tc.rid, td.rid;
+SELECT ta.rid AS a_rid, tb.rid AS b_rid, tc.rid AS c_rid FROM ta, (tb LEFT JOIN tc ON tb.id = tc.id) ORDER BY ta.rid, tb.rid, tc.rid;
+SELECT ta.rid AS a_rid, tb.rid AS b_rid, tc.rid AS c_rid FROM ta LEFT JOIN (tb LEFT JOIN tc ON tb.id = tc.id) ON ta.id = tb.id WHERE tc.rid IS NULL ORDER BY ta.rid, tb.rid, tc.rid;
+SELECT ta.id AS a_id, COUNT(tc.rid) AS c_n, COUNT(*) AS n FROM ta CROSS JOIN (tb LEFT JOIN tc ON tb.id = tc.id) GROUP BY ta.id ORDER BY ta.id;
+SELECT * FROM ta CROSS JOIN (tb LEFT JOIN tc ON tb.id = tc.id) ORDER BY ta.rid, tb.rid, tc.rid;
