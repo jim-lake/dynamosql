@@ -1,12 +1,26 @@
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 
+import { createIndexEncoder } from '@dynamosql/mvcc-index-encode';
+
 import { escapeIdentifier, escapeValue } from '../../../tools/dynamodb_helper';
+
+import {
+  indexColumnsFor,
+  keyFor,
+  primaryColumnsOf,
+  resolveColumns,
+} from './catalog';
 
 import type { Session } from '../../../session';
 import type { KeyDefinition } from '../../../tools/dynamodb';
 import type { ItemRecord } from '../../../tools/dynamodb_helper';
 import type { DynamoDBClient } from '../../handler_types';
-import type { SchemaCatalog } from '@dynamodb/mvcc-types';
+import type {
+  ColumnDef,
+  SchemaCatalog,
+  SecondaryIndexDef,
+  TableDef,
+} from '@dynamodb/mvcc-types';
 
 export interface MvccContext {
   dynamodb: DynamoDBClient;
@@ -38,7 +52,95 @@ export const snapshotCache = new WeakMap<
 >();
 export const txGuesses = new WeakMap<DynamoDBClient, Map<string, number>>();
 
+export type EncoderInput = number | bigint | string | Buffer | null;
+export type EncodedKey = number | bigint | string | Buffer;
+type HashEncode = (
+  values: readonly EncoderInput[],
+  encodedPrimaryKey?: EncodedKey
+) => EncodedKey;
+type BtreeEncode = (
+  values: readonly EncoderInput[],
+  txId: number | bigint,
+  changeOrdinal: number
+) => Buffer;
+
+export type SecondaryEncoder =
+  | {
+      index: SecondaryIndexDef;
+      columns: ColumnDef[];
+      indexType: 'BTREE';
+      encode: BtreeEncode;
+    }
+  | {
+      index: SecondaryIndexDef;
+      columns: ColumnDef[];
+      indexType: 'HASH';
+      key: KeyDefinition;
+      nullable: boolean;
+      encode: HashEncode;
+    };
+
+export interface TableEncoders {
+  primary: {
+    columns: ColumnDef[];
+    key: KeyDefinition;
+    encode: HashEncode | undefined;
+  };
+  secondary: SecondaryEncoder[];
+}
+
+export const tableEncoders = new WeakMap<TableDef, TableEncoders>();
+
 export function rememberSnapshot(ctx: MvccContext, snapshot: Snapshot): void {
+  for (const db of snapshot.catalog.databases) {
+    for (const def of db.tables) {
+      if (tableEncoders.has(def)) {
+        continue;
+      }
+      const primaryColumns = primaryColumnsOf(def);
+      const primaryKey: KeyDefinition =
+        primaryColumns.length === 0
+          ? { name: 'DB_ROW_ID', type: 'N' }
+          : keyFor(primaryColumns, 'DB_ROW_KEY');
+      tableEncoders.set(def, {
+        primary: {
+          columns: primaryColumns,
+          key: primaryKey,
+          encode:
+            primaryColumns.length === 0
+              ? undefined
+              : (createIndexEncoder({
+                  indexType: 'HASH',
+                  columns: indexColumnsFor(primaryColumns),
+                }) as unknown as HashEncode),
+        },
+        secondary: def.indexes
+          .filter((index): index is SecondaryIndexDef => 'index_uuid' in index)
+          .map((index): SecondaryEncoder => {
+            const columns = resolveColumns(def.columns, index.columns);
+            const spec = {
+              indexType: index.index_type,
+              columns: indexColumnsFor(columns),
+            };
+            return index.index_type === 'BTREE'
+              ? {
+                  index,
+                  columns,
+                  indexType: 'BTREE',
+                  encode: createIndexEncoder(spec) as unknown as BtreeEncode,
+                }
+              : {
+                  index,
+                  columns,
+                  indexType: 'HASH',
+                  key: keyFor(columns, 'INDEX_KEY'),
+                  nullable: columns.some((col) => col.nullable),
+                  encode: createIndexEncoder(spec) as unknown as HashEncode,
+                };
+          }),
+      });
+    }
+  }
   let domains = snapshotCache.get(ctx.dynamodb);
   if (domains === undefined) {
     domains = new Map<string, Snapshot>();
@@ -176,12 +278,15 @@ export async function readSnapshot(ctx: MvccContext): Promise<Snapshot> {
     throw new Error(`mvcc ${MVCC_TABLES.state} has no row for ${domain}`);
   }
   const schemaId = readAttr(state, MVCC_TABLES.state, 'schema_id', 'N');
+  const cached = snapshotCache.get(ctx.dynamodb)?.get(domain);
   let catalog: SchemaCatalog = {
     tx_domain: domain,
     databases: [],
     schema_id: 0,
   };
-  if (schemaId !== 0) {
+  if (cached !== undefined && cached.schemaId === schemaId) {
+    catalog = cached.catalog;
+  } else if (schemaId !== 0) {
     const [schema] = await ctx.dynamodb.queryQL({
       sql: `SELECT * FROM ${escapeIdentifier(MVCC_TABLES.schema)} WHERE tx_domain = ${escapeValue(domain)} AND schema_id = ${schemaId}`,
       consistent: true,

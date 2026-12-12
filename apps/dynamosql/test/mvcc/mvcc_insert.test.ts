@@ -653,6 +653,106 @@ describe('mvcc INSERT', function () {
     assert.lengthOf(await physicalItems(await indexTable('unh', 'uv')), 2);
   });
 
+  const uniqueHashCases = [
+    {
+      what: 'a NOT NULL INT direct key',
+      table: 'uh_int',
+      columns: 'v INT NOT NULL',
+      key: '(v)',
+      first: '100',
+      duplicate: '100',
+      distinct: '101',
+    },
+    {
+      what: 'a case-insensitive VARCHAR derived key',
+      table: 'uh_ci',
+      columns: 'v VARCHAR(100) NOT NULL',
+      key: '(v)',
+      first: "'Alpha'",
+      duplicate: "'ALPHA'",
+      distinct: "'Alpha '",
+    },
+    {
+      what: 'a binary-collation VARCHAR direct key',
+      table: 'uh_bin',
+      columns: 'v VARCHAR(4) COLLATE ascii_bin NOT NULL',
+      key: '(v)',
+      first: "'ab'",
+      duplicate: "'ab'",
+      distinct: "'AB'",
+    },
+    {
+      what: 'a composite digest key',
+      table: 'uh_comp',
+      columns: 'v INT NOT NULL, w VARCHAR(10) NOT NULL',
+      key: '(v, w)',
+      first: "7, 'x'",
+      duplicate: "7, 'X'",
+      distinct: "7, 'y'",
+    },
+    {
+      what: 'a nullable column holding non-NULL values',
+      table: 'uh_null',
+      columns: 'v INT NULL',
+      key: '(v)',
+      first: '5',
+      duplicate: '5',
+      distinct: '6',
+    },
+  ];
+
+  for (const c of uniqueHashCases) {
+    it(`UNIQUE HASH index on ${c.what} rejects a duplicate with ER_DUP_ENTRY and accepts a distinct value`, async function () {
+      const names = c.key.slice(1, -1);
+      await runQuery(
+        conn,
+        `CREATE TABLE ${DB}.${c.table} (id INT PRIMARY KEY, ${c.columns}, UNIQUE KEY uv ${c.key} USING HASH) ENGINE=mvcc`
+      );
+      const index = (await tableDef(c.table)).indexes.find(
+        (i) => i.index_name === 'uv'
+      );
+      assert.equal(
+        index !== undefined && 'index_uuid' in index
+          ? index.index_type
+          : undefined,
+        'HASH'
+      );
+      await runQuery(
+        conn,
+        `INSERT INTO ${DB}.${c.table} (id, ${names}) VALUES (1, ${c.first})`
+      );
+      assert.equal(
+        await insertError(
+          `INSERT INTO ${DB}.${c.table} (id, ${names}) VALUES (2, ${c.duplicate})`
+        ),
+        'ER_DUP_ENTRY'
+      );
+      await runQuery(
+        conn,
+        `INSERT INTO ${DB}.${c.table} (id, ${names}) VALUES (3, ${c.distinct})`
+      );
+      assert.lengthOf(
+        await physicalItems((await tableDef(c.table)).dynamodb_table),
+        2
+      );
+      assert.lengthOf(await physicalItems(await indexTable(c.table, 'uv')), 2);
+    });
+  }
+
+  it('UNIQUE HASH index rejects a duplicate in a later statement after other commits', async function () {
+    await runQuery(
+      conn,
+      `CREATE TABLE ${DB}.uh_later (id INT PRIMARY KEY, v INT NOT NULL, UNIQUE KEY uv (v) USING HASH) ENGINE=mvcc`
+    );
+    await runQuery(conn, `INSERT INTO ${DB}.uh_later (id, v) VALUES (1, 10)`);
+    await runQuery(conn, `INSERT INTO ${DB}.uh_later (id, v) VALUES (2, 20)`);
+    await runQuery(conn, `INSERT INTO ${DB}.uh_later (id, v) VALUES (3, 30)`);
+    assert.equal(
+      await insertError(`INSERT INTO ${DB}.uh_later (id, v) VALUES (4, 10)`),
+      'ER_DUP_ENTRY'
+    );
+  });
+
   it('BTREE index keys sort in SQL order for each encoded column type', async function () {
     const columns = [
       {

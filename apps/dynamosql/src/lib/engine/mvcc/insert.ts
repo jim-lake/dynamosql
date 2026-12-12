@@ -1,20 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { zstdCompressSync } from 'node:zlib';
 
-import { createIndexEncoder } from '@dynamosql/mvcc-index-encode';
-
 import { SQLError } from '../../../error';
 import { escapeIdentifier, escapeValue } from '../../../tools/dynamodb_helper';
 import { cellConvert } from '../helpers/cell_convert';
 
-import {
-  findTable,
-  indexColumnsFor,
-  indexColumnsOf,
-  keyFor,
-  primaryColumnsOf,
-  toTableInfo,
-} from './catalog';
+import { findTable, toTableInfo } from './catalog';
 import {
   MVCC_TABLES,
   cancellationCodes,
@@ -25,20 +16,27 @@ import {
   rememberSnapshot,
   rememberTxGuess,
   snapshotCache,
+  tableEncoders,
   txGuesses,
 } from './storage';
 import { encodeRow, fitsDecimalExactly, payloadJson } from './values';
 
 import type { ItemRecord } from '../../../tools/dynamodb_helper';
 import type { AffectedResult, CellRow, InsertParams } from '../index';
-import type { MvccContext, Snapshot } from './storage';
+import type {
+  EncodedKey,
+  EncoderInput,
+  MvccContext,
+  Snapshot,
+} from './storage';
 import type { AttributeValue } from '@aws-sdk/client-dynamodb';
 import type { ColumnDef, TableDef } from '@dynamodb/mvcc-types';
 
 const MAX_ATTEMPTS = 20;
 const ROW_ID_RESERVE = 32;
 const MAX_TRANSACTION_ITEMS = 100;
-const ORDERED_SUFFIX_BYTES = 12;
+const MAX_TX_ID = 2n ** 64n - 1n;
+const MAX_CHANGE_ORDINAL = 0xffffffff;
 const MS_PER_DAY = 86400000;
 const ZERO_TEMPORAL_MS = -9000000000000000;
 const CONFLICT_MESSAGE =
@@ -57,9 +55,6 @@ interface UniqueCheck {
   sql: string;
   bound: AttributeValue[];
 }
-
-type EncoderInput = number | bigint | string | Buffer | null;
-type EncodedKey = number | bigint | string | Buffer;
 
 const rowIdRanges = new WeakMap<object, Map<string, RowIdRange>>();
 
@@ -104,7 +99,11 @@ export async function insertRowList(
     if (table === undefined) {
       throw new SQLError({ err: 'table_not_found', args: [params.table] });
     }
-    const declared = primaryColumnsOf(table);
+    const encoders = tableEncoders.get(table);
+    if (encoders === undefined) {
+      throw new Error(`mvcc table ${table.name} has no loaded index encoders`);
+    }
+    const declared = encoders.primary.columns;
     if (declared.length === 0 && rowTableUuid !== table.table_uuid) {
       const rangeKey = `${domain}\u0000${table.table_uuid}`;
       let range = ranges.get(rangeKey);
@@ -175,18 +174,16 @@ export async function insertRowList(
     const row = encodeRow(table, cellRow, params.session.timeZone);
 
     let dataKey: { name: string; attr: AttributeValue; encoded: EncodedKey };
-    if (declared.length === 0) {
+    if (encoders.primary.encode === undefined) {
       dataKey = {
         name: 'DB_ROW_ID',
         attr: { N: String(rowId) },
         encoded: BigInt(rowId),
       };
     } else {
-      const key = keyFor(declared, 'DB_ROW_KEY');
-      const encoded = hashKey(
-        indexColumnsFor(declared),
-        declared.map((col) => encoderInput(col, row)),
-        undefined
+      const { key } = encoders.primary;
+      const encoded = encoders.primary.encode(
+        declared.map((col) => encoderInput(col, row))
       );
       const [single] = declared;
       const direct =
@@ -218,28 +215,20 @@ export async function insertRowList(
       [];
     const uniqueChecks: UniqueCheck[] = [];
     let ordinal = 0;
-    for (const index of table.indexes) {
-      if (index.index_name === 'PRIMARY' || !('index_uuid' in index)) {
-        continue;
-      }
-      const columns = indexColumnsOf(table, index);
+    for (const encoder of encoders.secondary) {
+      const { index, columns } = encoder;
       const values = columns.map((col) => encoderInput(col, row));
       const userAttrs: ItemRecord = {};
       for (const col of columns) {
         userAttrs[col.dynamodb_name] = row[col.dynamodb_name] ?? { NULL: true };
       }
       const common: ItemRecord = { ...userAttrs, ...targets };
-      const encoderColumns = indexColumnsFor(columns);
       const unique = index.unique && !values.some((value) => value === null);
       const keyValue = values.map((value) => String(value)).join('-');
       const indexTable = `_${index.dynamodb_table}`;
 
-      if (index.index_type === 'BTREE') {
-        const encoder = createIndexEncoder({
-          indexType: 'BTREE',
-          columns: encoderColumns,
-        });
-        const indexTxId = encoder(values as never, tx, ordinal);
+      if (encoder.indexType === 'BTREE') {
+        const indexTxId = encoder.encode(values, tx, ordinal);
         ordinal += 1;
         indexItems.push({
           table: index.dynamodb_table,
@@ -257,38 +246,26 @@ export async function insertRowList(
           ),
         });
         if (unique) {
-          const prefix = indexTxId.subarray(
-            0,
-            indexTxId.length - ORDERED_SUFFIX_BYTES
-          );
           uniqueChecks.push({
             keyName: index.index_name,
             keyValue,
             sql: `SELECT * FROM ${escapeIdentifier(indexTable)} WHERE INDEX_PARTITION = ? AND INDEX_TX_ID BETWEEN ? AND ? ORDER BY INDEX_TX_ID DESC`,
             bound: [
               { S: 'ALL' },
-              {
-                B: Buffer.concat([
-                  prefix,
-                  Buffer.alloc(ORDERED_SUFFIX_BYTES, 0x00),
-                ]),
-              },
-              {
-                B: Buffer.concat([
-                  prefix,
-                  Buffer.alloc(ORDERED_SUFFIX_BYTES, 0xff),
-                ]),
-              },
+              { B: encoder.encode(values, 0, 0) },
+              { B: encoder.encode(values, MAX_TX_ID, MAX_CHANGE_ORDINAL) },
             ],
           });
         }
         continue;
       }
 
-      const partition = keyFor(columns, 'INDEX_KEY');
+      const partition = encoder.key;
       const partitionAttr = keyAttr(
         partition.type,
-        hashKey(encoderColumns, values, dataKey.encoded)
+        encoder.nullable
+          ? encoder.encode(values, dataKey.encoded)
+          : encoder.encode(values)
       );
       if (isEmptyKey(partitionAttr)) {
         continue;
@@ -445,19 +422,6 @@ export async function insertRowList(
     }
   }
   throw new Error(CONFLICT_MESSAGE);
-}
-
-function hashKey(
-  columns: ReturnType<typeof indexColumnsFor>,
-  values: EncoderInput[],
-  encodedPk: EncodedKey | undefined
-): EncodedKey {
-  const encoder: (values: unknown, encodedPk?: unknown) => EncodedKey =
-    createIndexEncoder({ indexType: 'HASH', columns }) as never;
-  if (columns.some((col) => col.nullable === true)) {
-    return encoder(values, encodedPk);
-  }
-  return encoder(values);
 }
 
 function keyAttr(type: 'B' | 'N' | 'S', value: EncodedKey): AttributeValue {

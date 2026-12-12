@@ -116,7 +116,7 @@ function supportedCollation(
   return found;
 }
 
-function resolveColumns(
+export function resolveColumns(
   columns: ColumnDef[],
   names: readonly string[]
 ): ColumnDef[] {
@@ -187,13 +187,6 @@ export function primaryColumnsOf(def: TableDef): ColumnDef[] {
   return declared.includes('DB_ROW_ID')
     ? []
     : resolveColumns(def.columns, declared);
-}
-
-export function indexColumnsOf(
-  def: TableDef,
-  index: SecondaryIndexDef
-): ColumnDef[] {
-  return resolveColumns(def.columns, index.columns);
 }
 
 export function indexColumnsFor(
