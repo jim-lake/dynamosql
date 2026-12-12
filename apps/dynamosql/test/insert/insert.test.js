@@ -116,6 +116,21 @@ describe('Insert', function () {
       verify_field_types: true,
     }
   );
+  runTests(
+    'strict_truncation_error.sql',
+    path.join(__dirname, 'strict_truncation_error.sql'),
+    {
+      allowedErrors: 'SAME_CODE',
+      skipAffected: true,
+      checkChanged: true,
+      verify_field_types: true,
+    }
+  );
+  runTests(
+    'strict_truncation.sql',
+    path.join(__dirname, 'strict_truncation.sql'),
+    { checkChanged: true, verify_field_types: true }
+  );
   runTests('syntax.sql', path.join(__dirname, 'syntax.sql'), {
     checkChanged: true,
     verify_field_types: true,

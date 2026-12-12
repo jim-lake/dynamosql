@@ -147,6 +147,19 @@ describe('Select', function () {
     { verify_field_types: true }
   );
   runTests(
+    'derived_null_fields.sql',
+    path.join(__dirname, 'derived_null_fields.sql'),
+    { verify_field_types: true, verify_field_widths: true }
+  );
+  runTests('cast_fields.sql', path.join(__dirname, 'cast_fields.sql'), {
+    verify_field_types: true,
+    verify_field_widths: true,
+  });
+  runTests('div_fields.sql', path.join(__dirname, 'div_fields.sql'), {
+    verify_field_types: true,
+    verify_field_widths: true,
+  });
+  runTests(
     'derived_table_stream.sql',
     path.join(__dirname, 'derived_table_stream.sql'),
     { verify_field_types: true }

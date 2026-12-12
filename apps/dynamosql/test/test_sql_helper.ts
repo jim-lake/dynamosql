@@ -12,6 +12,13 @@ interface FieldInfo {
   name: string;
   table: string;
   type: number;
+  length: number;
+  decimals: number;
+}
+
+interface MysqlFieldWidth {
+  columnLength: number;
+  decimals: number;
 }
 
 interface TestExtra {
@@ -21,6 +28,7 @@ interface TestExtra {
   allowedErrors?: string;
   nestTables?: boolean | string;
   verify_field_types?: boolean;
+  verify_field_widths?: boolean;
   skipAffected?: boolean;
   checkChanged?: boolean;
 }
@@ -117,6 +125,7 @@ export function runTests(
       }
       const mysql_result: QueryOutcome = {};
       const ddb_result: QueryOutcome = {};
+      let mysql_fields: MysqlFieldWidth[] = [];
 
       const opts: { sql: string; nestTables?: boolean | string } = { sql };
       if (extra?.nestTables !== undefined) {
@@ -129,6 +138,7 @@ export function runTests(
             mysql_result.err = err;
             mysql_result.results = results;
             mysql_result.fields = fields;
+            mysql_fields = fields ?? [];
             resolve();
           });
         }),
@@ -220,6 +230,19 @@ export function runTests(
               expect(ddb_type, `field ${ddb_field.name} type`).to.equal(
                 mysql_type
               );
+            });
+          }
+          if (extra?.verify_field_widths) {
+            ddb_fields.forEach((ddb_field, i) => {
+              const mysql_field = mysql_fields[i];
+              expect(
+                ddb_field.length,
+                `field ${ddb_field.name} length`
+              ).to.equal(mysql_field?.columnLength);
+              expect(
+                ddb_field.decimals,
+                `field ${ddb_field.name} decimals`
+              ).to.equal(mysql_field?.decimals);
             });
           }
         }

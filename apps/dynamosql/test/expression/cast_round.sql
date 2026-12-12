@@ -47,3 +47,12 @@ SELECT CAST('3.75' AS SIGNED) AS result;
 SELECT CAST('-3.75' AS SIGNED) AS result;
 SELECT CAST('3.5e2' AS SIGNED) AS result;
 SELECT CAST(' 7 ' AS SIGNED) AS result;
+
+-- CAST AS DECIMAL clamps numeric strings beyond double range to the column limit
+SELECT CAST(REPEAT('9', 400) AS DECIMAL(4,1)) AS result;
+SELECT CAST(CONCAT('-', REPEAT('9', 400)) AS DECIMAL(4,1)) AS result;
+SELECT CAST(CONCAT(REPEAT('9', 400), '.5') AS DECIMAL(4,1)) AS result;
+SELECT CAST('1e400' AS DECIMAL(4,1)) AS result;
+SELECT CAST('-1e400' AS DECIMAL(4,1)) AS result;
+SELECT CAST(REPEAT('9', 70) AS DECIMAL(65,0)) AS result;
+SELECT CAST(REPEAT('1', 100) AS DECIMAL(65,30)) AS result;
