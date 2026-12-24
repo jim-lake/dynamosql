@@ -19,15 +19,20 @@ import { SQLMode } from './lib/helpers/sql_mode';
 import { offsetAtTime } from './lib/helpers/timezone';
 import * as Lock from './lib/lock';
 import { createCounters, sessionRegistry } from './lib/perf';
+import { getSchemaCatalog } from './lib/schema_catalog';
 import * as TransactionManager from './lib/transaction_manager';
 import { Query } from './query';
 
 import type { COLLATIONS } from './constants/mysql';
 import type { TransactionIsolation } from './constants/system_variables';
-import type { DynamoDBWithCacheConstructorParams } from './lib/dynamodb';
+import type {
+  DynamoDBWithCache,
+  DynamoDBWithCacheConstructorParams,
+} from './lib/dynamodb';
 import type { UserVariable } from './lib/helpers/user_variable';
 import type { HeldLease } from './lib/lock';
 import type { Counters } from './lib/perf';
+import type { SchemaCatalog } from './lib/schema_catalog';
 import type { Transaction } from './lib/transaction_manager';
 import type { MysqlValue } from './lib/types/value_type';
 import type {
@@ -80,7 +85,8 @@ export class Session extends SQLMode implements PoolConnection {
   public readonly lockOwner: string;
   public readonly heldLocks = new Map<string, HeldLease>();
 
-  public readonly dynamodb: ReturnType<typeof DynamoDB.createDynamoDB>;
+  public readonly dynamodb: DynamoDBWithCache;
+  public readonly schemaCatalog: SchemaCatalog;
   public readonly typeCastOptions: TypeCastOptions = { bigNumType: 'number' };
   public readonly typeCast: TypeCast;
   public readonly resultObjects: boolean;
@@ -195,10 +201,15 @@ export class Session extends SQLMode implements PoolConnection {
   constructor(params?: SessionConfig) {
     super(GlobalSettings.sqlMode);
     this.config = params ?? {};
-    this.dynamodb = DynamoDB.createDynamoDB(params);
+    const dynamodb = DynamoDB.createDynamoDB(params);
+    this.dynamodb = dynamodb;
     this.multipleStatements = Boolean(params?.multipleStatements ?? false);
     this.resultObjects = Boolean(params?.resultObjects ?? true);
     this.transactionDomain = params?.transactionDomain ?? '__dynamosql_default';
+    this.schemaCatalog = getSchemaCatalog(
+      DynamoDB.dynamoDBKey(params),
+      this.transactionDomain
+    );
     this.lockOwner = `${hostname()}-${GlobalSettings.serverUUID}-${this.threadId}`;
     this.typeCast = params?.typeCast ?? true;
     this._collationConnection = GlobalSettings.collationConnection;

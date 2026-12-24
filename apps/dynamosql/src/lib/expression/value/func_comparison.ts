@@ -313,7 +313,8 @@ function compileRowComparison(
     const right = rightList[index];
     if (
       !right ||
-      ('type' in left && (left.type === 'datatype' || left.type === 'values')) ||
+      ('type' in left &&
+        (left.type === 'datatype' || left.type === 'values')) ||
       ('type' in right &&
         (right.type === 'datatype' || right.type === 'values'))
     ) {

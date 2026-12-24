@@ -148,28 +148,19 @@ if [ "${#unassigned[@]}" -gt 0 ]; then
 fi
 
 tmp=$(mktemp -d)
-pids=()
 names=()
+jobs_file="$tmp/jobs.tsv"
+: > "$jobs_file"
 
-launch() {
-  local name=$1
-  shift
-  local envs=()
-  while [ "$1" != "--" ]; do
-    envs+=("$1")
-    shift
-  done
-  shift
+add_job() {
+  local name=$1 deps=$2 hook=$3 envs=$4
+  shift 4
   names+=("$name")
-  env "${envs[@]}" bash scripts/run-tests.sh "test-$name" "$env_spec" "$@" "${extra_args[@]}" > "$tmp/$name.out" 2>&1 &
-  pids+=($!)
-  if [[ "$name" == raw* || "$name" == mvcc ]]; then
-    blockers+=($!)
-  fi
+  printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$deps" "${envs:--}" "$hook" "$env_spec $*" >> "$jobs_file"
 }
-blockers=()
 
 if [ "${TEST_RUN_SLOW:-}" = "1" ]; then
+  pool_workers=18
   # Each job is one namespace; its specs run in sequence and split across its shards.
   slow_jobs=(
     "storage 2 test/mvcc/mvcc_spec_storage.test.ts"
@@ -187,40 +178,38 @@ if [ "${TEST_RUN_SLOW:-}" = "1" ]; then
     read -r job_name job_shards job_specs <<< "$job"
     read -r -a job_specs <<< "$job_specs"
     for ((i = 0; i < job_shards; i++)); do
-      launch "slow-$job_name$i" TEST_NAMESPACE_PREFIX="t_${job_name}${i}_" TEST_MVCC_BOOTSTRAP=1 TEST_REGISTRATION=slow TEST_SQL_EXCLUDE=$slow_raw_ddl_fixture_sql TEST_SHARD_COUNT=$job_shards TEST_SHARD_INDEX=$i -- --require test/shard_hooks.ts "${job_specs[@]}"
+      add_job "slow-$job_name$i" - shard "TEST_NAMESPACE_PREFIX=t_${job_name}${i}_ TEST_MVCC_BOOTSTRAP=1 TEST_REGISTRATION=slow TEST_SQL_EXCLUDE=$slow_raw_ddl_fixture_sql TEST_SHARD_COUNT=$job_shards TEST_SHARD_INDEX=$i" "${job_specs[@]}"
     done
   done
 
-  launch raw TEST_SQL_EXCLUDE=insert_numeric_key_error.sql,insert_numeric_key_ignore.sql,join_right_raw.sql -- "${raw_specs[@]}" "${raw_unit_specs[@]}"
-  launch free0 TEST_NAMESPACE_PREFIX=t_free_ -- "${free_specs[@]}" "${free_unit_specs[@]}"
-  launch lock TEST_NAMESPACE_PREFIX=t_lock_ -- "${lock_specs[@]}"
-  launch mvcc -- "${mvcc_specs[@]}"
-  exclusive_env=(TEST_REGISTRATION=fast)
+  add_job raw - - "TEST_SQL_EXCLUDE=insert_numeric_key_error.sql,insert_numeric_key_ignore.sql,join_right_raw.sql" "${raw_specs[@]}" "${raw_unit_specs[@]}"
+  add_job free0 - - "TEST_NAMESPACE_PREFIX=t_free_" "${free_specs[@]}" "${free_unit_specs[@]}"
+  add_job lock - - "TEST_NAMESPACE_PREFIX=t_lock_" "${lock_specs[@]}"
+  add_job mvcc - - "" "${mvcc_specs[@]}"
+  exclusive_env="TEST_REGISTRATION=fast"
 else
-  launch raw0 TEST_SHARD_COUNT=2 TEST_SHARD_INDEX=0 -- "${raw_specs[@]}" "${raw_unit_specs[@]}" "${slow_raw_only_specs[@]}"
-  launch raw1 TEST_SHARD_COUNT=2 TEST_SHARD_INDEX=1 TEST_NAMESPACE_PREFIX=t_raw1_ TEST_MYSQL_RAW_DATABASE=_dynamodb_r1 -- "${raw_specs[@]}" "${slow_raw_only_specs[@]}" "${free_unit_specs[@]}"
-  exclusive_env=()
+  pool_workers=8
+  add_job raw0 - - "TEST_SHARD_COUNT=2 TEST_SHARD_INDEX=0" "${raw_specs[@]}" "${raw_unit_specs[@]}" "${slow_raw_only_specs[@]}"
+  add_job raw1 - - "TEST_SHARD_COUNT=2 TEST_SHARD_INDEX=1 TEST_NAMESPACE_PREFIX=t_raw1_ TEST_MYSQL_RAW_DATABASE=_dynamodb_r1" "${raw_specs[@]}" "${slow_raw_only_specs[@]}" "${free_unit_specs[@]}"
+  exclusive_env=""
   mvcc_specs+=("${slow_mvcc_specs[@]}" "${slow_mvcc_misc_specs[@]}")
 
   for ((i = 0; i < shards; i++)); do
-    launch "free$i" TEST_NAMESPACE_PREFIX=t_free_ TEST_MVCC_BOOTSTRAP=1 TEST_SHARD_COUNT=$shards TEST_SHARD_INDEX=$i -- --require test/shard_hooks.ts "${free_specs[@]}"
+    add_job "free$i" - shard "TEST_NAMESPACE_PREFIX=t_free_ TEST_MVCC_BOOTSTRAP=1 TEST_SHARD_COUNT=$shards TEST_SHARD_INDEX=$i" "${free_specs[@]}"
   done
-  launch lock TEST_NAMESPACE_PREFIX=t_lock_ -- "${lock_specs[@]}"
-  launch mvcc -- "${mvcc_specs[@]}"
+  add_job lock - - "TEST_NAMESPACE_PREFIX=t_lock_" "${lock_specs[@]}"
+  add_job mvcc - - "" "${mvcc_specs[@]}"
 fi
 
-status=0
-for pid in "${blockers[@]}"; do
-  wait "$pid" || status=1
+exclusive_deps=()
+for name in "${names[@]}"; do
+  [[ "$name" == raw* || "$name" == mvcc ]] && exclusive_deps+=("$name")
 done
-launch exclusive "${exclusive_env[@]}" -- "${exclusive_specs[@]}"
-for pid in "${pids[@]}"; do
-  wait "$pid" || status=1
-done
+add_job exclusive "$(IFS=,; echo "${exclusive_deps[*]}")" - "$exclusive_env" "${exclusive_specs[@]}"
 
-names+=(globals)
-env "${exclusive_env[@]}" bash scripts/run-tests.sh test-globals "$env_spec" "${globals_specs[@]}" "${extra_args[@]}" > "$tmp/globals.out" 2>&1 || status=1
+add_job globals "$(IFS=,; echo "${names[*]}")" - "$exclusive_env" "${globals_specs[@]}"
 
+all_deps="$(IFS=,; echo "${names[*]}")"
 optimize_prefixes=(t_raw1_ t_free_)
 if [ "${TEST_RUN_SLOW:-}" = "1" ]; then
   optimize_prefixes=(t_free_)
@@ -231,14 +220,12 @@ if [ "${TEST_RUN_SLOW:-}" = "1" ]; then
     done
   done
 fi
-optimize_pids=()
 for prefix in "${optimize_prefixes[@]}"; do
-  launch "optimize-${prefix%_}" TEST_NAMESPACE_PREFIX="$prefix" TEST_MVCC_BOOTSTRAP=1 -- "${namespace_optimize_specs[@]}"
-  optimize_pids+=($!)
+  add_job "optimize-${prefix%_}" "$all_deps" - "TEST_NAMESPACE_PREFIX=$prefix TEST_MVCC_BOOTSTRAP=1" "${namespace_optimize_specs[@]}"
 done
-for pid in "${optimize_pids[@]}"; do
-  wait "$pid" || status=1
-done
+
+status=0
+node scripts/test_pool.cjs "$jobs_file" "$pool_workers" "${extra_args[@]}" || status=1
 
 passing=0
 failing=0

@@ -8,7 +8,6 @@ import { countReads, tableIoFor } from '@/lib/perf';
 import { cellConvert } from '../helpers/cell_convert';
 import { ROW_KEY } from '../index';
 
-
 import * as Storage from './storage';
 
 import type {
@@ -94,12 +93,7 @@ function _getFromTable(params: RowListParams & { from: FromJoin }): FromTable {
   const cells = new Map<string, CellValue>();
   if (list.length === 1 && where && 'type' in where) {
     const aliases = [table, from.as ?? table].map((name) => name.toLowerCase());
-    _collectEquals(where, {
-      data,
-      aliases,
-      state: { session, signal },
-      cells,
-    });
+    _collectEquals(where, { data, aliases, state: { session, signal }, cells });
   }
 
   const pkNames = data.primary_key.columns.map((name) => name.toLowerCase());

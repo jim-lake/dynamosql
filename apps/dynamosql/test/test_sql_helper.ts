@@ -44,14 +44,16 @@ export const SQL_MODE =
   'STRICT_TRANS_TABLES,STRICT_ALL_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,TRADITIONAL,NO_ENGINE_SUBSTITUTION';
 export const CONNECTION_COLLATION = 'utf8mb4_0900_ai_ci';
 
-process.on('uncaughtException', (err) => {
-  console.error('Caught uncaught exception:', err);
-  process.exit(1);
-});
-process.on('unhandledRejection', (err) => {
-  console.error('Caught unhandled rejection:', err);
-  process.exit(1);
-});
+if (!process.env.TEST_POOL_WORKER) {
+  process.on('uncaughtException', (err) => {
+    console.error('Caught uncaught exception:', err);
+    process.exit(1);
+  });
+  process.on('unhandledRejection', (err) => {
+    console.error('Caught unhandled rejection:', err);
+    process.exit(1);
+  });
+}
 
 const SHARD_COUNT = parseInt(process.env.TEST_SHARD_COUNT ?? '1');
 const SHARD_INDEX = parseInt(process.env.TEST_SHARD_INDEX ?? '0');

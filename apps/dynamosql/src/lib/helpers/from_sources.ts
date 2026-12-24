@@ -109,7 +109,8 @@ export async function loadFromSources(
     ast.type === 'select' &&
     ast.orderby &&
     from.length === 1 &&
-    first && isBaseFrom(first) &&
+    first &&
+    isBaseFrom(first) &&
     !ast.groupby &&
     !ast.having &&
     !containsNode(ast.columns, isAggregateNode) &&

@@ -147,10 +147,12 @@ export class DynamoDBWithCache extends DynamoDB {
   }
 }
 
-export function createDynamoDB(params?: DynamoDBConstructorParams) {
+export function dynamoDBKey(
+  params?: DynamoDBConstructorParams
+): string | undefined {
   const credentials = params?.credentials;
   if (typeof credentials === 'function') {
-    return new DynamoDBWithCache(params);
+    return undefined;
   }
   const credentialKey = credentials
     ? createHash('sha256')
@@ -164,11 +166,18 @@ export function createDynamoDB(params?: DynamoDBConstructorParams) {
         )
         .digest('hex')
     : 'default';
-  const key = [
+  return [
     resolveRegion(params) ?? '',
     credentialKey,
     params?.namespace ?? '',
   ].join('\u0000');
+}
+
+export function createDynamoDB(params?: DynamoDBConstructorParams) {
+  const key = dynamoDBKey(params);
+  if (key === undefined) {
+    return new DynamoDBWithCache(params);
+  }
   let instance = g_instances.get(key);
   if (instance === undefined) {
     instance = new DynamoDBWithCache(params);
